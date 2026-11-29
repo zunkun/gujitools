@@ -91,8 +91,10 @@ class ListingMixin(ImageViewerHost):
             and paths[: len(old)] == old
             and self.strip.count() == len(old)
         ):
-            for path in paths[len(old):]:
-                self.strip.add_page_item(Path(path).stem, str(path))
+            for index, path in enumerate(paths[len(old):], start=len(old)):
+                self.strip.add_page_item(
+                    self._thumbnail_label(index, Path(path).stem), str(path)
+                )
             self._paths = list(paths)
             self._load_thumbs(self.strip, self._paths, start=len(old))
             return
@@ -106,7 +108,9 @@ class ListingMixin(ImageViewerHost):
             self.set_hint_banner("")
             return
         for index, path in enumerate(paths):
-            self.strip.add_page_item(Path(path).stem, str(path))
+            self.strip.add_page_item(
+                self._thumbnail_label(index, Path(path).stem), str(path)
+            )
         self._load_thumbs(self.strip, paths)
         self._select_image(0, str(paths[0]))
 
@@ -161,7 +165,7 @@ class ListingMixin(ImageViewerHost):
 
     def _load_thumbs(self, strip: ThumbStrip, paths: list[Path | str],
                      start: int = 0) -> None:
-        """带提供者时加载映射后的缩略图，标签仍使用真实页面名。
+        """带提供者时加载映射后的缩略图，标签按宿主配置生成。
 
         ⚠️ 分批调度走基类的 ``_load_thumbs_chunked``（首批立即、其余延后），
         这里只负责给出「切片 → worker」与「全局下标 → 条目」两个函数。
@@ -172,7 +176,10 @@ class ListingMixin(ImageViewerHost):
             return
         real_paths = list(paths)
         thumb_paths = [self._thumb_for(str(p)) for p in real_paths]
-        labels = [Path(p).stem for p in real_paths]
+        labels = [
+            self._thumbnail_label(index, Path(path).stem)
+            for index, path in enumerate(real_paths)
+        ]
         edge = self._decode_edge()
         self._load_thumbs_chunked(
             len(real_paths),

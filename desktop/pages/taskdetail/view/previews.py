@@ -88,6 +88,7 @@ class DetailPreviewMixin(DetailViewHost):
         self.detect_viewer = ImageViewerWidget(
             editable=True,
             show_boxes=True,
+            page_labels=True,
             empty_hint="暂无图片，请点下方「＋」插入图片或整个文件夹，"
             "或把图片放进本任务的输入目录",
             image_size_provider=self._original_image_size,
@@ -170,7 +171,7 @@ class DetailPreviewMixin(DetailViewHost):
     def _build_imposition_preview(self) -> Card:
         """「图片拼版」页面：左侧拼版页清单（模块一）+ 右侧操作画布（模块二）。
 
-        左列是「第一页 / 第二页 / …」加末尾一个**虚线**「＋ 选择拼版」；
+        左列是「第1页 / 第2页 / …」加末尾一个**虚线**「＋ 选择拼版」；
         右侧画布可拖动 / 缩放拉伸 / 旋转当前页的两张图。业务动作全部委托给
         拼版控制器（``imposition.py`` 基元 + ``imposition_pages`` /
         ``imposition_layout`` 两模块的 Mixin）。

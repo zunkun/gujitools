@@ -10,7 +10,7 @@ import PySide6.QtGui as QtGui
 from desktop.services.imposition import (
     WHITE_BACKGROUND,
     apply_editor_layout,
-    cn_page_label,
+    page_label,
     page_has_file,
     page_source_stems,
     refresh_rects_for_edited_source,
@@ -86,7 +86,7 @@ class PreviewMixin:
         side = "右侧" if slot == 0 else "左侧"
         return ZoomTarget(
             render=lambda edge, p=path: PreviewWorker(p, longest_edge=edge),
-            note=f"{cn_page_label(page_index)} · {side}「{path.name}」",
+            note=f"{page_label(page_index)} · {side}「{path.name}」",
             stem=path.stem,
             count=len(items),
             # ⚠️ 只给「定位」，不给 edit_path：拼版不提供单张源图编辑（编辑统一
@@ -123,7 +123,7 @@ class PreviewMixin:
                 #    和编辑基底都要长得跟导出的 PNG 一样（2026-10-13 用户）。
                 ImpositionPagePreviewWorker(page, edge, WHITE_BACKGROUND)
             ),
-            note=f"{cn_page_label(page_index)} 左右组合（左「{left}」+ 右「{right}」）",
+            note=f"{page_label(page_index)} 左右组合（左「{left}」+ 右「{right}」）",
             stem=f"imposition-{page_index + 1:02d}",
             count=1,
             save_path=edit_path,

@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from desktop.services.imposition import (
-    cn_page_label, default_items, single_items,
+    page_label, default_items, single_items,
 )
 
 if TYPE_CHECKING:
@@ -186,12 +186,12 @@ class LayoutOpsMixin(ImpositionLayoutHost):
         )
         if items:
             self.log_view.append(
-                f"已删除{cn_page_label(index)}选中的图片"
+                f"已删除{page_label(index)}选中的图片"
                 f"「{Path(removed['file']).stem}」，回到未选择列表。"
             )
         else:
             self.log_view.append(
-                f"已删除{cn_page_label(index)}最后一张图片"
+                f"已删除{page_label(index)}最后一张图片"
                 f"「{Path(removed['file']).stem}」，本页没有图了，整页移除"
                 f"（源图回到未选择列表）。"
             )

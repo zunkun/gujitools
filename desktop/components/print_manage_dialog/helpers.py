@@ -19,17 +19,17 @@ from desktop.components.print_manage_dialog.constants import (
     CLOSE_SIZE,
     THUMB_SIZE,
 )
-from desktop.services.imposition import cn_page_label
+from desktop.services.imposition import page_label as _imposition_page_label
 
 
 def page_label(row: int) -> str:
     """条目名称 = **页码**（列表当前位置，写法与图片拼版一致）。
 
-    用户 2026-11-02：显示「第一页」「第十二页」这种中文页码，不再用四位补零；
-    文件名会误导（拖动/删除后它跟 PDF 页序对不上）。中文页码的唯一来源是
-    ``services.imposition.cn_page_label``，这里只是借来用。
+    用户 2026-11-02：不再用四位补零的文件名（拖动/删除后它跟 PDF 页序对不上）；
+    2026-11-29 起页码统一成阿拉伯数字「第1页」（``services.imposition.page_label``
+    是唯一来源，这里只是借来用——⚠️ 别再调回本函数自身，那会无限递归）。
     """
-    return cn_page_label(row)
+    return _imposition_page_label(row)
 
 
 def _image_rect(cell: QRect, shown: QSize, box: QSize | None = None) -> QRect:

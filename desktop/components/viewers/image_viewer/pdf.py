@@ -9,6 +9,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt
 from desktop.workers import PreviewWorker, connect_queued
 from desktop.components.viewers.thumb_strip import ThumbStrip
+from desktop.services.imposition import page_label
 from typing import TYPE_CHECKING
 
 
@@ -66,7 +67,7 @@ class PdfSourceMixin(ImageViewerHost):
         self.strip.clear()
         self._paths = []
         for page in range(count):
-            self.strip.add_page_item(f"第 {page + 1} 页", str(page))
+            self.strip.add_page_item(page_label(page), str(page))
         self.strip.setCurrentRow(0)
         self._select_pdf_page(0)
 
@@ -87,7 +88,7 @@ class PdfSourceMixin(ImageViewerHost):
             ThumbStrip.ICON_SIZE, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation
         )
         self.strip.set_item_icon(
-            index, scaled, str(index), f"第 {index + 1} 页"
+            index, scaled, str(index), page_label(index)
         )
 
 

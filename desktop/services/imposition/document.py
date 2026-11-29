@@ -12,7 +12,6 @@ from pathlib import Path
 from desktop.services.imposition.constants import (
     JPG_SUFFIX,
     PNG_SUFFIX,
-    _CN_DIGITS,
     _JPG_SUFFIXES,
     _PRODUCT_SUFFIXES,
 )
@@ -128,24 +127,21 @@ def normalize_doc(doc) -> dict:
             "removed": removed}
 
 
-def cn_page_label(index: int) -> str:
-    """页序（0 起）→ 中文页码标签：``第一页`` / ``第十二页`` / ``第100页``。
+def page_label(index: int) -> str:
+    """页序（0 起）→ 页码文案：``第1页`` / ``第12页`` / ``第100页``。
 
-    只覆盖 1~99 的中文写法（古籍拼版页数够用），超出退回阿拉伯数字——
-    这里只是**界面文案**，不参与任何匹配，宁可难看也不要写错数字。
+    ⚠️ 数字一律用**阿拉伯数字**（用户 2026-11-29：「文字改成 第xx页，其中 xx
+    不再用中文数字表示，而是用阿拉伯数字表示」）。早先写的是「第一页/第十二页」
+    ——页数一多，中文数字又长又难扫，各步骤缩略图下方的页码尤其明显。
+
+    这里只是**界面文案**，不参与任何匹配；页码数字永远等于行号 + 1。
     """
-    number = int(index) + 1
-    if number < 1:
-        return f"第{number}页"
-    if number > 99:
-        return f"第{number}页"
-    if number < 10:
-        return f"第{_CN_DIGITS[number]}页"
-    tens, ones = divmod(number, 10)
-    text = ("十" if tens == 1 else f"{_CN_DIGITS[tens]}十")
-    if ones:
-        text += _CN_DIGITS[ones]
-    return f"第{text}页"
+    return f"第{int(index) + 1}页"
+
+
+#: 旧名保留：``cn_page_label`` 曾产出中文数字（「第一页」）。调用点已全部
+#: 迁到 :func:`page_label`，留着这个名字只为外部脚本/历史分支不炸。
+cn_page_label = page_label
 
 
 def used_source_files(doc: dict) -> set[str]:

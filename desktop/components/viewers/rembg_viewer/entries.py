@@ -10,6 +10,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QImage
 from desktop.components.viewers.thumb_strip import ThumbStrip
+from desktop.services.imposition import page_label
 from utils.book_layout import full_to_half_slots, half_width_median, page_single_wide_slots
 from utils.box_geometry import is_full_content
 from utils.sort_utils import natural_sort_key
@@ -141,9 +142,10 @@ class EntriesMixin(RembgViewerHost):
 
     def _rebuild_entries(self, force_strip: bool = False) -> None:
         entries = self._build_entries()
-        # 标题 = 排序后的序号（1,2,3…）；原 label 保留用于选中恢复
+        # 标题 = 排序后的页码（「第1页」「第2页」…，与提取/检测/PDF排版同一口径；
+        # 用户 2026-11-29 要求这一步也写页码）；原 label 保留用于选中恢复
         for index, entry in enumerate(entries):
-            entry["title"] = str(index + 1)
+            entry["title"] = page_label(index)
         keep_label = None
         current = self._current_entry()
         if current:

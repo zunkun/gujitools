@@ -70,12 +70,14 @@ class ImageViewerWidget(
         thumb_provider=None,
         image_editable: bool = True,
         parent=None,
+        page_labels: bool = False,
     ):
         """
         构建左侧缩略图条与右侧大图；editable 时追加删除/插入按钮。
 
         image_size_provider 供大图降采样时还原原始像素尺寸；thumb_provider
         让缩略图条改用预生成小图，避免反复解码原图。
+        page_labels 为 True 时，缩略图标签显示列表页码而非文件名。
 
         ⚠️ ``editable`` 与 ``image_editable`` 是**两件事**：前者管**页面清单**
         （增删/插入按钮，提取页等只读宿主传 False），后者管**图片内容**
@@ -89,6 +91,7 @@ class ImageViewerWidget(
         # list[Path] 会让每一处 list(paths) 赋值都变成类型错误。
         self._paths: list[Path | str] = []
         self._empty_hint = empty_hint
+        self._page_labels = bool(page_labels)
         #: PDF 页模式：``(pdf 路径, 代际号)``。非 None 时左栏是「页缩略图条」，
         #: 大图按需从 PDF 渲那一页——而不是拿 256px 缓存小图放大（会糊）。
         #: 见 :meth:`set_pdf_source`。

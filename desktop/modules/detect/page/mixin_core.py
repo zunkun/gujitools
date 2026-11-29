@@ -75,6 +75,7 @@ class CoreMixin:
             editable=False,          # 不做页面增删（那是任务流程第一步的事）
             show_boxes=True,         # 框可手绘/拖动/缩放/Delete
             empty_hint="还没有图片——先拖入图片或图片文件夹",
+            page_labels=True,
         )
         self.viewer.current_changed.connect(self._on_page_changed)
         self.viewer.boxes_edited.connect(self._on_boxes_edited)

@@ -41,6 +41,18 @@ def run(ctx) -> None:
                f"{type(widget).__name__}")
             ok(f"{name}：缩略图条在左（先于大图加入布局）",
                widget.layout().itemAt(0) is not None)
+
+        # 用户 2026-11-29：「图片去底色步骤也改成 第xx页」——第三步原来写的是
+        # 纯序号（"1"/"2"），与提取/检测/PDF排版不一致
+        rembg = widgets["rembg(第3步)"]
+        from pathlib import Path
+        rembg._paths = [Path("/x/0001.jpg"), Path("/x/0002.jpg")]
+        rembg._boxes_provider = None
+        rembg._load_page_thumbs = lambda entries: None  # 只验标签，不真解码
+        rembg._rebuild_entries(force_strip=True)
+        labels = [rembg.strip.item(i).text() for i in range(rembg.strip.count())]
+        ok("去底色步骤缩略图也写页码（第1页 / 第2页）",
+           labels == ["第1页", "第2页"], str(labels))
     finally:
         for widget in widgets.values():
             widget.deleteLater()
@@ -60,6 +72,16 @@ def run(ctx) -> None:
         ok("缩略图条宽度沿用 ThumbStrip 固定值",
            strip_print.width() == plain.width() and strip_print.width() > 0,
            f"{strip_print.width()} vs {plain.width()}")
+        strip_print.add_page_item(holder._page_label(0), "")
+        print_label = strip_print.item(0)
+        ok("PDF排版页码文字行按字体高度留足空间",
+           print_label is not None
+           and print_label.text() == "第1页"
+           and print_label.sizeHint().height()
+           >= ThumbStrip.ICON_SIZE.height()
+           + strip_print.fontMetrics().height() + 8,
+           f"height={print_label.sizeHint().height()}, "
+           f"font={strip_print.fontMetrics().height()}")
         ok("缩略图条宽度就是 ThumbStrip.STRIP_WIDTH（唯一来源）",
            strip_print.width() == ThumbStrip.STRIP_WIDTH,
            f"{strip_print.width()} vs {ThumbStrip.STRIP_WIDTH}")
@@ -204,10 +226,10 @@ def run(ctx) -> None:
         ok("管理弹窗底部是「插入图片」按钮",
            manage.insert_button.text() == "插入图片",
            manage.insert_button.text())
-        ok("条目名称写成「第一页 / 第二页 / 第三页」（与图片拼版同口径）",
+        ok("条目名称写成「第1页 / 第2页 / 第3页」（与图片拼版同口径）",
            [manage.list.item(r).text() for r in range(3)]
-           == ["第一页", "第二页", "第三页"]
-           and page_label(0) == "第一页",
+           == ["第1页", "第2页", "第3页"]
+           and page_label(0) == "第1页",
            str([manage.list.item(r).text() for r in range(3)]))
         ok("每张图都由自绘条目提供右上角删除 x",
            isinstance(manage.list.itemDelegate(), _ThumbDelegate))
@@ -379,18 +401,20 @@ def run(ctx) -> None:
     # 竖框后只占约一半幅高，剩下的是单元内空白；而网格高度若取"最高那张"，
     # 矮一点的条目各自留的空白还不一样大 → 用户看到"同高图间距 0、
     # 不同高图间距很大"。现在取消网格、每条按图定高，间距只剩 ITEM_SPACING。
-    from PySide6.QtGui import QImage
+    from PySide6.QtGui import QFont, QImage
+
+    from desktop.components.viewers.thumb_strip import label_band, thumb_item_height
 
     strip = ThumbStrip()
     try:
-        label_h = ThumbStrip.LABEL_H
+        # 文字行高度 = 字体行高 + 余量（常数只是下限），见 label_band
+        label_h = label_band(strip.fontMetrics())
         spacing = ThumbStrip.ITEM_SPACING
         ok("条目之间保留可见间距（不为 0）", spacing > 0, f"spacing={spacing}")
 
         def _hint_h(w: int, h: int) -> int:
-            """w×h 的图放进图标框后的条目总高（图高 + 文字行）。"""
-            shown = _size_fitted(w, h)
-            return max(ThumbStrip.MIN_DISPLAY_H, shown) + label_h
+            """w×h 的图放进图标框后的条目总高（图高 + 标签行 + 上下留白）。"""
+            return thumb_item_height(_size_fitted(w, h), strip.fontMetrics())
 
         def _size_fitted(w: int, h: int) -> int:
             box_w, box_h = (ThumbStrip.ICON_SIZE.width(),
@@ -409,7 +433,8 @@ def run(ctx) -> None:
             strip.add_page_item(f"{w}x{h}", "")
         ok("占位图阶段条目按满框给定",
            strip.item(0).sizeHint().height()
-           == ThumbStrip.ICON_SIZE.height() + label_h,
+           == thumb_item_height(ThumbStrip.ICON_SIZE.height(),
+                                strip.fontMetrics()),
            str(strip.item(0).sizeHint()))
         for row, (w, h) in enumerate(sizes):
             strip.set_item_icon(row, _make_image(w, h), f"f{row}", f"第{row}頁")
@@ -419,20 +444,39 @@ def run(ctx) -> None:
         ok("条目高度逐条跟着图走（不同宽高比 → 不同高）",
            hints == expected and len(set(hints)) == len(hints),
            f"{hints} vs {expected}")
-        ok("条目高度 = 图高 + 文字行（条目内不留任何空白）",
+        ok("条目高度 = 图高 + 文字行 + 上下留白（条目内不留空行）",
            all(abs(got - exp) <= 1 for got, exp in zip(hints, expected)),
            f"{hints} vs {expected}")
-        ok("横幅图条目明显比旧满框矮（空白已去掉）",
-           hints[0] < ThumbStrip.ICON_SIZE.height() + label_h - 24,
-           f"{hints[0]} vs 满框 {ThumbStrip.ICON_SIZE.height() + label_h}")
+        ok("横幅图条目明显比满框矮（空白已去掉）",
+           hints[0] < thumb_item_height(ThumbStrip.ICON_SIZE.height(),
+                                        strip.fontMetrics()) - 24,
+           f"{hints[0]} vs 满框 "
+           f"{thumb_item_height(ThumbStrip.ICON_SIZE.height(), strip.fontMetrics())}")
         ok("竖开本条目仍是满框高（窄图不被压扁也不被截断）",
-           abs(hints[2] - (ThumbStrip.ICON_SIZE.height() + label_h)) <= 1,
+           abs(hints[2] - thumb_item_height(
+               ThumbStrip.ICON_SIZE.height(), strip.fontMetrics())) <= 1,
            f"{hints[2]}")
         # 条目宽度统一（占满条宽），与前三步对齐
         ok("条目宽度统一 = 网格宽",
            all(strip.item(row).sizeHint().width()
                == ThumbStrip.GRID_SIZE.width() for row in range(3)),
            str([strip.item(r).sizeHint().width() for r in range(3)]))
+
+        # 文字行高度是"字体行高 + 余量"，字号变大时必须跟着变大——
+        # 数字母单独算一份就会把文字从底部裁掉半行（用户 2026-11-29 截图）。
+        # 渲染层面"文字是否真的完整"由 ui/thumb_label_fit 用例按像素核。
+        big_font = QFont(strip.font())
+        big_font.setPixelSize(26)
+        strip.setFont(big_font)
+        strip.add_page_item("19", "page-19")
+        strip.set_item_icon(3, _make_image(200, 400), "page-19", "19")
+        big_band = label_band(strip.fontMetrics())
+        ok("字号变大时文字行跟着变高（不再按常数裁掉半行）",
+           big_band > label_h
+           and strip.item(3).sizeHint().height()
+           == thumb_item_height(ThumbStrip.ICON_SIZE.height(),
+                                strip.fontMetrics()),
+           f"band={big_band} vs {label_h}, hint={strip.item(3).sizeHint().height()}")
     finally:
         strip.deleteLater()
 

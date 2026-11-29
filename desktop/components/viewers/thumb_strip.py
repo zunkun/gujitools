@@ -4,8 +4,171 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QPoint, QRect, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QCursor, QDrag, QIcon, QPainter, QPen, QPixmap
-from PySide6.QtWidgets import QAbstractItemView, QListWidget, QListWidgetItem
+from PySide6.QtGui import (
+    QColor, QCursor, QDrag, QFontMetrics, QIcon, QPainter, QPalette, QPen, QPixmap,
+)
+from PySide6.QtWidgets import (
+    QAbstractItemView, QListWidget, QListWidgetItem,
+    QStyle, QStyledItemDelegate, QStyleOptionViewItem,
+)
+
+from desktop.ui import theme as T
+
+#: 文字行左右留白（px）：页码/文件名只在行内居中，不贴条目边
+LABEL_SIDE_MARGIN = 4
+#: 文字行在字体行高之外再留的余量（px）：给下伸部与呼吸感，**不含**裁切风险
+LABEL_EXTRA_H = 8
+#: 选中框：圆角半径 / 边框粗细（px）。选中态**必须**有可见的框
+SELECT_RADIUS = 5
+SELECT_BORDER = 2
+#: 悬停时条目底色的不透明度（选中是**实色**浅底，见 _ThumbDelegate）
+HOVER_FILL_ALPHA = 140
+#: 缩略图左右与**下方**的留白（px）。用户 2026-11-29：「选中框顶部没有完全
+#: 套住图片，顶部要比图片高一点，留些空白」——条目里给图标留 padding，
+#: 选中框才框得比图片大一圈，不会贴着图片边缘压住笔画。
+ITEM_PAD = 6
+#: 缩略图**上方**的留白（px），比左右再宽一截。用户 2026-11-29 二次反馈
+#: 「padding-top 再多一点」：框顶与图片之间要明显空出一段，细边框才有
+#: "套住整页"的观感，而不是压在图片上沿。
+ITEM_PAD_TOP = 12
+
+
+def label_band(fm: QFontMetrics) -> int:
+    """文字行高度：**按字体实际行高**算，绝不低于 ``ThumbStrip.LABEL_H``。
+
+    这是"文字只显示半截"的唯一防线（用户 2026-11-29 截图）：文字行高度一旦
+    按某个固定常数给（早先 ``LABEL_H=24``、后来给页码列表的 ``32``），字体一
+    变大（系统字体、样式表 font-size、高分屏换算差异）行高就会超过它，Qt 只会
+    把多出来的部分**从底部裁掉**——看起来就是"文字只剩上半截"。
+
+    改成"常数只是下限 + 跟随字体行高"之后，任何字体下都留得够。
+    """
+    return max(ThumbStrip.LABEL_H, int(fm.height()) + LABEL_EXTRA_H)
+
+
+def thumb_item_height(display_h: int, fm: QFontMetrics) -> int:
+    """条目高度 = 图实际显示高（夹在 ``[MIN_DISPLAY_H, ICON_SIZE.height()]``）
+    + 文字行 + 上留白（``ITEM_PAD_TOP``）+ 下留白（``ITEM_PAD``）。
+
+    条目高度与 :class:`_ThumbDelegate` 画图标/文字用的是同一套数：图标区
+    上边让出 ``ITEM_PAD_TOP``、左右与下边各让出 ``ITEM_PAD``，文字行在图标
+    之下——两处一旦各算一份就会出现"文字比留白高 ⇒ 底部被裁掉半行"
+    （2026-11-29 截图）。
+    """
+    icon_h = max(
+        ThumbStrip.MIN_DISPLAY_H,
+        min(int(display_h), ThumbStrip.ICON_SIZE.height()),
+    )
+    return icon_h + label_band(fm) + ITEM_PAD_TOP + ITEM_PAD
+
+
+class _ThumbDelegate(QStyledItemDelegate):
+    """缩略图条目自绘：图标在上（上留 ``ITEM_PAD_TOP``、左右下留 ``ITEM_PAD``）、
+    **文字行固定画在条目底部**。
+
+    ⚠️ 为什么要自绘（2026-11-29）：``QStyledItemDelegate`` 自己摆文字时，文字区
+    是从 ``option.decorationSize``（= 视图 ``iconSize``，恒为 116×156）往**下**推
+    出来的——它只知道"图标占了多高"这个声明值，不知道条目实际多高、也不知道
+    样式表 padding 又吃掉了多少。条目高度是逐条按图算的（见
+    :meth:`ThumbStrip._item_hint`），两者一旦对不上，文字区就只剩几个像素，
+    画出来就是"字只有上半截"。
+
+    这里把两件事解耦：图标画在 ``条目高 - 文字行`` 的区域里，文字画满**整个**
+    文字行（高度由 :func:`label_band` 按字体行高给）。文字行的位置与高度都不再
+    依赖图标声明尺寸，任何字体/缩放/样式表下都完整。
+
+    ⚠️ 选中态**自己画**（用户 2026-11-29 反馈「选中第二页，第XX页字没了」）：
+    原先背景交给 ``QStyle`` 画、文字取 ``HighlightedText``（白）——可选中底色是
+    浅色（主题色叠在浅底上），白字落在浅底上等于消失；而且选中底色被不透明的
+    页面缩略图整个盖住，只剩文字行一条蓝带，用户根本看不出"选中了哪一页"。
+    现在改成：选中 = **主题色 2px 圆角边框框住整条 + 主色浅底**，文字一律用
+    ``Text``（深色），与底色对比始终够，框也一眼可见。
+
+    ⚠️ 配色**照抄「图片拼版」左列**（``_PageEntry.paintEvent``）：边框
+    ``theme.ACCENT``、选中底 ``theme.ACCENT_SOFT``。用户 2026-11-29：
+    「图片拼版选中框和背景是软件系统绿色配色，将其他步骤也都改成一样的绿色
+    配色」——之前这里取的是 ``palette.Highlight``（系统蓝），四个步骤里只有
+    拼版是青绿色，观感割裂。
+    """
+
+    @staticmethod
+    def _paint_fill(painter: QPainter, rect: QRect, color: QColor) -> None:
+        """条目底色（缩略图会盖住中间，只剩四周一圈）。"""
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(color)
+        painter.drawRoundedRect(
+            rect.adjusted(1, 1, -1, -1), SELECT_RADIUS, SELECT_RADIUS
+        )
+        painter.restore()
+
+    @staticmethod
+    def _paint_frame(painter: QPainter, rect: QRect, accent: QColor) -> None:
+        """选中框：主题色圆角边框，**画在最后**（缩略图之后再画，不会被盖住）。"""
+        inset = SELECT_BORDER // 2
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.setPen(QPen(accent, SELECT_BORDER))
+        painter.drawRoundedRect(
+            rect.adjusted(inset, inset, -inset, -inset),
+            SELECT_RADIUS, SELECT_RADIUS,
+        )
+        painter.restore()
+
+    def paint(self, painter: QPainter, option, index) -> None:  # noqa: N802 - Qt 覆写
+        opt = QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        selected = bool(opt.state & QStyle.StateFlag.State_Selected)
+        hovered = bool(
+            opt.state & QStyle.StateFlag.State_MouseOver
+        ) and not selected
+        accent = QColor(T.ACCENT)
+
+        if selected:
+            self._paint_fill(painter, opt.rect, QColor(T.ACCENT_SOFT))
+        elif hovered:
+            hover = QColor(T.ACCENT_SOFT)
+            hover.setAlpha(HOVER_FILL_ALPHA)
+            self._paint_fill(painter, opt.rect, hover)
+
+        band = label_band(QFontMetrics(opt.font))
+        # 图标区：上边留 ITEM_PAD_TOP、左右与下边留 ITEM_PAD，选中框（画在条目
+        # 边上）才比图片大一圈，顶部空出一截不贴图片上沿（用户 2026-11-29）。
+        icon_rect = opt.rect.adjusted(
+            ITEM_PAD, ITEM_PAD_TOP, -ITEM_PAD, -(band + ITEM_PAD)
+        )
+        if icon_rect.height() > 1 and not opt.icon.isNull():
+            opt.icon.paint(
+                painter, icon_rect,
+                Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop,
+            )
+
+        text = opt.text or ""
+        if text and band > 0:
+            painter.save()
+            painter.setFont(opt.font)
+            # ⚠️ 不取 HighlightedText：选中底色是浅色时白字会"消失"（见类文档）
+            painter.setPen(opt.palette.color(QPalette.ColorRole.Text))
+            rect = QRect(
+                opt.rect.left() + LABEL_SIDE_MARGIN,
+                opt.rect.bottom() - band + 1,
+                max(opt.rect.width() - 2 * LABEL_SIDE_MARGIN, 1),
+                band,
+            )
+            painter.drawText(
+                rect,
+                Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter,
+                QFontMetrics(opt.font).elidedText(
+                    text, Qt.TextElideMode.ElideMiddle, rect.width()
+                ),
+            )
+            painter.restore()
+
+        if selected:
+            # 最后画边框：缩略图是不透明的，先画会被它压掉一截
+            self._paint_frame(painter, opt.rect, accent)
 
 
 class ThumbStrip(QListWidget):
@@ -25,13 +188,23 @@ class ThumbStrip(QListWidget):
     # 所以框本身也得是竖的。早先是偏方的 96x128，竖页按"最长边=框宽 96"解码后
     # 只剩 55px 宽、约条目宽度的一半（用户反馈的正是这个）。
     ICON_SIZE = QSize(116, 156)
-    # 图标下方的文字行（条目名/页码）。⚠️ 只要放得下一行就行：早先是 32，
-    # 多出来的 8px 全是空行，用户看到的就是"条目之间还有一大段"。
+    # 默认文字行高度（条目布局的**下限**；真实高度跟随字体行高，见 label_band）
     LABEL_H = 24
-    # 条目网格 = 图标框 + 文字行；左右各留 3px，图标不至于贴着网格边
-    GRID_SIZE = QSize(ICON_SIZE.width() + 6, ICON_SIZE.height() + LABEL_H)
-    # 控件固定宽度 = 网格宽 + 竖向滚动条 + 边框余量（差 1px 就会挤出横向滚动条）
-    STRIP_WIDTH = GRID_SIZE.width() + 22
+    #: 条目之间的**可见间隙**（px）。⚠️ 这是条目外唯一的间距来源：条目
+    #: 自己不再留任何余量（高度按图算，见 _item_hint），所以调间距只改这里。
+    #: ⚠️ 必须定义在 ``GRID_SIZE`` **之前**：条宽算式要用它（见 STRIP_WIDTH）。
+    ITEM_SPACING = 6
+    # 条目网格 = 图标框 + 上留白 + 文字行 + 下留白：缩略图不贴条目边，
+    # 选中框才有"比图片大一圈"的观感（见 ITEM_PAD / ITEM_PAD_TOP）
+    GRID_SIZE = QSize(
+        ICON_SIZE.width() + 2 * ITEM_PAD,
+        ICON_SIZE.height() + LABEL_H + ITEM_PAD_TOP + ITEM_PAD,
+    )
+    # 控件固定宽度 = 网格宽 + **条目左右两侧的 spacing**（IconMode 下 spacing
+    # 会同时加在条目左侧和右侧）+ 竖向滚动条 + 边框余量。
+    # ⚠️ 少 1px 就会挤出一条横向滚动条（2026-11-29 截图底部那条细灰条）：
+    # 条目 x 偏移 = ITEM_SPACING，视口宽至少要 GRID_W + 2*ITEM_SPACING。
+    STRIP_WIDTH = GRID_SIZE.width() + 2 * ITEM_SPACING + 12
     # 缩略图**解码最长边**。⚠️ ImageListWorker 的 edge 是"最长边"语义：
     # 竖页受高度约束，只有取框的长边，竖页才能真的用满框宽。
     DECODE_EDGE = max(ICON_SIZE.width(), ICON_SIZE.height())
@@ -56,7 +229,7 @@ class ThumbStrip(QListWidget):
     #: 本控件**自己不删条目**——删什么、要不要落盘由宿主决定。
     delete_requested = Signal()
 
-    #: 滚轮一格的翻页步长（**条目数**）。用户口径：一格 5 页。
+    #: 滚轮一格的翻页步长（**条目数**）。
     #:
     #: ⚠️ 不能沿用 Qt 默认。``IconMode`` 下 QListView 是按滚动条的 ``singleStep``
     #: / ``QApplication::wheelScrollLines()``（Windows 的"每次滚动行数"）推步长的，
@@ -64,11 +237,12 @@ class ThumbStrip(QListWidget):
     #: （矮条目 80px 时一格仍翻 3 条；系统设成 12 行就是十几页）——用户反馈的
     #: "一滚就翻十几页" 就是这个。改成自己按条目算，翻页量与条目高矮、系统设置
     #: 都无关。
-    WHEEL_STEP_ITEMS = 5
+    #:
+    #: ⚠️ 2026-11-29 由 5 改成 1：用户「滚动太快，一下子页数跳转跨度太大」。
+    #: 缩略图条目高约 190px，视口只放得下三四条，一格 5 条等于一次跳一屏多；
+    #: 改成**一格一条**（≈ 一格一行），手感与普通列表一致。
+    WHEEL_STEP_ITEMS = 1
 
-    #: 条目之间的**可见间隙**（px）。⚠️ 这是条目外唯一的间距来源：条目
-    #: 自己不再留任何余量（高度按图算，见 _item_hint），所以调间距只改这里。
-    ITEM_SPACING = 6
     #: 允许的最小图标显示高度（再矮的图也不把条目压得点不到）
     MIN_DISPLAY_H = 56
 
@@ -95,6 +269,9 @@ class ThumbStrip(QListWidget):
         self.setIconSize(QSize(ThumbStrip.ICON_SIZE))
         self.setSpacing(ThumbStrip.ITEM_SPACING)
         self.setStyleSheet("QListWidget::item { padding: 0px; }")
+        # 图标在上、文字行贴底的**自绘**委托（见 _ThumbDelegate）：文字行的
+        # 高度与位置由本控件按字体行高给，不吃 Qt 那套按 iconSize 推的几何。
+        self.setItemDelegate(_ThumbDelegate(self))
         self._placeholder = self._make_placeholder()
         self._reorderable = False
         #: 是否响应 Delete/Backspace（第四步的待打印列表打开；前三步关着——
@@ -153,15 +330,20 @@ class ThumbStrip(QListWidget):
         bar.setValue(min(self._row_top(target), bar.maximum()))
 
     def _item_hint(self, display_h: int) -> QSize:
-        """条目的 sizeHint：宽固定（占满条宽），高 = 图实际显示高 + 文字行。
+        """条目的 sizeHint：宽固定，高 = 图实际显示高 + 文字行 + 上下留白。
 
         ⚠️ 这是"间距可控"的关键：条目高度跟着**这张图**走，不留格子余量，
         条目之间的空隙就只剩 ``ITEM_SPACING`` 一个来源。
         QListView 在 gridSize 未设置时使用每条的 sizeHint 布局，因此高度
-        可以逐条不同——这正是统一网格做不到、也是早先留白的根因。
+        可以逐条不同。
+
+        高度算式在 :func:`thumb_item_height`（与委托画图共用），测试也直接
+        用它算期望值——三处各写一份就会出现"文字被裁""图标被压"。
         """
-        icon_h = max(self.MIN_DISPLAY_H, min(display_h, ThumbStrip.ICON_SIZE.height()))
-        return QSize(ThumbStrip.GRID_SIZE.width(), icon_h + ThumbStrip.LABEL_H)
+        return QSize(
+            ThumbStrip.GRID_SIZE.width(),
+            thumb_item_height(display_h, self.fontMetrics()),
+        )
 
     def _on_current_row_changed(self, row: int) -> None:
         """当前行变化 → 通知宿主切换预览（**并且把这一条滚进视口**）。
@@ -290,7 +472,7 @@ class ThumbStrip(QListWidget):
         painter.setOpacity(0.78)
         painter.drawPixmap(0, 0, source)
         painter.setOpacity(1.0)
-        painter.setPen(QPen(self.palette().highlight().color(), 2))
+        painter.setPen(QPen(QColor(T.ACCENT), 2))
         painter.drawRect(pixmap.rect().adjusted(1, 1, -2, -2))
         painter.end()
         cursor = self.viewport().mapFromGlobal(QCursor.pos())
@@ -397,7 +579,7 @@ class ThumbStrip(QListWidget):
         y = self._row_top(target) - self.verticalScrollBar().value()
         y -= ThumbStrip.ITEM_SPACING // 2
         y = max(1, min(y, max(1, self.viewport().height() - 2)))
-        painter.setPen(QPen(self.palette().highlight().color(), 3))
+        painter.setPen(QPen(QColor(T.ACCENT), 3))
         painter.drawLine(6, y, max(6, self.viewport().width() - 8), y)
         painter.end()
 

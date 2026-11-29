@@ -71,6 +71,10 @@ class PrintModulePage(StepModulePage, ThumbSourceMixin, ImageEditActionsMixin):
         self.viewer = ImageViewerWidget(
             editable=False,
             empty_hint="选好成品图之后，这里会显示每一张",
+            # 左栏标签与提取/检测两步统一成「第1页」「第19页」（用户
+            # 2026-11-29：三个功能左侧缩略图下面的文字都用页码，不看文件名；
+            # 页码用阿拉伯数字）
+            page_labels=True,
         )
         self.viewer.set_preview_spec_provider(self._preview_spec)
         return self.viewer

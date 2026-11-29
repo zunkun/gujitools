@@ -1,14 +1,15 @@
 # -*- coding: utf-8 -*-
-"""缩略图条**滚轮步长**自测：一格滚轮 = 5 个条目。
+"""缩略图条**滚轮步长**自测：一格滚轮 = ``WHEEL_STEP_ITEMS`` 个条目。
 
-起因是用户反馈：「缩略图滚动一次翻动十几页太快了，我觉得 5 页比较好」。
+起因是用户反馈：「缩略图滚动一次翻动十几页太快了」（2026-11-29 又反馈
+「滚动太快，一下子页数跳转跨度太大」，步长因此从 5 收到 1）。
 根因是 QListView 在 IconMode 下按滚动条 ``singleStep`` / 系统"每次滚动行数"
 推步长（``ThumbStrip`` 原本没有自己的 wheelEvent），一格翻 3 个条目、系统
 行数设大或条目矮时就更夸张。
 
 断言线（都不看实现细节，只看"翻了几条"）：
 
-1. 一格滚轮（120）恰好翻 ``WHEEL_STEP_ITEMS`` 个条目，**连滚两格是 10**；
+1. 一格滚轮（120）恰好翻 ``WHEEL_STEP_ITEMS`` 个条目，**连滚两格翻两格**；
 2. 条目**高矮不一**时步长不变（逐条 sizeHint 累计，不能按 singleStep 推）；
 3. 一格的**反方向**退回同样条数；
 4. 触控板/高分辨率滚轮的小 delta（40+40+40）攒够一格才翻一次，不会连翻；
@@ -76,7 +77,7 @@ def run(ctx) -> None:
         step = ThumbStrip.WHEEL_STEP_ITEMS
         ok("起始停在第一条", first_row() == 0, f"first={first_row()}")
 
-        # ---- 1. 一格 5 条，连滚两格 10 条 ----
+        # ---- 1. 一格翻 step 条，连滚两格翻 2*step 条 ----
         notch(-120)
         ok(f"一格滚轮翻 {step} 个条目", first_row() == step, f"first={first_row()}")
         notch(-120)
@@ -96,7 +97,8 @@ def run(ctx) -> None:
            first_row() == base + step, f"first={first_row()}")
 
         # ---- 5. 两端夹住 ----
-        for _ in range(20):
+        # 滚轮一格只翻 WHEEL_STEP_ITEMS 条，要滚到底就得按条目数给足次数
+        for _ in range(count * 2):
             notch(-120)
         bottom = first_row()
         last = strip.item(count - 1)
@@ -105,7 +107,7 @@ def run(ctx) -> None:
         for _ in range(3):
             notch(-120)
         ok("到底后再滚不再移动（不越界）", first_row() == bottom, f"first={first_row()}")
-        for _ in range(30):
+        for _ in range(count * 2):
             notch(120)
         ok("回滚到顶停在第一条", first_row() == 0, f"first={first_row()}")
         for _ in range(3):

@@ -30,7 +30,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QFrame, QLabel, QVBoxLayout, QWidget
 from qfluentwidgets import ScrollArea
 
-from desktop.services.imposition import cn_page_label, page_source_stems
+from desktop.services.imposition import page_label, page_source_stems
 from desktop.ui import theme as T
 from desktop.ui.confirm_dialog import ConfirmDialog
 from desktop.ui.widgets import apply_to
@@ -53,7 +53,7 @@ class BatchDeleteConfirmDialog(ConfirmDialog):
         """``pages`` 是被勾选的 ``[(页下标, 页数据), …]``（原顺序）。
 
         页数据只读它的 ``items``（两张源图），文案与左列清单同源
-        （``page_source_stems`` + ``cn_page_label``）。
+        （``page_source_stems`` + ``page_label``）。
         """
         count = len(pages)
         # 正文不逐个罗列页码（用户 2026-09-30：第一行不要列举所有页，
@@ -101,7 +101,7 @@ class BatchDeleteConfirmDialog(ConfirmDialog):
         box.setSpacing(T.SPACE_XS)
         for index, page in pages:
             row = QLabel(
-                f"{cn_page_label(index)}："
+                f"{page_label(index)}："
                 + " · ".join(page_source_stems(page)),
                 container,
             )

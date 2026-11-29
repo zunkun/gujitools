@@ -41,6 +41,7 @@ class ImageViewerHost(QWidget, ThumbsMixin, ZoomPopupMixin):
     _load_token: int
     _page_source: tuple[Any, ...] | tuple[Path, int] | None
     _page_source_cache: Any
+    _page_labels: bool
     _paths: Any
     _pending_boxes: tuple | tuple[Any, ...] | None
     _preview_spec_provider: Any

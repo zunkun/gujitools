@@ -140,5 +140,6 @@ class ThumbsCacheMixin(ImageViewerHost):
             self._thumb_cache_ready[str(real)] = Path(cached)
         if image is not None and not getattr(image, "isNull", lambda: True)():
             self.strip.set_item_icon(
-                index, image, str(real), Path(real).stem
+                index, image, str(real),
+                self._thumbnail_label(index, Path(real).stem),
             )

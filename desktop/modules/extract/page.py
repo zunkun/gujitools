@@ -67,6 +67,7 @@ class ExtractModulePage(StepModulePage, ThumbSourceMixin, ImageEditActionsMixin)
         self.viewer = ImageViewerWidget(
             editable=False,
             empty_hint="选好 PDF/DjVu 之后，这里会立刻显示每一页",
+            page_labels=True,
         )
         return self.viewer
 

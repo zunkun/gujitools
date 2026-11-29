@@ -4,7 +4,7 @@
 
 桌面端：GUI 主进程、worker 子进程、存储、界面系统
 
-覆盖 373 个模块、323 个公开类、1605 个公开函数/方法（生成于 2026-11-29）。
+覆盖 373 个模块、323 个公开类、1607 个公开函数/方法（生成于 2026-11-29）。
 
 > 生成命令：`python tools/gen_api_docs.py`。签名与说明均直接取自源码，表格中标注 _—_ 表示该符号尚未编写 docstring。
 
@@ -139,7 +139,7 @@
 | [`desktop.components.viewers.rembg_viewer.core`](#desktopcomponentsviewersrembg_viewercore) | 1 | 15 |
 | [`desktop.components.viewers.rembg_viewer.entries`](#desktopcomponentsviewersrembg_viewerentries) | 1 | 0 |
 | [`desktop.components.viewers.rembg_viewer.thumbs`](#desktopcomponentsviewersrembg_viewerthumbs) | 1 | 3 |
-| [`desktop.components.viewers.thumb_strip`](#desktopcomponentsviewersthumb_strip) | 1 | 21 |
+| [`desktop.components.viewers.thumb_strip`](#desktopcomponentsviewersthumb_strip) | 1 | 23 |
 | [`desktop.components.viewers.thumbs_loader`](#desktopcomponentsviewersthumbs_loader) | 1 | 1 |
 | [`desktop.components.yolo_export_dialog`](#desktopcomponentsyolo_export_dialog) | 1 | 6 |
 | [`desktop.modules`](#desktopmodules) | 1 | 1 |
@@ -1963,7 +1963,7 @@ BPM 各弹窗共用的**外壳**：标题 + 内容 + 底部按钮。
 ``pages`` 是被勾选的 ``[(页下标, 页数据), …]``（原顺序）。
 
 页数据只读它的 ``items``（两张源图），文案与左列清单同源
-（``page_source_stems`` + ``cn_page_label``）。
+（``page_source_stems`` + ``page_label``）。
 
 ---
 
@@ -3607,9 +3607,9 @@ print 面板「位置」「文字方向」的固定取值（由 PrintFormMixin �
 
 条目名称 = **页码**（列表当前位置，写法与图片拼版一致）。
 
-用户 2026-11-02：显示「第一页」「第十二页」这种中文页码，不再用四位补零；
-文件名会误导（拖动/删除后它跟 PDF 页序对不上）。中文页码的唯一来源是
-``services.imposition.cn_page_label``，这里只是借来用。
+用户 2026-11-02：不再用四位补零的文件名（拖动/删除后它跟 PDF 页序对不上）；
+2026-11-29 起页码统一成阿拉伯数字「第1页」（``services.imposition.page_label``
+是唯一来源，这里只是借来用——⚠️ 别再调回本函数自身，那会无限递归）。
 
 ---
 
@@ -6230,7 +6230,7 @@ Qt 在窗口 dpr 变化时发 ``DevicePixelRatioChange``，**不保证**同时�
 
 | 方法 | 说明 |
 | --- | --- |
-| `__init__(editable: bool=False, show_boxes: bool=False, empty_hint: str='暂无图片', image_size_provider=None, thumb_provider=None, image_editable: bool=True, parent=None)` | 构建左侧缩略图条与右侧大图；editable 时追加删除/插入按钮。 |
+| `__init__(editable: bool=False, show_boxes: bool=False, empty_hint: str='暂无图片', image_size_provider=None, thumb_provider=None, image_editable: bool=True, parent=None, page_labels: bool=False)` | 构建左侧缩略图条与右侧大图；editable 时追加删除/插入按钮。 |
 | `paths() -> list[Path \| str]` | 当前页面清单（按显示顺序）。 |
 | `current_path() -> Path \| None` | 当前选中的页面路径；无选中或无清单时为 None。 |
 | `navigate(forward: bool) -> None` | 方向键翻页（详情页 ←/→ 调用；联动预览刷新，见 ThumbStrip.navigate）。 |
@@ -6238,12 +6238,13 @@ Qt 在窗口 dpr 变化时发 ``DevicePixelRatioChange``，**不保证**同时�
 | `set_empty_hint(hint: str) -> None` | 换空态文案（输入入口藏起来后，"请点下方「＋」"就指错方向了）。 |
 | `set_hint_banner(text: str) -> None` | 换画布顶部那条**红框提示**（空串＝收起）。 |
 
-##### `__init__(editable: bool=False, show_boxes: bool=False, empty_hint: str='暂无图片', image_size_provider=None, thumb_provider=None, image_editable: bool=True, parent=None)`
+##### `__init__(editable: bool=False, show_boxes: bool=False, empty_hint: str='暂无图片', image_size_provider=None, thumb_provider=None, image_editable: bool=True, parent=None, page_labels: bool=False)`
 
 构建左侧缩略图条与右侧大图；editable 时追加删除/插入按钮。
 
 image_size_provider 供大图降采样时还原原始像素尺寸；thumb_provider
 让缩略图条改用预生成小图，避免反复解码原图。
+page_labels 为 True 时，缩略图标签显示列表页码而非文件名。
 
 ⚠️ ``editable`` 与 ``image_editable`` 是**两件事**：前者管**页面清单**
 （增删/插入按钮，提取页等只读宿主传 False），后者管**图片内容**
@@ -7388,6 +7389,18 @@ thumb_provider: (path_text) -> Path | dict | None，可选的小图来源。
 
 垂直缩略图条控件。
 
+### 模块常量
+
+| 名称 | 值 |
+| --- | --- |
+| LABEL_SIDE_MARGIN | `4` |
+| LABEL_EXTRA_H | `8` |
+| SELECT_RADIUS | `5` |
+| SELECT_BORDER | `2` |
+| HOVER_FILL_ALPHA | `140` |
+| ITEM_PAD | `6` |
+| ITEM_PAD_TOP | `12` |
+
 ### `class ThumbStrip(QListWidget)`
 
 垂直缩略图条：图标在上、标签在下，加载完成前显示占位图。
@@ -7537,6 +7550,34 @@ sizeHint（高 182），真实缩略图一到就按比例改小（宽页只剩 ~
 
 ⚠️ 视口高为 0（控件还没 show / 离屏自测）时退化成"返回首行"：调用方
 自己会加预取边距，不会变成一张都不加载。
+
+### 模块函数
+
+| 函数 | 说明 |
+| --- | --- |
+| `label_band(fm: QFontMetrics) -> int` | 文字行高度：**按字体实际行高**算，绝不低于 ``ThumbStrip.LABEL_H``。 |
+| `thumb_item_height(display_h: int, fm: QFontMetrics) -> int` | 条目高度 = 图实际显示高（夹在 ``[MIN_DISPLAY_H, ICON_SIZE.height()]``） |
+
+#### `label_band(fm: QFontMetrics) -> int`
+
+文字行高度：**按字体实际行高**算，绝不低于 ``ThumbStrip.LABEL_H``。
+
+这是"文字只显示半截"的唯一防线（用户 2026-11-29 截图）：文字行高度一旦
+按某个固定常数给（早先 ``LABEL_H=24``、后来给页码列表的 ``32``），字体一
+变大（系统字体、样式表 font-size、高分屏换算差异）行高就会超过它，Qt 只会
+把多出来的部分**从底部裁掉**——看起来就是"文字只剩上半截"。
+
+改成"常数只是下限 + 跟随字体行高"之后，任何字体下都留得够。
+
+#### `thumb_item_height(display_h: int, fm: QFontMetrics) -> int`
+
+条目高度 = 图实际显示高（夹在 ``[MIN_DISPLAY_H, ICON_SIZE.height()]``）
++ 文字行 + 上留白（``ITEM_PAD_TOP``）+ 下留白（``ITEM_PAD``）。
+
+条目高度与 :class:`_ThumbDelegate` 画图标/文字用的是同一套数：图标区
+上边让出 ``ITEM_PAD_TOP``、左右与下边各让出 ``ITEM_PAD``，文字行在图标
+之下——两处一旦各算一份就会出现"文字比留白高 ⇒ 底部被裁掉半行"
+（2026-11-29 截图）。
 
 ---
 
@@ -8714,8 +8755,8 @@ detect/rembg/print 直接把**原图**塞进查看器（缩略图条每次现解
 - 源是 **PDF / DjVu** → 渲页缩略图到
   ``singletask/<独立功能>/thumbnails/<书>/``，条目标签「第 N 页」，
   大图由查看器按需渲高清页；
-- 源是**图片或目录** → 用 ``spec.listing`` 取清单，每张渲一张缓存小图，
-  条目标签是文件名。
+- 源是**图片或目录** → 用 ``spec.listing`` 取清单，每张渲一张缓存小图；
+  是否将标签显示为页码由查看器配置决定。
 
 ##### `show_pdf(pdf: Path | str, numbered: bool=False) -> None`
 
@@ -11573,7 +11614,7 @@ PDF 侧 ``functions/print._load_image`` 压平到白纸；编辑器/预览按 RG
 | `is_product_file(candidate: Path \| str) -> bool` | 这个文件是不是**拼版成品页**（``NNNN.png`` / ``NNNN.jpg``，4 位数字名）。 |
 | `normalize_page(page) -> dict \| None` | 把任意来源的一页拼版收敛成合法形状；不可修复时返回 None。 |
 | `normalize_doc(doc) -> dict` | 整份文档收敛：``{"enabled", "pages", "removed"}``（永不为 None）。 |
-| `cn_page_label(index: int) -> str` | 页序（0 起）→ 中文页码标签：``第一页`` / ``第十二页`` / ``第100页``。 |
+| `page_label(index: int) -> str` | 页序（0 起）→ 页码文案：``第1页`` / ``第12页`` / ``第100页``。 |
 | `used_source_files(doc: dict) -> set[str]` | 已被任何一页拼版引用的源图（用于算「剩余未被选择拼版的图片」）。 |
 | `remaining_files(files: list, doc: dict) -> list` | 源清单里**还没被任何拼版页用过、也没被删除**的图片（顺序沿用源清单）。 |
 | `removed_source_files(doc: dict) -> set[str]` | 被用户「删除图片」移出选择范围的源图路径集合（软删除黑名单）。 |
@@ -11620,12 +11661,15 @@ alpha，而 jpg 成品必须白底压平（见 :func:`_save_page_atomic`），�
 原样保留，老任务读进来不丢数据，`:func:`remaining_files` 的行为也不变。
 存字符串路径列表，去重保序；读老任务没有这个键时为空列表。
 
-#### `cn_page_label(index: int) -> str`
+#### `page_label(index: int) -> str`
 
-页序（0 起）→ 中文页码标签：``第一页`` / ``第十二页`` / ``第100页``。
+页序（0 起）→ 页码文案：``第1页`` / ``第12页`` / ``第100页``。
 
-只覆盖 1~99 的中文写法（古籍拼版页数够用），超出退回阿拉伯数字——
-这里只是**界面文案**，不参与任何匹配，宁可难看也不要写错数字。
+⚠️ 数字一律用**阿拉伯数字**（用户 2026-11-29：「文字改成 第xx页，其中 xx
+不再用中文数字表示，而是用阿拉伯数字表示」）。早先写的是「第一页/第十二页」
+——页数一多，中文数字又长又难扫，各步骤缩略图下方的页码尤其明显。
+
+这里只是**界面文案**，不参与任何匹配；页码数字永远等于行号 + 1。
 
 #### `remaining_files(files: list, doc: dict) -> list`
 

@@ -137,10 +137,25 @@ def _check_drawing(page, tmp: Path, ok) -> None:
     images = tmp / "images"
     images.mkdir(exist_ok=True)
     target = _png(images / "0001.png")
+    target2 = _png(images / "0002.png")
     image.unlink(missing_ok=True)
 
     page.control.set_source(images)
-    page.viewer.set_images([target])
+    page.viewer.set_images([target, target2])
+    from desktop.services.imposition import page_label
+
+    labels = [page.viewer.strip.item(i).text()
+              for i in range(page.viewer.strip.count())]
+    ok("检测页缩略图标签复用 PDF 排版页码格式",
+       labels == [page_label(0), page_label(1)], str(labels))
+    label_item = page.viewer.strip.item(0)
+    ok("检测页中文页码文字行按字体高度留足空间",
+       label_item is not None
+       and label_item.sizeHint().height()
+       >= page.viewer.strip.ICON_SIZE.height()
+       + page.viewer.strip.fontMetrics().height() + 8,
+       f"height={label_item.sizeHint().height()}, "
+       f"font={page.viewer.strip.fontMetrics().height()}")
     page._on_page_changed(0, str(target))
     ok("给了源之后操作界面显形", page.workspace_shown() is True)
 

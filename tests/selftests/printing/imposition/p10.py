@@ -76,7 +76,7 @@ def run(st: Any) -> None:
     ok(
         "左列页码标签随新顺序重建（第几页同步）",
         [e.title_label.text() for e in st.page.imposition_view.page_list.entries()]
-        == ["第一页", "第二页"],
+        == ["第1页", "第2页"],
     )
     ok(
         "画布落到拖动后的那一页",

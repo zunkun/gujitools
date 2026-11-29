@@ -138,7 +138,10 @@ class DisplayMixin(ImageViewerHost):
         edge = self._decode_edge()
         # 编辑结果可能是全分辨率大图：走分档降采样，缩略图才不糊（见 image_scaling）
         icon = smooth_downscale(image, edge)
-        self.strip.set_item_icon(row, icon, path_text, Path(path_text).stem)
+        self.strip.set_item_icon(
+            row, icon, path_text,
+            self._thumbnail_label(row, Path(path_text).stem),
+        )
 
     def refresh_page(self, path_text: str) -> None:
         """某页缩略图缓存重生成后刷新条目图标（大图由 apply_edited_image
@@ -150,7 +153,8 @@ class DisplayMixin(ImageViewerHost):
         image = QImage(str(self._thumb_for(path_text)))
         if not image.isNull():
             self.strip.set_item_icon(
-                row, image, path_text, Path(path_text).stem
+                row, image, path_text,
+                self._thumbnail_label(row, Path(path_text).stem),
             )
 
     def reload_thumb(self, path_text: str) -> None:

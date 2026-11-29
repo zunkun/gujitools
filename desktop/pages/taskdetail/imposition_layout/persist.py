@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from desktop.services.imposition import cn_page_label
+from desktop.services.imposition import page_label
 
 if TYPE_CHECKING:
     from desktop.pages.taskdetail.imposition_layout._host import (
@@ -62,7 +62,7 @@ class PersistMixin(ImpositionLayoutHost):
             view = getattr(self, "imposition_view", None)
             slot = view.selected_slot() if view is not None else -1
             slot_text = {0: "（选中：右侧）", 1: "（选中：左侧）"}.get(slot, "")
-            text = f"{cn_page_label(index)} / 共 {len(pages)} 页{slot_text}"
+            text = f"{page_label(index)} / 共 {len(pages)} 页{slot_text}"
         # ⚠️ 四态措辞：**启用**决定取图来源，**有没有页**决定能不能真出东西。
         # 「已启用但一页都没拼」是最容易让人以为"没生效"的一档——必须把话说
         # 死：流程确实已经改走拼版了，只是还没有可拼的图。

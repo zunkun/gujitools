@@ -194,8 +194,15 @@ def run(st: Any) -> None:
     # 接线护栏：去底色页导出成功必须落标记；拼图页选源必须走预备流程
     _rembg_page_src = (ROOT
                        / "desktop/modules/rembg/page.py").read_text(encoding="utf-8")
-    _impo_page_src = (ROOT
-                      / "desktop/modules/imposition/page.py").read_text(encoding="utf-8")
+    # 拼版页已从单文件 page.py 拆成包 page/（2026-11-29）：路径要跟着改，
+    # 否则这里直接 FileNotFoundError，整条拼版自测都跑不下去
+    _impo_page = ROOT / "desktop/modules/imposition/page"
+    _impo_page_src = (
+        "\n".join(p.read_text(encoding="utf-8", errors="ignore")
+                   for p in sorted(_impo_page.rglob("*.py")))
+        if _impo_page.is_dir()
+        else _impo_page.read_text(encoding="utf-8")
+    )
     ok("去底色页 on_result 落标记（write_marker）",
        "write_marker" in _rembg_page_src)
     ok("拼图页选源走 _prepare_sources（split_marked + RembgTransparentWorker）",

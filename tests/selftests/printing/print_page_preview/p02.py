@@ -114,7 +114,7 @@ def run(st: Any) -> None:
            str([Path(e["file"]).stem for e in widget.entries()]))
         ok("缩略图条文字顺序也同步（页码 = 当前行号，拖动后重排）",
            [widget.strip.item(i).text() for i in range(widget.strip.count())]
-           == ["第一页", "第二页"],
+           == ["第1页", "第2页"],
            str([widget.strip.item(i).text() for i in range(widget.strip.count())]))
 
         # 用户 2026-11-01：右键「上移 / 下移」——与拖动排序走同一套重排逻辑
@@ -124,7 +124,7 @@ def run(st: Any) -> None:
            and [Path(e["file"]).stem for e in widget.entries()]
            == ["0001", "0002"]
            and [widget.strip.item(i).text()
-                for i in range(widget.strip.count())] == ["第一页", "第二页"],
+                for i in range(widget.strip.count())] == ["第1页", "第2页"],
            str([Path(e["file"]).stem for e in widget.entries()]))
         ok("右键「上移」把条目往前挪一格（回到原序）",
            widget.strip.move_row(1, -1)
@@ -148,7 +148,7 @@ def run(st: Any) -> None:
         ok("删除后列表与缓存同步",
            widget.strip.count() == 1 and widget.count() == 1)
         ok("删除后剩下的页页码重新排序（不留着被删那版的旧号）",
-           widget.strip.item(0).text() == "第一页",
+           widget.strip.item(0).text() == "第1页",
            widget.strip.item(0).text())
         ok("未选中时给出提示而不是静默",
            _hint_of(widget) == "请先在左侧缩略图条选中要删除的图片。")

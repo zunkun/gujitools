@@ -17,6 +17,7 @@ from desktop.components.viewers.image_zoom_dialog import (
     ZoomPopupMixin, ZoomTarget,
 )
 from desktop.components.viewers.thumb_strip import ThumbStrip
+from desktop.services.imposition import page_label
 from desktop.utils.files import PRODUCING_MARKER
 
 
@@ -273,7 +274,7 @@ class PdfViewerWidget(QWidget, WorkerHost, ZoomPopupMixin):
         self._thumb_total = page_count
         self._last_cache_count = self._cached_thumbnail_count()
         for page in range(page_count):
-            self.strip.add_page_item(f"第 {page + 1} 页", str(page))
+            self.strip.add_page_item(page_label(page), str(page))
         self.page_count_changed.emit(page_count)
         if page_count > 0:
             self._select_page(0, "0")
@@ -286,7 +287,7 @@ class PdfViewerWidget(QWidget, WorkerHost, ZoomPopupMixin):
         scaled = image.scaled(
             ThumbStrip.ICON_SIZE, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation
         )
-        self.strip.set_item_icon(index, scaled, str(index), f"第 {index + 1} 页")
+        self.strip.set_item_icon(index, scaled, str(index), page_label(index))
 
     def _missing_pages(self) -> list[int]:
         """还没拿到缩略图的页号，**离当前页近的排前面**（用户先看到先补上）。"""

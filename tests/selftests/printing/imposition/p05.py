@@ -74,9 +74,9 @@ def run(st: Any) -> None:
         and all(isinstance(e, _PageEntry) for e in st.view.page_list.entries()),
     )
     ok(
-        "左列条目是中文页码",
+        "左列条目是阿拉伯数字页码（第1页 / 第2页）",
         [e.title_label.text() for e in st.view.page_list.entries()]
-        == ["第一页", "第二页"],
+        == ["第1页", "第2页"],
     )
     ok("末格是虚线「＋ 选择拼版」", isinstance(st.view.page_list.add_entry, _AddEntry))
     # 「＋ 选择拼版」钉在左列最底部（滚动区之外，页多页少都看得见）

@@ -393,6 +393,7 @@ def _check_singletask_thumbnails(ctx, ok) -> None:
 
     from desktop.components.viewers import ImageViewerWidget
     from desktop.modules.extract.page import ExtractModulePage
+    from desktop.services.imposition import page_label
     from desktop.steps.spec import spec_by_key
     from desktop.utils.files import (
         THUMBNAIL_EDGE, extract_thumb_path, extract_thumbs_dir,
@@ -460,13 +461,19 @@ def _check_singletask_thumbnails(ctx, ok) -> None:
             ctx.app.processEvents()
             time.sleep(0.1)
             names = sorted(p.name for p in cache.glob("*.jpg")) if cache.exists() else []
-            if len(names) >= 3:
+            if len(names) >= 3 and page.viewer.strip.count() == 3:
                 break
         ok("选 PDF 后立刻渲出全部页缩略图", len(names) == 3, f"{names} @ {cache}")
         ok("缩略图按序号命名",
            names == ["0001.jpg", "0002.jpg", "0003.jpg"], str(names))
         ok("缩略图非空（不是半截 JPEG）",
            all((cache / n).stat().st_size > 0 for n in names), str(names))
+        ok("提取页缩略图标签复用 PDF 排版页码格式",
+           [page.viewer.strip.item(i).text()
+            for i in range(page.viewer.strip.count())]
+           == [page_label(i) for i in range(3)],
+           str([page.viewer.strip.item(i).text()
+                for i in range(page.viewer.strip.count())]))
 
         # 换一本书：页数不同的两本不能互相污染
         page.control.set_source(other)
@@ -506,6 +513,12 @@ def _check_singletask_thumbnails(ctx, ok) -> None:
         ok("提取后左栏换成提取出的图片",
            [Path(p).name for p in page.viewer.paths] == ["1.jpg", "2.jpg", "3.jpg"],
            str(page.viewer.paths))
+        ok("提取结果缩略图仍显示页码而非文件名",
+           [page.viewer.strip.item(i).text()
+            for i in range(page.viewer.strip.count())]
+           == [page_label(i) for i in range(3)],
+           str([page.viewer.strip.item(i).text()
+                for i in range(page.viewer.strip.count())]))
 
         # ---- ⑩c「只保留一份、按序号处理」（用户 2026-10-04）----
         # 本次改动的**核心需求**，必须钉死：否则将来任何一处改动都可能又把

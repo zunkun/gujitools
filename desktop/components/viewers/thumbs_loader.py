@@ -25,6 +25,7 @@ from PySide6.QtCore import QObject, QTimer
 from PySide6.QtWidgets import QWidget
 
 from desktop.components.viewers.thumb_strip import ThumbStrip
+from desktop.services.imposition import page_label
 from desktop.workers import ImageListWorker, WorkerHost, connect_queued
 
 
@@ -46,6 +47,12 @@ class ThumbsMixin(WorkerHost):
     BATCH_MAX = 16
     #: 滚动/布局变化后重新检查窗口的延迟（ms）：等手停下来再解码
     RECHECK_MS = 120
+
+    def _thumbnail_label(self, index: int, fallback: str) -> str:
+        """按宿主配置显示页码，未启用时保留原文件名标签。"""
+        if getattr(self, "_page_labels", False):
+            return page_label(index)
+        return fallback
 
     def _init_thumbs(self) -> None:
         """初始化窗口装载状态（各查看器 __init__ 里调用一次）。"""
@@ -85,7 +92,7 @@ class ThumbsMixin(WorkerHost):
     # ------------------------------------------------------------ 对外入口
     def _load_thumbs(self, strip: ThumbStrip, paths: list[Path | str],
                      start: int = 0) -> None:
-        """按路径加载缩略图；标签取文件名。
+        """按路径加载缩略图；按宿主配置显示页码或文件名。
 
         ⚠️ 只负责**窗口调度**，解码仍交给 ``ImageListWorker``（它用
         QImageReader 的缩放解码，不会把两三千像素的原图整张读进内存）。
@@ -101,7 +108,8 @@ class ThumbsMixin(WorkerHost):
                 [Path(p) for p in paths[s:e]], edge=edge
             ),
             sink=lambda index, image, path: strip.set_item_icon(
-                index, image, path, Path(path).name
+                index, image, path,
+                self._thumbnail_label(index, Path(path).name),
             ),
             start=start,
             strip=strip,

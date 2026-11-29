@@ -85,7 +85,9 @@ def run(ctx) -> None:
        str(inspect.signature(run_detect_pages)))
     for rel in (
         "desktop/pages/taskdetail/runner",
-        "desktop/modules/detect/page.py",
+        # 检测页已从单文件 page.py 拆成包 page/（2026-11-29）：路径要跟着改，
+        # 否则 is_dir() 判 False 直接 read_text 抛 FileNotFoundError
+        "desktop/modules/detect/page",
         "desktop/stages/detect_stage.py",
     ):
         path = root / rel

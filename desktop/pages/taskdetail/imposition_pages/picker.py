@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 from desktop.pages.taskdetail.imposition_pages.helpers import _chosen_items
 from desktop.services.imposition import (
-    ITEMS_PER_PAGE, append_item_to_page, auto_impose_pages, cn_page_label,
+    ITEMS_PER_PAGE, append_item_to_page, auto_impose_pages, page_label,
     used_source_files,
 )
 
@@ -284,6 +284,6 @@ class PickerMixin(ImpositionPagesHost):
             #    给 list[str]——此前直接 `picked[0].stem` 会让**每次全量自测**
             #    都往 stderr 喷一条 AttributeError（图其实已加进版面，只是这行
             #    日志炸了、断言照过，长期被当成噪声忽略）。
-            f"已在{cn_page_label(index)}新增图片「{Path(picked[0]).stem}」"
+            f"已在{page_label(index)}新增图片「{Path(picked[0]).stem}」"
             f"（原有「{Path(items[0]['file']).stem}」的版面保持不动）。"
         )

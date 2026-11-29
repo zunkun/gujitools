@@ -37,7 +37,7 @@ from desktop.components.imposition.canvas import (
     SPINE_COLOR,
 )
 from desktop.components.imposition.page_list import ImpositionPageList
-from desktop.services.imposition import cn_page_label, page_source_stems
+from desktop.services.imposition import page_label, page_source_stems
 from desktop.ui import theme as T
 from desktop.ui.widgets import apply_to
 from utils.crash_log import breadcrumb
@@ -528,7 +528,7 @@ class ImpositionViewWidget(QWidget):
         # 单图页（自动拼版里整幅/落单图单独成的那页）：没有左右槽，只报整幅名
         if len(stems) == 1:
             self.hint_main.setText(
-                f"{cn_page_label(self._current)}　·　整幅"
+                f"{page_label(self._current)}　·　整幅"
                 f'<b><font color="{SPINE_COLOR.name()}">「{html.escape(stems[0])}」</font></b>'
             )
             return
@@ -539,7 +539,7 @@ class ImpositionViewWidget(QWidget):
         spine = SPINE_COLOR.name()
         crop = CROP_COLOR.name()
         self.hint_main.setText(
-            f"{cn_page_label(self._current)}　·　右侧"
+            f"{page_label(self._current)}　·　右侧"
             f'<b><font color="{spine}">「{right}」</font></b>'
             f'　·　左侧<b><font color="{spine}">「{left}」</font></b>'
         )

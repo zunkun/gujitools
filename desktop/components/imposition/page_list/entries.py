@@ -20,7 +20,7 @@ from desktop.components.imposition.page_list._qt import (
 )
 from qfluentwidgets import CheckBox
 
-from desktop.services.imposition import cn_page_label
+from desktop.services.imposition import page_label
 from desktop.ui import theme as T
 from desktop.ui.widgets import apply_to
 
@@ -125,7 +125,7 @@ class _PageEntry(QFrame):
         labels = QVBoxLayout()
         labels.setContentsMargins(0, 0, 0, 0)
         labels.setSpacing(1)
-        self.title_label = QLabel(cn_page_label(index), self)
+        self.title_label = QLabel(page_label(index), self)
         self.title_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.caption_label = QLabel(caption, self)
         self.caption_label.setAlignment(Qt.AlignmentFlag.AlignCenter)

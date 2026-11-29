@@ -8,7 +8,7 @@ from pathlib import Path
 from desktop.services.imposition import (
     append_item_to_page,
     auto_impose_pages,
-    cn_page_label,
+    page_label,
     make_page,
     make_single_page,
     page_source_stems,
@@ -115,7 +115,7 @@ class PagesMixin:
         self._drop_page_override(index, reason="图片已改动")
         self._refresh_view()
         self.log(
-            f"已在{cn_page_label(index)}新增图片「{Path(picked[0]).stem}」"
+            f"已在{page_label(index)}新增图片「{Path(picked[0]).stem}」"
             f"（原有「{Path(items[0]['file']).stem}」的版面保持不动）。"
         )
         self.status(f"当前共 {len(pages)} 页拼版", "info")
@@ -302,12 +302,12 @@ class PagesMixin:
         self._refresh_view()
         if items:
             self.log(
-                f"已删除{cn_page_label(index)}选中的图片"
+                f"已删除{page_label(index)}选中的图片"
                 f"「{Path(removed_item['file']).stem}」，回到未选择列表。"
             )
         else:
             self.log(
-                f"已删除{cn_page_label(index)}最后一张图片"
+                f"已删除{page_label(index)}最后一张图片"
                 f"「{Path(removed_item['file']).stem}」，本页没有图了，整页移除。"
             )
 

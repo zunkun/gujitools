@@ -96,8 +96,8 @@ class ThumbSourceMixin:
         - 源是 **PDF / DjVu** → 渲页缩略图到
           ``singletask/<独立功能>/thumbnails/<书>/``，条目标签「第 N 页」，
           大图由查看器按需渲高清页；
-        - 源是**图片或目录** → 用 ``spec.listing`` 取清单，每张渲一张缓存小图，
-          条目标签是文件名。
+        - 源是**图片或目录** → 用 ``spec.listing`` 取清单，每张渲一张缓存小图；
+          是否将标签显示为页码由查看器配置决定。
         """
         if source is None:
             self.viewer.set_images([])

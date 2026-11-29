@@ -11,12 +11,12 @@ from __future__ import annotations
 from desktop.components.imposition.page_list.entries import _AddEntry, _PageEntry
 from desktop.components.imposition.page_list.list_widget import ImpositionPageList
 from desktop.components.imposition.page_list.select_bar import _SelectBar
-from desktop.services.imposition import cn_page_label
+from desktop.services.imposition import page_label
 
 __all__ = [
     "ImpositionPageList",
     "_PageEntry",
     "_AddEntry",
     "_SelectBar",
-    "cn_page_label",
+    "page_label",
 ]

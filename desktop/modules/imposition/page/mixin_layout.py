@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from desktop.services.imposition import cn_page_label, page_source_stems
+from desktop.services.imposition import page_label, page_source_stems
 
 
 class LayoutMixin:
@@ -44,7 +44,7 @@ class LayoutMixin:
             return
         if pages[index].pop("edited_file", None) is not None:
             self.log(
-                f"{cn_page_label(index)}{reason}，之前对整页组合的手工修饰作废；"
+                f"{page_label(index)}{reason}，之前对整页组合的手工修饰作废；"
                 "导出时按当前版面重新合成。"
             )
 
@@ -108,8 +108,8 @@ class LayoutMixin:
         stems = page_source_stems(pages[index])
         panel.set_single_page(len(stems) == 1)
         if len(stems) == 1:
-            label.setText(f"{cn_page_label(index)}　·　整幅「{stems[0]}」")
+            label.setText(f"{page_label(index)}　·　整幅「{stems[0]}」")
         else:
             label.setText(
-                f"{cn_page_label(index)}　·　右「{stems[0]}」　左「{stems[1]}」"
+                f"{page_label(index)}　·　右「{stems[0]}」　左「{stems[1]}」"
             )
