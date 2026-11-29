@@ -62,12 +62,10 @@ WINDOW_START_MAXIMIZED = True
 #: （``MainWindow.PREWARM_DELAY_MS``）错开一点，别挤在启动那一瞬间抢网络/CPU。
 STARTUP_UPDATE_CHECK_MS = 4000
 
-#: 启动后多久在**空闲**时预热常驻 YOLO 服务（ms，用户 2026-11-03）。
+#: 启动后最早多久开始检查 GUI 空闲状态并排程 YOLO 预热（ms）。
 #:
-#: 用户要求：不必先进入「检测文本框」步骤，程序起来后就在后台把模型热好；
-#: 但必须避开启动高峰，不阻塞前端页面。重活全在常驻服务子进程里，且该进程
-#: 被降到「低于正常」优先级（见 ``functions/yolo_service._set_process_priority``），
-#: 界面渲染一路先行。放在列表首帧画完之后、与更新检查错开。
+#: 启动后只排程检查，不立即加载。真正预热还要等前台 GUI 连续 30 秒无输入、
+#: 且没有模态窗口；具体判据见 ``desktop.services.yolo_prewarm``。
 STARTUP_YOLO_PREWARM_MS = 3000
 
 
@@ -446,8 +444,9 @@ def main() -> int:
     # multiprocessing 池、渲染服务）都继承这个作业，本进程一退出——正常关、
     # 崩溃、任务管理器强杀都一样——系统把它们一并终止，不会再留下父进程已死
     # 却不退出的孤儿（现场实测残留 9 个、约 550MB）。
-    # ⚠️ 必须在**任何子进程被拉起之前**装好（YOLO 预热在 3s 后、渲染服务更晚，
-    #    所以放在 main() 开头即可）；装不上（已在不允许嵌套的作业里）只记一行
+    # ⚠️ 必须在**任何子进程被拉起之前**装好（YOLO 预热最早在 3s 后检查空闲，
+    #    只有 GUI 连续空闲 30 秒才会拉服务；渲染服务更晚，所以放在 main() 开头即可）；
+    #    装不上只记一行
     #    日志，绝不拦启动。
     # Job Object 是 Windows 专有；POSIX 下子进程由系统回收，
     # kill_children_on_exit() 必然返回 False，不用当告警刷启动日志。
@@ -520,13 +519,10 @@ def main() -> int:
     #    （``ctx.w``）的，放 __init__ 会让每个用例都偷偷发一次真实请求，还会污染那些
     #    把 ``update_worker.fetch_latest_release`` 换成替身的用例。
     if not os.environ.get("GUJI_GUI_SELFTEST"):
-        # YOLO 模型**启动预热**（用户 2026-11-03）：不必先进入「检测文本框」步骤，
-        # 程序起来后趁空闲把常驻服务的模型热好，之后每次检测都不用等那 5~10 秒
-        # 的加载（各次检测共用同一份常驻模型）。
-        # ⚠️ 主线程只排程：``request_prewarm`` 用 QTimer 延时 + daemon 线程，
-        #    真正的 torch 导入/载权重发生在**常驻服务子进程**里（BELOW_NORMAL
-        #    优先级，让出 CPU），GUI 主进程绝不加载模型（分层守卫）。
-        # ⚠️ 与下面的更新检查错开：预热排程在 3s，网络检查在 4s。
+        # YOLO 模型**空闲预热**：不必先进入「检测文本框」步骤，但不能打扰用户操作。
+        # request_prewarm 只有在 GUI 前台连续 30 秒无输入时才启动加载；实际 torch
+        # 导入/载权重在服务子进程中，Linux 预热限核，GUI 主进程绝不加载模型。
+        # 这里仅排程检查，真正预热不会与下面的网络更新检查同时启动。
         from desktop.services.yolo_prewarm import request_prewarm
 
         request_prewarm(STARTUP_YOLO_PREWARM_MS)

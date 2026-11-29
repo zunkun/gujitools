@@ -21,7 +21,7 @@ from functions.yolo_service.common import (
     log_file,
     service_file,
 )
-from functions.yolo_service.priority import _boost_priority
+from functions.yolo_service.priority import _boost_priority, _limit_background_cpu
 
 
 # --------------------------------------------------------------------- 服务端
@@ -227,6 +227,7 @@ def serve() -> int:
     """服务主循环：绑定回环端口、写发现文件、**默认常驻**（TTL 仅在显式
     设了 `GUJI_YOLO_TTL` 时生效）。返回进程退出码。"""
     _redirect_stdio_to_log()
+    _limit_background_cpu()
     state = _ServiceState()
     fp = _fingerprint()
     server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)

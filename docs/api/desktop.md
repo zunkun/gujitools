@@ -4,7 +4,7 @@
 
 桌面端：GUI 主进程、worker 子进程、存储、界面系统
 
-覆盖 371 个模块、321 个公开类、1586 个公开函数/方法（生成于 2026-11-23）。
+覆盖 373 个模块、323 个公开类、1605 个公开函数/方法（生成于 2026-11-29）。
 
 > 生成命令：`python tools/gen_api_docs.py`。签名与说明均直接取自源码，表格中标注 _—_ 表示该符号尚未编写 docstring。
 
@@ -51,6 +51,7 @@
 | [`desktop.components.panels.print_sections`](#desktopcomponentspanelsprint_sections) | 1 | 0 |
 | [`desktop.components.panels.print_text_layout`](#desktopcomponentspanelsprint_text_layout) | 1 | 0 |
 | [`desktop.components.panels.rembg_panel`](#desktopcomponentspanelsrembg_panel) | 1 | 1 |
+| [`desktop.components.panels.rembg_params_memory`](#desktopcomponentspanelsrembg_params_memory) | 0 | 4 |
 | [`desktop.components.print_insert_dialog`](#desktopcomponentsprint_insert_dialog) | 1 | 3 |
 | [`desktop.components.print_manage_dialog.constants`](#desktopcomponentsprint_manage_dialogconstants) | 0 | 0 |
 | [`desktop.components.print_manage_dialog.helpers`](#desktopcomponentsprint_manage_dialoghelpers) | 0 | 1 |
@@ -244,7 +245,7 @@
 | [`desktop.pages.tasklist.page.widget`](#desktoppagestasklistpagewidget) | 1 | 2 |
 | [`desktop.services.aggregate_ingest`](#desktopservicesaggregate_ingest) | 3 | 8 |
 | [`desktop.services.detect_export`](#desktopservicesdetect_export) | 0 | 7 |
-| [`desktop.services.font_catalog`](#desktopservicesfont_catalog) | 1 | 6 |
+| [`desktop.services.font_catalog`](#desktopservicesfont_catalog) | 1 | 10 |
 | [`desktop.services.imposition.auto`](#desktopservicesimpositionauto) | 0 | 3 |
 | [`desktop.services.imposition.compose`](#desktopservicesimpositioncompose) | 0 | 6 |
 | [`desktop.services.imposition.constants`](#desktopservicesimpositionconstants) | 0 | 0 |
@@ -326,6 +327,7 @@
 | [`desktop.ui.help_dialog.paths`](#desktopuihelp_dialogpaths) | 0 | 3 |
 | [`desktop.ui.help_dialog.script`](#desktopuihelp_dialogscript) | 0 | 0 |
 | [`desktop.ui.icons`](#desktopuiicons) | 2 | 5 |
+| [`desktop.ui.input_watch`](#desktopuiinput_watch) | 1 | 6 |
 | [`desktop.ui.log_throttle`](#desktopuilog_throttle) | 1 | 5 |
 | [`desktop.ui.menu.about`](#desktopuimenuabout) | 0 | 1 |
 | [`desktop.ui.menu.actions`](#desktopuimenuactions) | 0 | 2 |
@@ -343,7 +345,7 @@
 | [`desktop.ui.style`](#desktopuistyle) | 0 | 3 |
 | [`desktop.ui.theme`](#desktopuitheme) | 0 | 3 |
 | [`desktop.ui.toast`](#desktopuitoast) | 0 | 1 |
-| [`desktop.ui.widgets.combobox`](#desktopuiwidgetscombobox) | 0 | 1 |
+| [`desktop.ui.widgets.combobox`](#desktopuiwidgetscombobox) | 1 | 6 |
 | [`desktop.ui.widgets.constants`](#desktopuiwidgetsconstants) | 0 | 0 |
 | [`desktop.ui.widgets.cursor`](#desktopuiwidgetscursor) | 0 | 1 |
 | [`desktop.ui.widgets.frames`](#desktopuiwidgetsframes) | 4 | 12 |
@@ -3458,14 +3460,77 @@ print 面板「位置」「文字方向」的固定取值（由 PrintFormMixin �
 
 图片去底色阶段面板：算法 / 局部窗口 / type / offset / 印章参数。
 
-整图阈值去底（11 种算法可选，末尾 6 种为试验算法，可保留印章）；参数经
-get_args 收集后传给子进程。默认值统一取 ``params_spec.DEFAULTS["rembg"]``。
+整图阈值去底（11 种算法可选，每种带一套推荐窗口/灵敏度）；参数经 get_args
+收集后传给子进程。阶段默认值取 ``params_spec.DEFAULTS["rembg"]``；算法变化时
+**窗口/灵敏度**跟着换——优先用「该算法自己调过的值」（:mod:`rembg_params_memory`
+跨会话记在 ``ui.json``），没有才用推荐值（见 :meth:`_apply_recommended_params`）。
 
 #### 方法
 
 | 方法 | 说明 |
 | --- | --- |
 | `get_args() -> dict` | 收集去底色参数（算法/窗口/k/type/offset/印章）。 |
+
+---
+
+## `desktop.components.panels.rembg_params_memory`
+
+源码：[`desktop/components/panels/rembg_params_memory.py`](../../desktop/components/panels/rembg_params_memory.py)
+
+去底色：**每种算法上次手调过的窗口/灵敏度**的记忆（跨会话）。
+
+用户 2026-11-24 口径：切算法要跟着切最优值，但**自己改过的值要记下来**——切走
+再切回来应该还是自己那组，而不是又跳回推荐值。
+
+落点：数据根 ``ui.json`` 里的一节 ``rembg_algorithm_params``::
+
+    {"last_task": "0012",
+     "rembg_algorithm_params": {"niblack": {"window": 45, "k": 0.35}}}
+
+为什么放 ``ui.json``：它已经是「跨任务的界面小状态」的落点（见
+``desktop/store/ui_state.py`` 的模块说明：任务级在 ``tasks/<id>/ui.json``，
+跨任务的在数据根 ``ui.json``）。再开一个文件只会让界面状态散成两处。
+
+为什么不走 store：面板没有 store —— ``StagePanel`` 的契约只有
+``get_args / apply_args / reset_to_default``（见 ``AGENTS.md``「公共组件只认
+输入目录 + 输出目录」）。这里只用「读—改—写 JSON」+ 数据根，不碰任何任务数据。
+
+⚠️ 写盘是「读—改—写」，**只改自己那一节**：``last_task`` 等其它键必须原样保留。
+⚠️ 所有函数**失败都不抛**（记忆丢了只是回到推荐值，绝不能让界面操作失败）。
+
+### 模块常量
+
+| 名称 | 值 |
+| --- | --- |
+| SECTION_KEY | `"rembg_algorithm_params"` |
+| WINDOW_MIN | `3` |
+| WINDOW_MAX | `201` |
+| K_MIN | `0.0` |
+| K_MAX | `1.0` |
+
+### 模块函数
+
+| 函数 | 说明 |
+| --- | --- |
+| `ui_path() -> Path` | 记忆的落点：数据根下的 ``ui.json``。 |
+| `load() -> dict[str, dict]` | 读回记忆：``{算法 key: {"window": int, "k": float}}``（失败返回空字典）。 |
+| `remember(algorithm: str, params: Optional[dict]) -> bool` | 记下某算法的手调值；``params=None`` ⇒ 抹掉该条目（回到"用推荐值"）。 |
+| `clear_all() -> bool` | 清空全部记忆（设置页/自测用）；不碰 ``ui.json`` 的其它键。 |
+
+#### `ui_path() -> Path`
+
+记忆的落点：数据根下的 ``ui.json``。
+
+⚠️ 每次调用都重新取数据根（用户可以在设置页改目录），不做缓存；自测用它
+把文件指到临时目录（patch 这个函数即可，**不要**调 ``set_guji_data_dir``，
+那会改用户的位置指针）。
+
+#### `remember(algorithm: str, params: Optional[dict]) -> bool`
+
+记下某算法的手调值；``params=None`` ⇒ 抹掉该条目（回到"用推荐值"）。
+
+返回是否写盘成功。值非法（窗口/灵敏度越界）或算法未登记时按 ``None``
+处理，免得把脏值记成"用户的最优"。
 
 ---
 
@@ -9329,6 +9394,7 @@ label 记身份，而下游文件名可能跨版本不一致（计划无后缀�
 | EDIT_COMMIT_DEBOUNCE_MS | `250` |
 | THUMB_REFRESH_DEBOUNCE_MS | `2000` |
 | PRINT_WAIT_POLL_MS | `100` |
+| PRINT_WAIT_TIMEOUT_MS | `120000` |
 | COMPOSE_YIELD_TO_THUMBS_MS | `250` |
 | COMPOSE_YIELD_MAX_MS | `20000` |
 | COMPOSE_YIELD_MIN_PAGES | `3` |
@@ -11230,6 +11296,8 @@ GUI 主进程**绝不能**在这里 import 到 cv2（实测 ``import functions.d
 | `choices() -> list[tuple[str, str]]` | 下拉候选 ``(中文显示, 参数值)``：自动 + 已知 + 扫描到的。 |
 | `is_scanning() -> bool` | 后台扫描是否在跑（界面可据此显示"扫描中"）。 |
 | `start_scan() -> None` | 启动后台扫描；**只启动一次**。 |
+| `stop_scan() -> None` | **只发中止请求**，不等待：给信号处理函数用（那里不能阻塞）。 |
+| `shutdown(timeout_ms: int=1000) -> None` | 退出前收尾扫描线程：先请求中止，等不到才强杀。 |
 
 ##### `choices() -> list[tuple[str, str]]`
 
@@ -11245,12 +11313,32 @@ GUI 主进程**绝不能**在这里 import 到 cv2（实测 ``import functions.d
 调用时机无所谓（进第四步、回到第一步都行）——扫描在后台线程里跑，
 主线程不被拖住。
 
+##### `stop_scan() -> None`
+
+**只发中止请求**，不等待：给信号处理函数用（那里不能阻塞）。
+
+扫描循环每处理一个字体文件查一次，通常几十毫秒内就退出。
+
+##### `shutdown(timeout_ms: int=1000) -> None`
+
+退出前收尾扫描线程：先请求中止，等不到才强杀。
+
+⚠️ 为什么必须有这一步（2026-11-28 实测）：hupper 下按 Ctrl+C，
+应用收尾只花一百多毫秒，但字体扫描线程还在 ``fontTools`` 里跑。
+解释器退出时 ``FontCatalog`` 被回收 → ``QThread`` 在运行中被析构 →
+``QThread: Destroyed while thread is still running`` → **SIGABRT**，
+hupper 看到的就是"退出码 -6 / Server did not exit"。
+``terminate()`` 是最后手段（正在解析的字体可能留下坏状态，但进程马上
+就退了，比 abort 干净）；正常路径靠 ``requestInterruption`` 收手。
+
 ### 模块函数
 
 | 函数 | 说明 |
 | --- | --- |
 | `catalog() -> FontCatalog` | 进程内唯一的字体目录（首次调用时创建，需要已有 QApplication）。 |
 | `start_background_scan() -> None` | 在空闲时把系统字体列表补齐（只跑一次，后台线程）。 |
+| `stop_background_scan() -> None` | 请求中止后台扫描（**不阻塞**，信号处理函数里可调）。 |
+| `shutdown_background_scan(timeout_ms: int=1000) -> None` | 退出前等后台扫描线程收手；没建过目录就直接返回（不无中生有）。 |
 
 ---
 
@@ -12358,7 +12446,7 @@ runs（``{阶段: [记录, ...]}``）→ 过期判定 ``{下游阶段: 详情}``
 
 源码：[`desktop/services/yolo_prewarm.py`](../../desktop/services/yolo_prewarm.py)
 
-YOLO 预加载：程序启动 / 进任务详情页时，趁空闲把常驻服务的模型在后台热好。
+YOLO 预加载：程序启动 / 进任务详情页后，只在 GUI 空闲时后台热模型。
 
 ## 为什么
 
@@ -12370,8 +12458,8 @@ YOLO 预加载：程序启动 / 进任务详情页时，趁空闲把常驻服务
 ## 设计口径（用户 2026-10-13）
 
 1. **加载条件**：两条入口——
-   - **启动预热**（用户 2026-11-03）：``desktop/app.py::main`` 在启动 3s 后
-     无条件排一次真正的预热，不必先进入「检测文本框」；
+   - **启动预热**：``desktop/app.py::main`` 启动后排程检查，不必先进入「检测文本框」；
+     只有前台应用连续 30 秒无输入、且没有模态窗口时，才开始真正加载；
    - **详情页预热**：本任务流程图里有「检测文本框」节点，**且**这一步从没
      执行过（跑过一次就只探测）。判定收在纯函数 :func:`detect_pending` 里，
      可脱离页面单测。
@@ -12381,9 +12469,8 @@ YOLO 预加载：程序启动 / 进任务详情页时，趁空闲把常驻服务
 3. **不影响主线程 / 让出 CPU**：
    - 主线程只做毫秒级的条件判定与 ``QTimer.singleShot`` 排程；
    - 重活（拉起服务、torch 导入、载模型）全部发生在**常驻服务子进程**里，
-     而那个进程被降到「低于正常」优先级（见
-     ``functions/yolo_service._set_process_priority``），界面渲染一路先行，
-     真检测开始时服务端自己升回正常；
+     Windows 降低进程优先级；Linux 预热时限制为一个 CPU，真检测开始时恢复
+     原 CPU affinity（见 ``functions/yolo_service.priority``）；
    - 调度线程只是 socket 收发，OS 阻塞等待，不占 CPU。
 4. **失败无声**：预加载是体验优化，任何失败（服务起不来、权重缺失、Qt
    环境缺失）都只写服务日志，绝不影响进页面，也绝不回落到 GUI 主进程内
@@ -12402,6 +12489,8 @@ YOLO 预加载：程序启动 / 进任务详情页时，趁空闲把常驻服务
 | 名称 | 值 |
 | --- | --- |
 | PREWARM_DELAY_MS | `2000` |
+| PREWARM_IDLE_SECONDS | `30.0` |
+| IDLE_RECHECK_MS | `1000` |
 
 ### 模块函数
 
@@ -12436,9 +12525,9 @@ done/total 为 0、completed 为 False）。执行过哪怕失败/中断都算�
 
 进任务详情页时调用（**主线程**，条件已由页面核过）。
 
-第一次：延迟 ``delay_ms`` 后在后台线程做真正的预热；之后：只做轻量
-探测。没有 Qt 环境（CLI / 无 QApplication 的场景）时静默放弃——预加载
-本来就不属于 CLI。
+第一次：延迟 ``delay_ms`` 后等待 GUI 空闲，再在后台线程真正预热；之后：
+只做轻量探测。没有 Qt 环境或输入监护器时放弃预热，不能为体验优化影响
+正常操作。
 
 ---
 
@@ -17622,6 +17711,59 @@ Markdown 里写的是 ``screenshots/guide/xxx.png`` 这样的相对路径，
 
 ---
 
+## `desktop.ui.input_watch`
+
+源码：[`desktop/ui/input_watch.py`](../../desktop/ui/input_watch.py)
+
+盯住「主线程还活着、输入却被吞掉」的那一类假死。
+
+为什么需要它（用户 2026-11-28「页面卡顿，python 也没有反应」）：
+``utils.crash_log`` 的卡顿看门狗只能发现**主线程不转**。但实测到的另一种
+假死是主线程照常转——心跳正常、单实例探活 10ms 应答、定时器照跑——用户却
+点哪儿都没反应，日志里一个字都没有。这种场面**在 Python 栈上什么也看不到**：
+执行权停在 Qt 的 C++ 事件循环里，从 Python 侧看就是"空闲"。
+
+真正能被观测的是 Qt 自己的输入状态：
+
+* ``QApplication.activeModalWidget()``：有模态窗在吃输入。最阴的一类是
+  **它没能显示出来**（``isVisible()`` 为假，或几何落在所有屏幕之外）——
+  用户看到的是"点了没反应"，而进程一切正常；
+* ``activePopupWidget`` / ``mouseGrabber`` / ``keyboardGrabber``：谁攥着输入；
+* **最后一次真实输入事件的时间**：有它才能区分两种完全不同的病因——
+  「事件根本没送到进程」（窗口/合成器层）与「送到了被模态层吃掉」（Qt 层）。
+
+⚠️ 只读快照，不改任何界面行为；写日志走 ``utils.crash_log.log``，同一状态
+只报一次（状态变化或恢复时才再写），不会刷屏。
+
+### 模块常量
+
+| 名称 | 值 |
+| --- | --- |
+| QUIET_S | `45.0` |
+| ALIVE_EVERY_S | `1800.0` |
+
+### `class InputWatch(QObject)`
+
+每 ``poll_ms`` 快照一次输入占用状态，异常写 ``[input]`` 日志。
+
+#### 方法
+
+| 方法 | 说明 |
+| --- | --- |
+| `__init__(app: QApplication, poll_ms: int=1000) -> None` | — |
+| `start() -> 'InputWatch'` | — |
+| `stop() -> None` | — |
+| `idle_seconds() -> float` | 距最近一次真实输入事件的秒数。 |
+| `eventFilter(obj, event) -> bool` | Qt 事件过滤器。 |
+
+### 模块函数
+
+| 函数 | 说明 |
+| --- | --- |
+| `install(app: QApplication, poll_ms: int=1000) -> InputWatch` | 装上（幂等：已装则复用）。 |
+
+---
+
 ## `desktop.ui.log_throttle`
 
 源码：[`desktop/ui/log_throttle.py`](../../desktop/ui/log_throttle.py)
@@ -18443,6 +18585,13 @@ QSS 里不会生效；它由 `desktop.components.log_panel.apply_log_view_style`
 调用直接跳过（不再叠一条）。关闭时（``closedSignal``）从去重表摘除，
 之后同样的话可以正常再弹。
 
+⚠️ **只能在本宿主线程建 InfoBar**（2026-11-28）：worker 线程直接调过来时，
+Qt 会刷 ``QObject: Cannot create children for a parent that is in a
+different thread`` + ``Timers cannot be started from another thread``，
+在 X11 下还会把 xcb 连接和 Qt 内部锁搅在一起（Windows 的 win32 后端对
+这类越界宽容得多，所以那边看不出问题）。这里统一排队回宿主线程重放，
+调用方即使搞错线程也不会把界面弄坏。
+
 ---
 
 ## `desktop.ui.widgets.combobox`
@@ -18451,11 +18600,45 @@ QSS 里不会生效；它由 `desktop.components.log_panel.apply_log_view_style`
 
 与输入框同高的下拉框（自 ``desktop/ui/widgets.py`` 拆出）。
 
+另有 :class:`GroupedComboBox`：下拉里带**分组标题**的版本（去底色算法用它按
+分类摆放）。qfluent 的 ``ComboBox`` 是自绘的，分组标题不能只靠
+``setItemEnabled(False)``——那样只是把字变灰，跟普通选项的差别只剩明度，用户
+分不清（2026-11-24 用户报：「标题和选项只出了深浅颜色不同」）。所以这里给组标题
+一个**独立的画法**：浅色底 + 加粗主色文字 + 上方分隔线。
+
+### 模块常量
+
+| 名称 | 值 |
+| --- | --- |
+| _HEADER_PROPERTY | `"comboGroupHeader"` |
+
+### `class GroupedComboBox(ComboBox)`
+
+下拉里可以带**分组标题**的下拉框。
+
+用法与 ``ComboBox`` 一致，多两个方法：:meth:`add_group` 插一条不可选的组
+标题，:meth:`add_option` 插一个可选项（值写进 itemData）。
+
+⚠️ 组标题仍然 ``setItemEnabled(False)``：qfluent 只会因此不响应点击/不参与
+键盘选择，而**外观由 delegate 接管**（不再显示成"灰掉的选项"）。取值路径上
+仍要当心「第 0 项是标题」——调用方回落时请用 :meth:`group_header_indexes`
+跳过它们。
+
+#### 方法
+
+| 方法 | 说明 |
+| --- | --- |
+| `__init__(parent=None) -> None` | — |
+| `add_group(text: str) -> int` | 插一条分组标题（不可选），返回它的下标。 |
+| `add_option(label: str, value=None) -> int` | 插一个可选项；``value`` 写进 itemData（读出用 ``currentData()``）。 |
+| `group_header_indexes() -> list[int]` | 组标题的下标（升序副本）。 |
+
 ### 模块函数
 
 | 函数 | 说明 |
 | --- | --- |
 | `combo_box(items: Iterable[str \| Sequence[Any]] \| None=None, width: int \| None=None) -> ComboBox` | 创建与输入框同高的下拉框（统一表单的行高节奏）。 |
+| `grouped_combo(width: int \| None=None) -> 'GroupedComboBox'` | 建一个空的分组下拉框（尺寸口径与 :func:`combo_box` 相同）。 |
 
 #### `combo_box(items: Iterable[str | Sequence[Any]] | None=None, width: int | None=None) -> ComboBox`
 
@@ -18467,6 +18650,12 @@ QSS 里不会生效；它由 `desktop.components.log_panel.apply_log_view_style`
 ``items`` 传字符串序列时只填显示文案；传 ``(文案, 值)`` 二元组序列时
 值写进 ``itemData``，读出用 ``currentData()``。``width`` 非空则固定宽度
 （用于节点行这类需要横向对齐的窄列）。
+
+#### `grouped_combo(width: int | None=None) -> 'GroupedComboBox'`
+
+建一个空的分组下拉框（尺寸口径与 :func:`combo_box` 相同）。
+
+内容用 ``add_group`` / ``add_option`` 填，见 :class:`GroupedComboBox`。
 
 ---
 
@@ -19902,6 +20091,12 @@ JPX 快速通道：用 OpenJPEG 按需降分辨率解码（比 MuPDF 快 5 倍�
 
 子进程池管理、运行计数与收尾（``pdf_render_service`` 的状态中心）。
 
+### 模块常量
+
+| 名称 | 值 |
+| --- | --- |
+| _START_METHOD | `"spawn"` |
+
 ### 模块函数
 
 | 函数 | 说明 |
@@ -19915,7 +20110,7 @@ JPX 快速通道：用 OpenJPEG 按需降分辨率解码（比 MuPDF 快 5 倍�
 #### `stats() -> dict`
 
 运行计数（自测断言用）：``renders`` / ``extracts`` / ``page_counts`` /
-``fallbacks`` / ``mode`` / ``workers`` / ``pool_failures``。
+``fallbacks`` / ``mode`` / ``workers`` / ``pool_failures`` / ``start_method``。
 
 #### `shutdown() -> None`
 

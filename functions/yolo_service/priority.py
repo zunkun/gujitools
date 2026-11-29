@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 
 from functions.yolo_service.common import _log
@@ -10,18 +11,14 @@ from functions.yolo_service.constants import _NORMAL_PRIORITY_CLASS
 
 #: 服务端是否已把自身优先级升回正常（一次性；真检测开始时触发）
 _priority_boosted = False
+_original_affinity: set[int] | None = None
 
 
 def _set_process_priority(proc, priority_class: int) -> None:
-    """设置刚拉起的服务进程优先级（仅 Windows；其他平台无事可做）。
+    """设置刚拉起的服务进程优先级（仅 Windows；Linux 在服务端限核）。
 
-    服务的两种生活状态：
-    - **空闲/预热**（大多数时候）：预加载（见 desktop/services/yolo_prewarm）
-      会在用户正在翻界面时后台导入 torch、载模型——同优先级会跟 GUI 抢 CPU
-      造成页面卡顿。降到 BELOW_NORMAL 后调度器让所有正常优先级的活儿先行，
-      页面渲染、参数面板、缩略图一律不吃亏（用户 2026-10-13「让出 CPU」）。
-    - **真检测**：服务端收到第一条 ``detect`` 请求时自己升回 NORMAL
-      （见 :func:`_boost_priority`），批量推理不吃亏。
+    Windows 预热时降到 BELOW_NORMAL；Linux 服务端预热期间限制在一个可用 CPU，
+    避免多线程加载与 GUI 抢占全部核心。真检测开始时会恢复正常 CPU 资源。
     """
     if sys.platform != "win32":
         return
@@ -36,24 +33,49 @@ def _set_process_priority(proc, priority_class: int) -> None:
         pass
 
 
-def _boost_priority() -> None:
-    """服务端：真检测开始时把自己升回**正常**优先级（一次性）。
+def _limit_background_cpu() -> None:
+    """Linux 预热期间将服务限制在一个 CPU，检测时再恢复原 affinity。
 
-    空闲/预热期服务是 BELOW_NORMAL（见 _set_process_priority 的说明）；
-    一旦有真实的检测请求进来，说明用户正在等结果——批量推理不该再让路。
-    SetPriorityClass 是微秒级调用，每条请求调一次也无妨，这里仍用一次性
-    标记避免日志噪音。
+    普通用户可以缩小 CPU affinity，却通常无权降低 nice 值后再升回；
+    affinity 因而能在不请求额外权限的情况下实现可逆的后台限速。
+    """
+    global _original_affinity
+    if sys.platform != "linux":
+        return
+    try:
+        original = os.sched_getaffinity(0)
+        if len(original) <= 1:
+            return
+        os.sched_setaffinity(0, {min(original)})
+    except OSError as exc:
+        _log(f"预热期间限制 YOLO 服务 CPU 失败：{exc}")
+        return
+    _original_affinity = original
+    _log(f"YOLO 预热期间限制为 1 个 CPU（可用 {len(original)} 个）")
+
+
+def _boost_priority() -> None:
+    """服务端：真检测开始时恢复正常 CPU 资源（一次性）。
+
+    Windows 恢复 NORMAL 优先级；Linux 恢复服务启动时完整的 CPU affinity。
     """
     global _priority_boosted
-    if _priority_boosted or sys.platform != "win32":
+    if _priority_boosted:
         return
     _priority_boosted = True
-    try:
-        import ctypes
+    if sys.platform == "win32":
+        try:
+            import ctypes
 
-        kernel32 = ctypes.windll.kernel32
-        kernel32.SetPriorityClass(
-            kernel32.GetCurrentProcess(), _NORMAL_PRIORITY_CLASS)
-        _log("检测开始，服务优先级升回正常（NORMAL_PRIORITY_CLASS）")
-    except Exception:  # noqa: BLE001
-        pass
+            kernel32 = ctypes.windll.kernel32
+            kernel32.SetPriorityClass(
+                kernel32.GetCurrentProcess(), _NORMAL_PRIORITY_CLASS)
+            _log("检测开始，服务优先级升回正常（NORMAL_PRIORITY_CLASS）")
+        except Exception:  # noqa: BLE001 - 优先级失败不应阻止检测
+            pass
+    elif sys.platform == "linux" and _original_affinity is not None:
+        try:
+            os.sched_setaffinity(0, _original_affinity)
+            _log(f"检测开始，YOLO 服务恢复到 {len(_original_affinity)} 个 CPU")
+        except OSError as exc:
+            _log(f"检测开始，恢复 YOLO 服务 CPU affinity 失败：{exc}")

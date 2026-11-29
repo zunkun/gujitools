@@ -4,7 +4,7 @@
 
 通用工具函数：几何、排序、图像 IO、PDF、YOLO
 
-覆盖 43 个模块、29 个公开类、229 个公开函数/方法（生成于 2026-11-23）。
+覆盖 43 个模块、29 个公开类、229 个公开函数/方法（生成于 2026-11-29）。
 
 > 生成命令：`python tools/gen_api_docs.py`。签名与说明均直接取自源码，表格中标注 _—_ 表示该符号尚未编写 docstring。
 
@@ -1598,17 +1598,23 @@ sha256（不符就删掉、报错、**不切换**）→ 写 sidecar（= 启用�
 | 函数 | 说明 |
 | --- | --- |
 | `font_directories() -> tuple[str, ...]` | 按平台给出要扫描的字体目录（可能不存在，调用方自己判空）。 |
-| `scan_system_fonts(force: bool=False) -> tuple[FontEntry, ...]` | 扫描系统里的中文字体，返回按显示名排序的条目。 |
+| `scan_system_fonts(force: bool=False, should_stop=None) -> tuple[FontEntry, ...]` | 扫描系统里的中文字体，返回按显示名排序的条目。 |
 | `scan_seconds_hint() -> float` | 上一次扫描的耗时（秒）；没有记录返回 0.0（调试用）。 |
 | `timed_scan(force: bool=False) -> tuple[tuple[FontEntry, ...], float]` | 带计时的扫描（调试与自测用）：返回 (条目, 耗时秒)。 |
 
-#### `scan_system_fonts(force: bool=False) -> tuple[FontEntry, ...]`
+#### `scan_system_fonts(force: bool=False, should_stop=None) -> tuple[FontEntry, ...]`
 
 扫描系统里的中文字体，返回按显示名排序的条目。
 
 ⚠️ 首次调用要遍历整个字体目录、逐个读 cmap，**本机约 7 秒**——
 只能在后台线程里调（见 `desktop.services.font_catalog`）。结果会写
 磁盘缓存，之后每次调用毫秒级返回。
+
+:param should_stop: 可选的「该收手了吗」回调，**每处理一个字体文件查一次**。
+    给 ``QThread.isInterruptionRequested`` 用：程序退出的收尾路径要先让
+    这个线程停下来，否则它一边啃 GIL 一边被解释器回收，Qt 会直接 abort
+    （``QThread: Destroyed while thread is still running``）。
+    中止时返回**已扫到的部分**且**不写缓存**——半份结果不能当成完整缓存。
 
 ---
 
@@ -3131,7 +3137,7 @@ pid 对应的进程是否还活着。
 
 源码：[`utils/rembg_algorithms.py`](../../utils/rembg_algorithms.py)
 
-整页去底色的**阈值算法族**：统一入口/出口 + 11 种实现（其中 6 种试验算法）。
+整页去底色的**阈值算法族**：统一入口/出口 + 11 种实现（其中 6 种扩展算法）。
 
 为什么单独一个模块
 ------------------
@@ -3139,16 +3145,23 @@ pid 对应的进程是否还活着。
 用户 2026-10-24 要求把各种阈值算法都做成可选算法，并把「入口 / 出口」抽象成
 一套面向对象接口——这样加一种算法只需加一个子类，而不是在 ``rembg_page`` 里
 再长一条 ``if`` 分支。用户 2026-11-23 又要求去掉不实用的「固定阈值(fixed)」与
-「全局均值(mean)」，只留 Otsu + 四种局部算法；同一天要求补 6 种**试验算法**
-（NICK / Feng / Parker / Gatos / Howe / Su），供同一批页面上横向对比效果。
+「全局均值(mean)」，只留 Otsu + 四种局部算法；同一天补了 6 种文献算法
+（NICK / Feng / Parker / Gatos / Howe / Su）。
 
-试验算法的口径
+扩展算法的口径
 --------------
 它们是文献里的多阶段方法，这里统一压成「局部阈值图 / 逐块掩码」，以便和既有
-算法共用参数与性能模型；**在界面与文档里一律标注「试验」**。被简化的环节写在
-每个类的 docstring 里（Gatos 不做 Wiener 滤波与背景插值、Howe 省略图割连续性、
-Su 不做笔画宽度自适应窗口、Parker 不做区域生长）。它们不参与默认流程选型，
-结果也不承诺与论文逐位一致——只用于「同一页上肉眼比较」。
+算法共用参数与性能模型。被简化的环节写在每个类的 docstring 里（Gatos 不做
+Wiener 滤波与背景插值、Su 不做笔画宽度自适应窗口）。结果不承诺与论文逐位一致，
+但与内置算法一样开箱可用——:data:`ALGORITHMS` 里给每种算法标了推荐窗口/灵敏度
+（见 :func:`recommended_params`），选中即带上，用户不必自己摸参数。
+
+**「空心字」这条坑单独说**：Parker 与 Howe 的判据都是「本像素比邻域更暗」，
+只把**笔画边缘**判成文字，笔画内部因为「邻域一样暗」被判成背景 ⇒ 出来是空心
+描边。原法靠区域生长 / 图割把内部连回去；这里用整页级的
+:func:`_fill_dark_holes`（不与纸面连通且够暗的空洞回填）替代，配
+:func:`_drop_small_components`（纸纹留下的 1~3 像素孤立点）——两者都只在**整页
+掩码**上做一次，因此与分块无关（自测钉住「缩小块大小后逐像素一致」）。
 
 
 三条硬约定
@@ -3164,7 +3177,7 @@ Su 不做笔画宽度自适应窗口、Parker 不做区域生长）。它们不�
    延迟导入。桌面面板只取 :data:`ALGORITHMS` 里的 key/label，不会因此把 cv2
    拉进主进程（域内规矩见 ``AGENTS.md``）。
 
-局部算法（Niblack / Sauvola / Bernsen / Wolf-Jolion 与 6 种试验算法）按**行分块**
+局部算法（Niblack / Sauvola / Bernsen / Wolf-Jolion 与 6 种扩展算法）按**行分块**
 计算：一整页 5000×4400 的 float32 中间数组约 88MB，整页算会乘上并发数；分块后
 峰值只与块宽有关，产物仍与整页计算等价（块上下各留 ``window // 2`` 行 halo，
 边界用 ``BORDER_REPLICATE``，与整页滤波一致；背景估计类算法再多留
@@ -3182,10 +3195,16 @@ Su 不做笔画宽度自适应窗口、Parker 不做区域生长）。它们不�
 | _BLOCK_ROWS | `512` |
 | _DYNAMIC_RANGE | `128.0` |
 | _BERNSEN_CONTRAST_SCALE | `75.0` |
+| _SU_EDGE_DIVISOR | `5` |
 
 ### `class AlgorithmInfo`
 
-一种阈值算法的元数据（下拉框与帮助文案的唯一来源）。
+一种阈值算法的元数据（下拉框分组、帮助文案、推荐参数的唯一来源）。
+
+``window`` / ``k`` 是该算法的**推荐默认参数**：面板切到这个算法、CLI 没显式
+给 ``--window/--k`` 时都用它。2026-11-23 在三张真实页（长边 ~2100px）上按
+「F1（对 Sauvola 共识）+ 孤立噪点惩罚 + 墨量偏差 + 笔画核心保留」打分定标，
+平台区内取最接近原有 25 / 0.2 的值（详见 :func:`recommended_params`）。
 
 ### `class RembgAlgorithm(ABC)`
 
@@ -3229,7 +3248,7 @@ Otsu 大津法：与旧 ``rembg_page`` 的阈值计算逐位一致。
 
 ### `class LocalAlgorithm(RembgAlgorithm, ABC)`
 
-局部算法的公共骨架：按行分块 → 每块算阈值图 → 拼回整页掩码。
+局部算法的公共骨架：按行分块 → 每块定墨/纸 → 拼回整页掩码 → 整页收尾。
 
 #### 方法
 
@@ -3278,13 +3297,24 @@ Feng（Niblack 改良）：引入局部对比度与局部最小值。
 
 ### `class ParkerAlgorithm(LocalAlgorithm)`
 
-Parker 对比度阈值（Parker 1991 的局部规则，压成灰度阈值图）。
+Contrast / Parker 对比度阈值（Parker 1991 的局部规则，直接产出掩码）。
 
 原法：``D = I − max(8 邻域)``（负梯度），对 ``D`` 取局部均值 ``M``、标准差
-``S``，``D < M + k·S`` 判为文字。等价到灰度空间：
-``T = max(8 邻域) + M(D) + k·S(D)``。
-**简化**：省略原法后续的区域生长/像素聚合（那一步是二值图的后处理，不属于
-阈值映射）。
+``S``，``D`` 明显低于 ``M`` 的像素判为文字边缘。这里照判据做：
+``edge = D < M(D) − k·S(D)``（``k`` 是面板灵敏度）。
+
+⚠️ 两个坑都是实测踩出来的，别再改回去：
+
+1. **不能映射回「灰度 < 阈值」**：把判据改写成 ``T = max8 + M + k·S`` 后，
+   纸面上 ``D = 0`` 的像素（占多数）会被算成 ``0 < M + k·S``，阈值正好压在
+   纸面灰度上 ⇒ 干净合成纸上纸面误判 51%、真实页沿界栏一圈碎噪点。必须在
+   D 空间判，``D = 0`` 天然不满足。
+2. **要回填笔画内部**：判据只看边缘，笔画内部「邻域一样暗」⇒ 出来是空心
+   描边。原法靠区域生长/像素聚合填补，这里用整页级的
+   :meth:`_clean_mask`（去孤立噪点 + 回填暗洞）顶上。
+
+**平坦区**：窗口里几乎没有明暗差时（对比度 < 整页对比度门槛），「比邻域
+更暗」不成立，退化成 Bernsen 式中值判定（偏黑整窗判墨、偏白整窗判纸）。
 
 ### `class GatosAlgorithm(LocalAlgorithm)`
 
@@ -3300,35 +3330,60 @@ Gatos（简化）：局部背景估计 + 差值阈值。
 
 Su（简化）：笔画边缘 + 边缘邻域均值/标准差定阈值。
 
-原法：背景估计（行列多项式平滑）→ 用局部最大/最小算对比度 → 对对比度做
-Otsu 取「笔画边缘」像素 → 以边缘邻域灰度的 ``(均值 + 标准差)/2`` 作局部
-阈值。这里背景估计改为闭运算，边缘阈值 ``τc`` 用下采样副本的 Otsu 估一次。
-**简化**：窗口不随笔画宽度自适应，省略背景补偿与后处理。
+原法：背景估计 → 局部最大/最小算对比度 → 对对比度做 Otsu 取「笔画边缘」
+像素 → 以边缘邻域的统计量定阈值。这里保留这条主线，两处简化：
 
-### `class HoweAlgorithm(RembgAlgorithm)`
+* 边缘检测用**小窗口**（``window / 5``，见 :func:`_su_edge_window`）：边缘
+  本就是窄带，用整窗去算局部极值会把笔画两侧各半个窗口都算成「边缘」，带
+  里纸面占多数 ⇒ 阈值被抬到纸面灰度附近，沿每根笔画留一圈碎噪点（纸面
+  误判 29% → 2%）；
+* 边缘对比度门槛 ``τc`` 与阈值都用整页标量/``k``：``T = m_edge − k·σ_edge``。
 
-Howe（简化）：拉普拉斯谷底判据 + 对比度门限。
+⚠️ 早期写成 ``(m + σ)/2``：边缘像素里混着大量纸面过渡点，均值偏高，双双
+取半会把阈值压到纸上一点点 ⇒ 只剩最黑的笔芯、笔画断裂（真实页面实测墨量
+8%，正常应在 20% 上下）。
+**简化**：窗口不随笔画宽度自适应，省略背景补偿。
+
+### `class HoweAlgorithm(LocalAlgorithm)`
+
+Howe（简化）：拉普拉斯谷底判据 + 对比度/亮度门限。
 
 原法把「标签与拉普拉斯符号一致」和「不连续性只贴在 Canny 边缘」写成一个
-能量函数，用图割求全局最优。这里只保留单点项：``∇²I > 0``（灰度谷底 =
-墨迹）且局部对比度 ≥ ``k × 75``（压掉平坦纸面的噪声）。
-**省略**：图割的连续性约束与 Canny 边缘项，因此会产生孤立噪点。
-判定不是「灰度 < 阈值」的形式，因此直接产出掩码（不走 ``_block_threshold``）。
+能量函数，用图割求全局最优。这里保留单点项并补两条门限：
 
-#### 方法
+* ``∇²I > 0``：灰度谷底（墨迹比周围暗）；
+* 局部对比度 ≥ ``τc``（对比度图的整页 Otsu）：压掉平坦纸面；
+* ``I < 局部均值 − k·σ``：只在「确实更暗」的地方落墨。
 
-| 方法 | 说明 |
-| --- | --- |
-| `thresholds(gray, *, offset=0, window=REMBG_DEFAULT_WINDOW, k=REMBG_DEFAULT_K)` | — |
-| `text_mask(gray, *, offset: int=0, window: int=REMBG_DEFAULT_WINDOW, k: float=REMBG_DEFAULT_K) -> 'np.ndarray'` | — |
+**简化**：省略图割连续性项与 Canny 边缘项，改用整页级的
+:meth:`_clean_mask`（去孤立噪点 + 回填暗洞）。只留 ``∇²I > 0`` 一条判据时
+实测整页 44% 变黑、完全不可读——这就是原法非有图割不可的原因。
 
 ### 模块函数
 
 | 函数 | 说明 |
 | --- | --- |
+| `algorithm_groups() -> tuple[tuple[str, tuple[AlgorithmInfo, ...]], ...]` | 按分类分组：``((类名, (算法…)), …)``，顺序 = :data:`ALGORITHM_CATEGORIES`。 |
+| `recommended_params(key: Optional[str]) -> dict` | 该算法的推荐默认参数 ``{"window": int, "k": float}``。 |
 | `clamp_global_threshold(value: float) -> int` | 全局阈值夹到 [30, 240]（避免极端 offset 把整页推成全黑/全白）。 |
 | `get_algorithm(key: Optional[str]) -> RembgAlgorithm` | 按 key 取算法实例；未知 key 抛 ``ValueError``（不静默回落）。 |
 | `text_mask(gray: 'np.ndarray', algorithm: Optional[str]=None, *, offset: int=0, window: int=REMBG_DEFAULT_WINDOW, k: float=REMBG_DEFAULT_K) -> 'np.ndarray'` | 便捷入口：灰度图 → 文本掩码（等价于 ``get_algorithm(...).text_mask(...)``）。 |
+
+#### `algorithm_groups() -> tuple[tuple[str, tuple[AlgorithmInfo, ...]], ...]`
+
+按分类分组：``((类名, (算法…)), …)``，顺序 = :data:`ALGORITHM_CATEGORIES`。
+
+面板据此插组标题；空分类不出现（加/删算法不必同步改这里）。
+
+#### `recommended_params(key: Optional[str]) -> dict`
+
+该算法的推荐默认参数 ``{"window": int, "k": float}``。
+
+⚠️ 这是「每种算法一套默认值」的**唯一来源**：面板切算法、CLI 没给
+``--window/--k``、历史参数缺键时都调这里，别在别处再抄一份数字。
+
+未知 key（例如已下线算法的历史参数）回落阶段默认，不抛错——回填路径上
+抛错会连带整个面板回填失败。
 
 ---
 

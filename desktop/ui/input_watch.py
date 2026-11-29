@@ -113,6 +113,10 @@ class InputWatch(QObject):
         except Exception:  # noqa: BLE001
             pass
 
+    def idle_seconds(self) -> float:
+        """距最近一次真实输入事件的秒数。"""
+        return max(0.0, time.monotonic() - self._last_input)
+
     # ------------------------------------------------------------ 事件过滤
     def eventFilter(self, obj, event) -> bool:  # noqa: ANN001 - Qt 签名
         try:

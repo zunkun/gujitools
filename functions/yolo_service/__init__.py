@@ -217,10 +217,10 @@ def _spawn_service() -> bool:
         _SERVICE_PROCS.append(proc)
         for done in [p for p in _SERVICE_PROCS if p.poll() is not None]:
             _SERVICE_PROCS.remove(done)
-        # 预加载/预热期的服务让出 CPU：降到 BELOW_NORMAL，真检测开始时
-        # 服务端自己升回（见 _boost_priority 与 _set_process_priority 说明）
+        # Windows 预加载/预热期降到 BELOW_NORMAL；Linux 在服务端预热期间限核，
+        # 真检测时恢复完整 CPU affinity（见 priority.py）。
         _set_process_priority(proc, _BELOW_NORMAL_PRIORITY_CLASS)
-        _client_log(f"已拉起服务（低于正常优先级）：{' '.join(command)}")
+        _client_log(f"已拉起 YOLO 服务（预热阶段限制 CPU 竞争）：{' '.join(command)}")
         return True
     except OSError as exc:
         _client_log(f"拉起服务失败：{type(exc).__name__}: {exc}")

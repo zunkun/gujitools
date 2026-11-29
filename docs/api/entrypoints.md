@@ -4,7 +4,7 @@
 
 仓库顶层的可执行入口与配置读取
 
-覆盖 3 个模块、0 个公开类、2 个公开函数/方法（生成于 2026-11-23）。
+覆盖 3 个模块、0 个公开类、2 个公开函数/方法（生成于 2026-11-29）。
 
 > 生成命令：`python tools/gen_api_docs.py`。签名与说明均直接取自源码，表格中标注 _—_ 表示该符号尚未编写 docstring。
 
@@ -53,7 +53,7 @@ gujitools 命令行入口（CLI entry）。
 
 gujitools 桌面端与 worker 统一入口。
 
-- 启动 GUI：            python desktop.py   （或 hupper --shutdown-interval 2 -m desktop 热重载开发）
+- 启动 GUI：            python desktop.py   （或 hupper -m desktop 热重载开发）
 - 子进程执行单个步骤： python desktop.py --worker --config <json>
 
 ### 模块函数
