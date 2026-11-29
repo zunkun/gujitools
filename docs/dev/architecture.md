@@ -116,7 +116,7 @@ guji/
 - 缩略图键含文件大小（编辑换尺寸即换键）、边长进目录名——规则在
   `desktop/utils/files.py`，别在调用处自算。
 
-### 4.1 后台任务的两条硬约束
+### 4.1 后台任务的三条硬约束
 
 1. **拼版页缩略图只生成"看得见的那几页"**（`components/imposition/page_thumb.py`
    的 `PageThumbManager.set_window_provider` + `page_list.viewport_changed`）：
@@ -128,6 +128,15 @@ guji/
    不留孤儿（现场踩过：崩溃后 9 个子进程、约 550MB 残留）。
    ⚠️ 要**活过父进程**的子进程（更新安装器、设置里的「重启程序」）必须用
    `proc_job.detached_creationflags()` 申请脱离作业，否则会被一起收走。
+3. **启动后的三件后台活走同一条串行队列**
+   （`desktop/services/background_tasks.py`，用户 2026-11-29）：详情页预热 →
+   YOLO 模型预热 → 字体扫描，**同一时刻只跑一件**。以前三者各用各的
+   `QTimer` + 线程，会在启动那几秒一起抢 CPU/磁盘/GIL；现在统一
+   `submit(key, priority, start, is_done, is_ready=…)` 登记——`start` 必须
+   立刻返回（起线程/起进程），耗时要靠 `is_done` 廉价轮询。排头的活还在等
+   前置条件（例如 YOLO 要等前台连续 30 秒无输入）时后面的活**不许插队**，
+   但等超过 60 秒就放行，免得用户一直操作时字体扫描永远轮不上。
+   新增后台活请登记进这条队列，别自己再排一个定时器。
 
 ### 4.2 崩溃取证（原生崩溃的现场）
 

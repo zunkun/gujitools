@@ -24,7 +24,10 @@
    - 重活（拉起服务、torch 导入、载模型）全部发生在**常驻服务子进程**里，
      Windows 降低进程优先级；Linux 预热时限制为一个 CPU，真检测开始时恢复
      原 CPU affinity（见 ``functions/yolo_service.priority``）；
-   - 调度线程只是 socket 收发，OS 阻塞等待，不占 CPU。
+   - 调度线程只是 socket 收发，OS 阻塞等待，不占 CPU；
+   - **与详情页预热、字体扫描共用一条串行队列**
+     （``desktop.services.background_tasks``，用户 2026-11-29）：三件后台活
+     同一时刻只跑一件，本项排第二（详情页预热之后、字体扫描之前）。
 4. **失败无声**：预加载是体验优化，任何失败（服务起不来、权重缺失、Qt
    环境缺失）都只写服务日志，绝不影响进页面，也绝不回落到 GUI 主进程内
    加载模型（那会违反「GUI 主进程禁重依赖」）。
@@ -54,12 +57,25 @@ PROBE_DELAY_MS = PREWARM_DELAY_MS
 
 #: 真正预热前要求的 GUI 空闲时间：避免启动/操作时与界面争资源
 PREWARM_IDLE_SECONDS = 30.0
-#: GUI 忙碌时多久后重查一次
-IDLE_RECHECK_MS = 1000
+
+#: 预热在后台队列里最多占多久（秒）：含服务冷启动 + torch 导入 + 载权重
+PREWARM_TIMEOUT_S = 180.0
+#: 轻量探测的超时（秒）：一次 socket 收发
+PROBE_TIMEOUT_S = 15.0
 
 #: 排程槽位锁与「本会话是否已排过真正预热」的标记
 _slot_lock = threading.Lock()
 _prewarm_claimed = False
+
+
+def _log(text: str) -> None:
+    """写一条客户端日志（**延迟导入** functions：模块级不许碰重依赖）。"""
+    try:
+        from functions.yolo_service import client_log as _write
+
+        _write(text)
+    except Exception:  # noqa: BLE001 - 日志失败不该影响排程
+        pass
 
 
 # ---------------------------------------------------------------- 条件判定
@@ -116,28 +132,92 @@ def _reset_for_tests() -> None:
 def request_prewarm(delay_ms: int = PREWARM_DELAY_MS) -> None:
     """进任务详情页时调用（**主线程**，条件已由页面核过）。
 
-    第一次：延迟 ``delay_ms`` 后等待 GUI 空闲，再在后台线程真正预热；之后：
-    只做轻量探测。没有 Qt 环境或输入监护器时放弃预热，不能为体验优化影响
-    正常操作。
+    第一次：延迟 ``delay_ms`` 后把「预热」登记进后台队列；之后：只登记
+    「轻量探测」。真正的启动时机由队列统一安排——它与详情页预热、字体扫描
+    串行（用户 2026-11-29：后台活也要有先后，同一时刻只跑一件）。
+
+    没有 Qt 环境时放弃预热：不能为体验优化影响正常操作。
     """
     mode = claim_prewarm_slot()
     try:
-        QTimer.singleShot(
-            max(0, delay_ms),
-            lambda: (
-                _wait_for_gui_idle(mode)
-                if mode == "prewarm"
-                else _launch(mode)
-            ),
-        )
+        QTimer.singleShot(max(0, delay_ms), lambda: _enqueue(mode))
     except Exception:  # noqa: BLE001 - 排程失败不影响进页面
-        client_log("YOLO 预加载排程失败（无 Qt 环境？），本次放弃")
+        _log("YOLO 预加载排程失败（无 Qt 环境？），本次放弃")
 
 
-def _launch(mode: str) -> None:
-    """把工作甩给 daemon 线程：线程里绝不碰任何 Qt 对象。"""
-    target = _prewarm_worker if mode == "prewarm" else _probe_worker
-    threading.Thread(target=target, name=f"yolo-{mode}", daemon=True).start()
+class _WorkerHandle:
+    """把「起一个 daemon 线程」包成队列要的 ``start`` / ``is_done`` 两件事。"""
+
+    def __init__(self) -> None:
+        self._done = threading.Event()
+
+    def launch(self, target, name: str) -> None:
+        """起线程后立刻返回；线程结束置位（**线程里绝不碰 Qt 对象**）。"""
+
+        def run() -> None:
+            try:
+                target()
+            finally:
+                self._done.set()
+
+        threading.Thread(target=run, name=name, daemon=True).start()
+
+    def is_done(self) -> bool:
+        return self._done.is_set()
+
+
+def _enqueue(mode: str) -> None:
+    """把预热/探测登记进后台队列（串行：预热排在字体扫描之前）。"""
+    from desktop.services.background_tasks import (  # noqa: PLC0415
+        PRIORITY_YOLO_PROBE,
+        PRIORITY_YOLO_PREWARM,
+        is_pending,
+        submit,
+    )
+
+    if mode != "prewarm":
+        # 真正预热还排在队里（等空闲）时，"探测"毫无意义——它想问的是
+        # "模型热好了吗"，而模型这会儿还没开始载。
+        if is_pending("yolo-prewarm"):
+            return
+        handle = _WorkerHandle()
+        submit(
+            key="yolo-probe",
+            label="YOLO 状态探测",
+            priority=PRIORITY_YOLO_PROBE,
+            start=lambda: handle.launch(_probe_worker, "yolo-probe"),
+            is_done=handle.is_done,
+            timeout_s=PROBE_TIMEOUT_S,
+        )
+        return
+
+    handle = _WorkerHandle()
+    submit(
+        key="yolo-prewarm",
+        label="YOLO 模型预热",
+        priority=PRIORITY_YOLO_PREWARM,
+        start=lambda: handle.launch(_prewarm_worker, "yolo-prewarm"),
+        is_done=handle.is_done,
+        # 前置条件：前台连续 30 秒无输入、无模态窗。队列会**跳过**没就绪的活
+        # 先去干下一件（否则字体扫描会被这个 30 秒门槛饿死），同一时刻仍只有
+        # 一件在跑。
+        is_ready=prewarm_ready,
+        timeout_s=PREWARM_TIMEOUT_S,
+    )
+
+
+def prewarm_ready() -> bool:
+    """队列的就绪判据：现在可以让 YOLO 开始在后台载模型了吗。
+
+    ⚠️ 没有输入监护器（离屏自测、CLI）时**放行**：与队列化之前"没有监护器就
+    不设空闲门槛"的口径一致，否则自测里永远等不到预热。
+    """
+    app = QApplication.instance()
+    if app is None:
+        return False
+    if getattr(app, "_input_watch", None) is None:
+        return True
+    return _gui_is_idle(app)
 
 
 def _gui_is_idle(app: QApplication) -> bool:
@@ -160,20 +240,6 @@ def _can_start_prewarm(
         app_active
         and not has_modal
         and idle_seconds >= PREWARM_IDLE_SECONDS
-    )
-
-
-def _wait_for_gui_idle(mode: str) -> None:
-    """预热等待界面空闲；轻量探测不受此门槛影响。"""
-    app = QApplication.instance()
-    if app is None or getattr(app, "_input_watch", None) is None:
-        return
-    if _gui_is_idle(app):
-        _launch(mode)
-        return
-    QTimer.singleShot(
-        IDLE_RECHECK_MS,
-        lambda: _wait_for_gui_idle(mode),
     )
 
 

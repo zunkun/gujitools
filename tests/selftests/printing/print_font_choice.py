@@ -211,30 +211,59 @@ def run(ctx) -> None:
     ok("候选按显示名去重（不会出现两个同名项）",
        len(labels) == len(set(labels)), f"{len(labels)} vs {len(set(labels))}")
 
-    import utils.font_scan as font_scan
+    from desktop.services import font_catalog as fc
 
-    original = font_scan.scan_system_fonts
-    font_scan.scan_system_fonts = lambda force=False, should_stop=None: ()
+    # ⚠️ 扫描本身（十几秒、跑在子进程里）不在这里真跑：只验"调度语义"。
+    #    用**独立实例**而不是单例——单例可能已被上面的 PrintPanel 用掉了。
+    original_load = fc._load_cached
+    fc._load_cached = lambda: ()          # 假装缓存已命中（空列表也是有效结果）
     try:
         from PySide6.QtCore import QCoreApplication
 
-        cat = catalog()
+        cat = fc.FontCatalog()
         cat.start_scan()
-        thread = cat._thread
-        if thread is not None:
-            thread.wait(5000)
-        # ⚠️ 完成回调是**跨线程排队**的信号：while 里 wait() 阻塞的是主线程，
-        # 槽要等回到事件循环才派发。不跑一次事件循环，`_thread` 永远清不掉，
-        # 断言会假红（看起来像"线程引用没释放"）。
+        # 缓存命中是"走一拍再发信号"（不阻塞构造期），要过一遍事件循环才落地
         QCoreApplication.processEvents()
-        ok("扫描结束后不持有线程引用", cat._thread is None,
-           repr(cat._thread))
+        ok("缓存命中时不起后台进程（零资源）", cat._proc is None, repr(cat._proc))
         ok("扫描标记为已启动", cat._started)
         cat.start_scan()
-        ok("重复调用不会再起一个线程（全局只扫一次）",
-           cat._thread is None or cat._thread is thread)
+        ok("重复调用不会再起进程（全局只扫一次）", cat._proc is None)
     finally:
-        font_scan.scan_system_fonts = original
+        fc._load_cached = original_load
+
+    # ---- 8b. 缓存未命中：真起子进程，但**GUI 不阻塞**，结束回填 ----
+    import sys as _sys
+    import time as _time
+
+    from PySide6.QtCore import QElapsedTimer
+
+    import utils.font_scan as font_scan
+
+    original_cmd, original_load = font_scan.scan_command, fc._load_cached
+    # 替身命令：只睡 0.3s，证明"起进程→等结束→回填"这条链真的通
+    font_scan.scan_command = lambda: (
+        [_sys.executable, "-c", "import time; time.sleep(0.3)"], None)
+    fc._load_cached = lambda: ()
+    try:
+        cat = fc.FontCatalog()
+        marks: list = []
+        cat.scan_finished.connect(lambda _choices: marks.append("done"))
+        timer = QElapsedTimer()
+        timer.start()
+        cat.start_scan()
+        elapsed_ms = timer.elapsed()
+        ok("起子进程不会阻塞调用方（< 100ms 返回）", elapsed_ms < 100,
+           f"{elapsed_ms}ms")
+        ok("子进程在跑（is_scanning）", cat.is_scanning(), "False")
+        deadline = _time.time() + 10
+        while not marks and _time.time() < deadline:
+            QCoreApplication.processEvents()
+            _time.sleep(0.02)
+        ok("子进程结束后回填并通知界面", bool(marks), f"{marks}")
+        ok("结束后不持有进程句柄", cat._proc is None, repr(cat._proc))
+    finally:
+        font_scan.scan_command = original_cmd
+        fc._load_cached = original_load
 
     # ---- 9. 预览侧：按**文件**取字体，与 PDF 同一个文件 ----
     from utils.page_layout import plan_print_page

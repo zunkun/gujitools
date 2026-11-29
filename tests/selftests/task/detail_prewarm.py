@@ -89,6 +89,41 @@ def run(ctx) -> None:
        hasattr(w.list_page, "import_queued"))
     ok("预热方法存在（_prewarm_detail_page）",
        callable(getattr(w, "_prewarm_detail_page", None)))
+
+    # ---- 2c. 预热必须"立刻返回"：导入在后台线程、构造才在空闲时做 ----
+    # 2026-11-29：预热原来在**主线程**上一次 import + 构造，实测冻结
+    # 700~880ms（启动后唯一一次可感知卡顿）。现在拆成两段，本段钉住
+    # 「调用即返回」这个前提——否则后台化又会被悄悄改回同步。
+    import threading
+
+    from PySide6.QtCore import QEventLoop
+
+    from desktop.shell import task_pages as _tp
+
+    built_on: list[bool] = []
+    warmer = _tp.DetailPrewarmer(
+        lambda: built_on.append(
+            threading.current_thread() is threading.main_thread()
+        ),
+        lambda: False,
+        w,
+    )
+    original_gate = _tp._gui_allows_build
+    _tp._gui_allows_build = lambda: True   # 自测环境没有输入监视器，直接放行
+    started = time.perf_counter()
+    warmer.start()
+    call_cost = (time.perf_counter() - started) * 1000
+    ok("预热调用立刻返回（导入不占主线程）", call_cost < 50,
+       f"{call_cost:.0f} ms")
+    ok("预热调用返回时页面还没建（构造是后续事件循环里的事）",
+       built_on == [], str(built_on))
+    deadline = time.time() + 5
+    while not built_on and time.time() < deadline:
+        app.processEvents(QEventLoop.ProcessEventsFlag.AllEvents, 50)
+        time.sleep(0.01)
+    _tp._gui_allows_build = original_gate
+    ok("预热最终把页面建出来，且在主线程序列", built_on == [True],
+       str(built_on))
     # ⚠️ 惰性面板**一旦构造就不可逆**（LazyPanelHost 没有"退回未构造"的口子），
     # 而 ctx.d 是**全轮共享**的同一个详情页。本模块断言的是"预热只建第一步、
     # 其余保持惰性"，前提是**此刻还没人进过任何步骤**——前面的模块（如
@@ -105,8 +140,13 @@ def run(ctx) -> None:
     # `getattr(host, "xxx", None)` 会**立刻构造**那个面板。2026-09-26 自己踩到：
     # 给 closeEvent 加"补发未提交的版面拖动"时用了 getattr 探测，护栏当场红成
     # 四个面板全建。收尾/补发一律按**具体类** findChildren，或先 peek() 判空跳过。
+    # ⚠️ 源码位置：``taskdetail/page`` 早先是一个 ``page.py``，现已拆成包
+    #    （widget/lifecycle/task_switch/nodes…）。收尾与补发逻辑住在
+    #    ``lifecycle.py``——2026-11-29 这里还指着已不存在的 ``page.py``，
+    #    于是整条断言直接抛 FileNotFoundError（不是断言失败，是模块异常）。
     page_src = (
-        (Path(__file__).resolve().parents[3] / "desktop" / "pages" / "taskdetail" / "page.py")
+        (Path(__file__).resolve().parents[3] / "desktop" / "pages" / "taskdetail"
+         / "page" / "lifecycle.py")
         .read_text(encoding="utf-8")
     )
     code = "\n".join(line.split("#", 1)[0] for line in page_src.splitlines())

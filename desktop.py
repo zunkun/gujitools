@@ -47,10 +47,12 @@ def _prepare_gui_startup() -> None:
 
 
 def main() -> int:
-    """桌面端统一入口：按参数路由到 GUI 或 worker 子进程。
+    """桌面端统一入口：按参数路由到 GUI / worker / 扫描子进程。
 
-    若命令行含 --worker 则作为 GUI 子进程执行 desktop.worker.main()，
-    否则启动 GUI（desktop.app.main()）。返回值为进程退出码。
+    若命令行含 ``--worker`` 则作为 GUI 子进程执行 desktop.worker.main()，
+    ``--scan-fonts`` 作为字体扫描子进程（GUI 侧派生，见
+    ``desktop.services.font_catalog``），否则启动 GUI（desktop.app.main()）。
+    返回值为进程退出码。
     """
     # 常驻 YOLO 服务**只属于 desktop 侧**（原则：cli 与 desktop 是两套系统、内存
     # 不互通；CLI 在自己的入口 cli.py 里显式置 0，一次性任务用完即释放）。
@@ -66,6 +68,16 @@ def main() -> int:
         from functions.yolo_service import serve
 
         return serve()
+
+    if "--scan-fonts" in sys.argv:
+        # 字体扫描子进程（打包环境专用分支）：fontTools 逐字体解 cmap 是十几秒的
+        # 纯 Python 活，放进 GUI 进程会攥着 GIL 把界面拖慢一倍以上。GUI 侧
+        # （desktop/services/font_catalog.py）因此另起本 exe 来扫——源码运行时走
+        # ``python -m utils.font_scan``，打包后 exe 不认 ``-m``，故留这个早分支。
+        # 放在 GUI 导入之前：子进程不该为扫字体付 PySide6/qfluentwidgets 的启动费。
+        from utils.font_scan import cli_main
+
+        return cli_main(sys.argv)
 
     if "--worker" in sys.argv:
         from desktop.worker import main as worker_main

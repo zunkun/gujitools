@@ -4,7 +4,7 @@
 
 通用工具函数：几何、排序、图像 IO、PDF、YOLO
 
-覆盖 43 个模块、29 个公开类、229 个公开函数/方法（生成于 2026-11-29）。
+覆盖 43 个模块、29 个公开类、234 个公开函数/方法（生成于 2026-11-29）。
 
 > 生成命令：`python tools/gen_api_docs.py`。签名与说明均直接取自源码，表格中标注 _—_ 表示该符号尚未编写 docstring。
 
@@ -24,7 +24,7 @@
 | [`utils.download`](#utilsdownload) | 1 | 1 |
 | [`utils.exif_clean`](#utilsexif_clean) | 0 | 2 |
 | [`utils.file_utils`](#utilsfile_utils) | 0 | 5 |
-| [`utils.font_scan`](#utilsfont_scan) | 0 | 4 |
+| [`utils.font_scan`](#utilsfont_scan) | 0 | 9 |
 | [`utils.font_setup`](#utilsfont_setup) | 3 | 11 |
 | [`utils.fonts`](#utilsfonts) | 1 | 13 |
 | [`utils.help`](#utilshelp) | 0 | 7 |
@@ -1575,46 +1575,117 @@ sha256（不符就删掉、报错、**不切换**）→ 写 sidecar（= 启用�
 已知路径），覆盖日常要用的字体。`utils.fonts` 因此是生成 PDF 的唯一入口——
 **出 PDF 的路上绝不做全盘扫描**，那会白白多花好几秒。
 
-本模块是**真扫描**：遍历系统字体目录、逐个文件读 cmap 判断有没有汉字。用户
-自己装的补字字体（花园明朝、BabelStone Han…）只有扫描才能发现，而它们恰恰是
-古籍异体字最需要的字体。代价是慢（本机 200+ 字体约 7 秒），因此：
+本模块要回答的问题只有一个：**这台机器上哪些字体文件含汉字**。用户自己装的
+补字字体（花园明朝、BabelStone Han、京華老宋体…）只有真的问过系统才知道，
+而它们恰恰是古籍异体字最需要的字体。
 
-- 结果**缓存到磁盘**，第二次起毫秒级返回；
-- 只在 GUI 空闲时由后台线程跑（`desktop.services.font_catalog`），
-  绝不出现在主线程与生成 PDF 的路径上。
+三级来源（越靠前越省）
+----------------------
+1. **fontconfig 的索引**（Linux，:func:`_fontconfig_entries`）：``fc-list
+   :charset=4e00,7535`` 直接问系统"哪些字体同时有「一」和「电」"。这份字符集
+   是 ``fc-cache`` 装字体时就算好并落盘的，**不用再读一个字体文件**——本机
+   2965 个字体、131ms 出结果，与逐个文件读 cmap 的 11~15 秒**结果完全一致**
+   （51/51 逐条对上，2026-11-29 实测）；
+2. **fontTools 逐文件读 cmap**（Windows/macOS，或 Linux 上没有 ``fc-list``
+   的精简镜像）：只读 ``cmap`` 表（``TTFont(lazy=True).getBestCmap()``），
+   **不把字形/轮廓读进内存**，但每个文件仍要解压 cmap、建 Python 对象——
+   本机 2965 个文件 11~15 秒。这是兜底路径，不是主路径；
+3. 真的一无所得时调用方退回 `utils.fonts` 的静态候选表（永远可用、毫秒级）。
 
-扫描失败（没装 fontTools、目录不可读、文件损坏）一律返回空元组——调用方
-把它当"没有额外字体"，仍然有 `utils.fonts` 的候选表可用。
+不论走哪条路，结果都**缓存到磁盘**（用户级 cache 目录，**不放 /tmp**：tmpfs
+每次重启就清空，等于每次开机都重扫一遍，这就是"第一次启动卡、第二次好"的
+根因）；缓存未命中时才起**独立子进程**（``python -m utils.font_scan``，见
+`desktop.services.font_catalog`）——fontTools 是纯 Python，放在 GUI 进程的
+线程里会一路抢 GIL；子进程还会自己把 nice 调低（见 :func:`lower_priority`）。
+
+绝不出现在主线程与生成 PDF 的路径上。扫描失败（没装 fontTools、目录不可读、
+文件损坏）一律返回空元组——调用方把它当"没有额外字体"，仍有候选表可用。
 
 ### 模块常量
 
 | 名称 | 值 |
 | --- | --- |
-| _CACHE_NAME | `"guji-cjk-font-cache.json"` |
+| _CACHE_NAME | `"cjk-fonts.json"` |
+| _CACHE_SUBDIR | `"gujitools"` |
 | _MAX_DEPTH | `4` |
+| _FONTCONFIG_TIMEOUT_S | `20.0` |
+| _BACKGROUND_NICE | `15` |
+| _WIN_BELOW_NORMAL | `16384` |
 
 ### 模块函数
 
 | 函数 | 说明 |
 | --- | --- |
 | `font_directories() -> tuple[str, ...]` | 按平台给出要扫描的字体目录（可能不存在，调用方自己判空）。 |
+| `cached_entries() -> tuple[FontEntry, ...] \| None` | 读**已校验**的缓存；没有、过期或损坏都返回 ``None``（**绝不触发扫描**）。 |
+| `lower_priority() -> None` | 把**当前进程**调成后台优先级（失败静默：扫不扫都比前台体验次要）。 |
+| `scan_command() -> tuple[list[str], str \| None]` | 返回 ``(启动命令, 工作目录)``——GUI 侧照着起子进程。 |
+| `cli_main(argv: list[str] \| None=None) -> int` | 子进程入口：降优先级 → 扫描 → 写缓存。返回进程退出码。 |
 | `scan_system_fonts(force: bool=False, should_stop=None) -> tuple[FontEntry, ...]` | 扫描系统里的中文字体，返回按显示名排序的条目。 |
 | `scan_seconds_hint() -> float` | 上一次扫描的耗时（秒）；没有记录返回 0.0（调试用）。 |
+| `last_engine() -> str` | 上一次扫描走的路径：``fontconfig`` / ``fonttools`` / 空串（还没扫过）。 |
 | `timed_scan(force: bool=False) -> tuple[tuple[FontEntry, ...], float]` | 带计时的扫描（调试与自测用）：返回 (条目, 耗时秒)。 |
+
+#### `cached_entries() -> tuple[FontEntry, ...] | None`
+
+读**已校验**的缓存；没有、过期或损坏都返回 ``None``（**绝不触发扫描**）。
+
+给 GUI 侧用（``desktop.services.font_catalog``）：命中就直接上屏，一个字体
+文件都不用读；只有返回 ``None`` 时才需要另起子进程去扫。
+
+成本：枚举字体目录 + stat 每个文件（本机 2753 个文件约 17ms），可以放在
+主线程里跑——它比"扫一遍字体内容"便宜三个数量级。
+
+#### `lower_priority() -> None`
+
+把**当前进程**调成后台优先级（失败静默：扫不扫都比前台体验次要）。
+
+- Linux/macOS：``os.nice(+15)``——调度器让所有正常优先级的活儿先行；
+  nice 只能往下调（不加权限就能降权），正好符合"非必须的活"；
+- Windows：``BELOW_NORMAL_PRIORITY_CLASS``。
+
+#### `scan_command() -> tuple[list[str], str | None]`
+
+返回 ``(启动命令, 工作目录)``——GUI 侧照着起子进程。
+
+- 开发/源码运行：``<python> -m utils.font_scan``，工作目录=项目根
+  （``-m`` 会把 cwd 放进 ``sys.path``，所以能 import 到 utils）；
+- PyInstaller 打包：exe 不认 ``-m``，改走 ``<exe> --scan-fonts``
+  （路由在 ``desktop.py::main``，那里是唯一入口）。
+
+#### `cli_main(argv: list[str] | None=None) -> int`
+
+子进程入口：降优先级 → 扫描 → 写缓存。返回进程退出码。
+
+参数：``--force`` 忽略缓存强制重扫（排障用）。其余参数忽略。
 
 #### `scan_system_fonts(force: bool=False, should_stop=None) -> tuple[FontEntry, ...]`
 
 扫描系统里的中文字体，返回按显示名排序的条目。
 
-⚠️ 首次调用要遍历整个字体目录、逐个读 cmap，**本机约 7 秒**——
-只能在后台线程里调（见 `desktop.services.font_catalog`）。结果会写
-磁盘缓存，之后每次调用毫秒级返回。
+两条实现路径（结果等价，见模块文档）：
 
-:param should_stop: 可选的「该收手了吗」回调，**每处理一个字体文件查一次**。
-    给 ``QThread.isInterruptionRequested`` 用：程序退出的收尾路径要先让
-    这个线程停下来，否则它一边啃 GIL 一边被解释器回收，Qt 会直接 abort
-    （``QThread: Destroyed while thread is still running``）。
+1. **fontconfig 索引**（Linux 且装 ``fc-list``）：131ms 出结果，不打开
+   任何字体文件——这是常态；
+2. **fontTools 逐文件读 cmap**：Windows/macOS 与精简镜像的兜底，
+   只读 ``cmap`` 表，**不把轮廓读进内存**；本机 2965 个文件 11~15 秒。
+
+⚠️ 慢的是"逐个文件解 cmap"，不是内存占用——所以两条路都不会把 1.4GB
+字体读进内存。即便如此，本函数也只在**子进程**里调（见
+`desktop.services.font_catalog` 与 :func:`cli_main`）：fontTools 是纯
+Python，放进 GUI 进程的线程里会抢 GIL，把界面绘制拖慢一倍以上。
+结果会写磁盘缓存（用户级 cache 目录），之后每次调用毫秒级返回。
+
+:param force: 忽略**本模块的缓存**重扫（``fc-list`` 每次都是现查，不受影响）。
+:param should_stop: 可选的「该收手了吗」回调，**每处理一个字体文件查一次**
+    （只对逐文件路径有意义；fontconfig 路径 131ms 就结束了，无需协作中止）。
     中止时返回**已扫到的部分**且**不写缓存**——半份结果不能当成完整缓存。
+
+#### `last_engine() -> str`
+
+上一次扫描走的路径：``fontconfig`` / ``fonttools`` / 空串（还没扫过）。
+
+排障用：用户说"字体列表不全"时，先看它走的是哪条路。
 
 ---
 

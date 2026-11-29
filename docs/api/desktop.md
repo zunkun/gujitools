@@ -4,7 +4,7 @@
 
 桌面端：GUI 主进程、worker 子进程、存储、界面系统
 
-覆盖 373 个模块、323 个公开类、1607 个公开函数/方法（生成于 2026-11-29）。
+覆盖 374 个模块、325 个公开类、1624 个公开函数/方法（生成于 2026-11-29）。
 
 > 生成命令：`python tools/gen_api_docs.py`。签名与说明均直接取自源码，表格中标注 _—_ 表示该符号尚未编写 docstring。
 
@@ -244,8 +244,9 @@
 | [`desktop.pages.tasklist.page.view`](#desktoppagestasklistpageview) | 1 | 0 |
 | [`desktop.pages.tasklist.page.widget`](#desktoppagestasklistpagewidget) | 1 | 2 |
 | [`desktop.services.aggregate_ingest`](#desktopservicesaggregate_ingest) | 3 | 8 |
+| [`desktop.services.background_tasks`](#desktopservicesbackground_tasks) | 1 | 11 |
 | [`desktop.services.detect_export`](#desktopservicesdetect_export) | 0 | 7 |
-| [`desktop.services.font_catalog`](#desktopservicesfont_catalog) | 1 | 10 |
+| [`desktop.services.font_catalog`](#desktopservicesfont_catalog) | 1 | 11 |
 | [`desktop.services.imposition.auto`](#desktopservicesimpositionauto) | 0 | 3 |
 | [`desktop.services.imposition.compose`](#desktopservicesimpositioncompose) | 0 | 6 |
 | [`desktop.services.imposition.constants`](#desktopservicesimpositionconstants) | 0 | 0 |
@@ -260,7 +261,7 @@
 | [`desktop.services.rembg_live`](#desktopservicesrembg_live) | 0 | 1 |
 | [`desktop.services.stale_chain`](#desktopservicesstale_chain) | 0 | 5 |
 | [`desktop.services.submit_state`](#desktopservicessubmit_state) | 0 | 1 |
-| [`desktop.services.yolo_prewarm`](#desktopservicesyolo_prewarm) | 0 | 3 |
+| [`desktop.services.yolo_prewarm`](#desktopservicesyolo_prewarm) | 0 | 4 |
 | [`desktop.settings.config`](#desktopsettingsconfig) | 1 | 6 |
 | [`desktop.settings.location`](#desktopsettingslocation) | 2 | 8 |
 | [`desktop.settings.page`](#desktopsettingspage) | 1 | 2 |
@@ -268,7 +269,7 @@
 | [`desktop.shell.create_flow`](#desktopshellcreate_flow) | 1 | 5 |
 | [`desktop.shell.feature_pages`](#desktopshellfeature_pages) | 1 | 7 |
 | [`desktop.shell.navigation`](#desktopshellnavigation) | 1 | 4 |
-| [`desktop.shell.task_pages`](#desktopshelltask_pages) | 1 | 5 |
+| [`desktop.shell.task_pages`](#desktopshelltask_pages) | 2 | 9 |
 | [`desktop.shell.widget`](#desktopshellwidget) | 1 | 3 |
 | [`desktop.single_instance`](#desktopsingle_instance) | 0 | 6 |
 | [`desktop.stages.detect_stage`](#desktopstagesdetect_stage) | 0 | 4 |
@@ -402,7 +403,7 @@ gujitools 桌面端主窗口：左侧导航壳层（任务管理 + 独立模块�
 | CONTENT_MIN_WIDTH | `1080` |
 | WINDOW_START_MAXIMIZED | `True` |
 | STARTUP_UPDATE_CHECK_MS | `4000` |
-| STARTUP_YOLO_PREWARM_MS | `3000` |
+| STARTUP_YOLO_PREWARM_MS | `1500` |
 
 ### `class MainWindow(FramelessMainWindow, WorkerHost)`
 
@@ -11128,6 +11129,120 @@ parent 一般为 MainWindow；会创建 store 引用与导入按钮状态占位�
 
 ---
 
+## `desktop.services.background_tasks`
+
+源码：[`desktop/services/background_tasks.py`](../../desktop/services/background_tasks.py)
+
+后台任务串行队列：同一时刻只做一件，按优先级一件一件来。
+
+为什么要它（用户 2026-11-29）
+=============================
+
+启动后有三件"不急但吃资源"的活：
+
+===================  ==========================================  ==========
+任务                 实际开销                                    入口
+===================  ==========================================  ==========
+详情页预热           导入 400~700ms（后台线程）+ 构造 300ms      ``app.py``
+                     （主线程，挑空闲档口）                      + 列表页导入
+YOLO 模型预热        torch 导入 + 载权重（常驻服务子进程，吃核）   ``app.py``
+字体扫描             ``fc-list`` 0.2s / fontTools 11~15s（子进程） 详情页构造
+===================  ==========================================  ==========
+
+原先三件活**各自**用自己的 ``QTimer`` / 线程排队，于是完全可能在同一个时刻
+一起开跑：torch 正在载权重、字体扫描同时在啃 2965 个文件的 cmap、详情页又
+在主线程上装配控件——CPU、磁盘、GIL 一起被抢。用户的口径很明确：**后台活也
+要有个队列，一件一件来**。
+
+顺序（用户指定的优先级）
+========================
+
+1. :data:`PRIORITY_DETAIL_PREWARM` —— 用户还在列表页时就把详情页备好；
+2. :data:`PRIORITY_YOLO_PREWARM` —— 点「执行」之前把模型热好；
+3. :data:`PRIORITY_FONT_SCAN` —— 只是补字体下拉列表，最不着急。
+
+排队规则
+========
+
+1. **同一时刻只跑一件**：上一件 ``is_done()`` 为真才启动下一件。
+2. **优先级小的先跑**；同优先级按登记先后。高优先级的活还在等自己的前置
+   条件（典型是 YOLO 要等前台连续 30 秒无输入）时，**后面的活不许插队** ——
+   这就是"有先后"。
+3. **但也不许饿死**：前一件等条件超过 :data:`_STARVE_LIMIT_S` 还不动，就让
+   下一件先跑（YOLO 那个 30 秒门槛在用户一直操作时永远不会满足，字体扫描
+   不能因此一辈子轮不上）。任何时刻仍然**只有一件在跑**。
+4. **超时放行**：一件活起来后卡住（主线程迟迟等不到空闲、子进程僵死）超过
+   ``timeout_s``，记一笔日志、让下一件先走 —— 绝不把队列永久堵死。注意
+   放行只是"不再等它"，已经起来的活没法撤回（线程/子进程无法凭空消失），
+   所以每件的超时值都按"正常应该早就结束了"来定。
+
+实现口径
+========
+
+- 全部方法都在**主线程**调用；:meth:`BackgroundTaskQueue.submit` 只登记
+  ``(key, priority, start, is_done, is_ready)`` 四个可选回调，不阻塞；
+- ``start()`` 必须**立刻返回**（起线程 / 起 QProcess），耗时要靠
+  ``is_done()`` 轮询 —— 队列本身只做毫秒级判定，绝不自己干重活；
+- 轮询节拍分两档：有活在跑 120ms（尽快发现跑完），只剩等条件的活 500ms
+  （少唤醒一次 CPU 无所谓，反正没东西可跑）；
+- 队列空了就**停表**，程序静置时零唤醒。
+
+### 模块常量
+
+| 名称 | 值 |
+| --- | --- |
+| PRIORITY_DETAIL_PREWARM | `10` |
+| PRIORITY_YOLO_PREWARM | `20` |
+| PRIORITY_YOLO_PROBE | `30` |
+| PRIORITY_FONT_SCAN | `40` |
+| _BUSY_TICK_MS | `120` |
+| _WAITING_TICK_MS | `500` |
+| _STARVE_LIMIT_S | `60.0` |
+| _DEBUG_ENV | `"GUJI_TASK_QUEUE_DEBUG"` |
+| _QUEUE | `None` |
+
+### `class BackgroundTaskQueue(QObject)`
+
+单线程（主线程）驱动的串行任务队列，见模块文档。
+
+信号是给排障与自测用的：``job_started``/``job_finished`` 各带一个 key，
+界面**不需要**连它们（后台活不该让用户看见进度条）。
+
+#### 方法
+
+| 方法 | 说明 |
+| --- | --- |
+| `__init__(parent=None) -> None` | — |
+| `submit(key: str, label: str, priority: int, start: Callable[[], None], is_done: Callable[[], bool], *, is_ready: Callable[[], bool] \| None=None, timeout_s: float=60.0) -> bool` | 登记一件活（幂等：同 key 已在队里就不再重复登记）。 |
+| `cancel(key: str) -> bool` | 撤掉一件**还没开始**的活（正在跑的不撤：撤不掉，只能等它）。 |
+| `is_running(key: str \| None=None) -> bool` | 正在跑的是不是 ``key``（不传 = 有没有活在跑）。 |
+| `is_pending(key: str) -> bool` | ``key`` 还在队里（等条件或正在跑），即"还没轮到/还没跑完"。 |
+| `snapshot() -> list[dict]` | 当前排队/运行状态（排障与自测用，按将要执行的顺序）。 |
+| `shutdown() -> None` | 退出前停表清队（**不**负责停线程/子进程，那些由各自的模块收尾）。 |
+
+##### `submit(key: str, label: str, priority: int, start: Callable[[], None], is_done: Callable[[], bool], *, is_ready: Callable[[], bool] | None=None, timeout_s: float=60.0) -> bool`
+
+登记一件活（幂等：同 key 已在队里就不再重复登记）。
+
+:return: True=本次真的入队；False=已被去重（对方更急的优先级会合并）。
+
+### 模块函数
+
+| 函数 | 说明 |
+| --- | --- |
+| `queue() -> BackgroundTaskQueue` | 进程内唯一的队列（首次调用时创建 —— 需要已有 QApplication）。 |
+| `submit(key: str, label: str, priority: int, start: Callable[[], None], is_done: Callable[[], bool], *, is_ready: Callable[[], bool] \| None=None, timeout_s: float=60.0) -> bool` | 把一件后台活登记进队列（**没有 Qt 环境时同步跑**，保证 CLI 里照常工作）。 |
+| `shutdown() -> None` | 退出前停表（幂等；不负责停线程/子进程）。 |
+| `is_pending(key: str) -> bool` | 这件活还在队里吗（等条件 / 正在跑）。没建过队列 ⇒ False。 |
+
+#### `submit(key: str, label: str, priority: int, start: Callable[[], None], is_done: Callable[[], bool], *, is_ready: Callable[[], bool] | None=None, timeout_s: float=60.0) -> bool`
+
+把一件后台活登记进队列（**没有 Qt 环境时同步跑**，保证 CLI 里照常工作）。
+
+调用方只需保证 ``start`` 立刻返回、``is_done`` 廉价 —— 其余交给队列。
+
+---
+
 ## `desktop.services.detect_export`
 
 源码：[`desktop/services/detect_export.py`](../../desktop/services/detect_export.py)
@@ -11303,12 +11418,22 @@ GUI 主进程**绝不能**在这里 import 到 cv2（实测 ``import functions.d
 足以覆盖日常字体。但用户自己装的补字字体（花园明朝、BabelStone Han…）只有
 真扫描才能发现，而它们恰恰是古籍异体字最需要的。
 
-扫描的代价是**慢**（本机 200+ 字体约 7 秒），所以规矩有两条：
+扫描的代价取决于系统给不给索引：有 fontconfig 时（Linux 常态）
+``fc-list :charset=…`` 一次缓存查询 **0.2 秒**就完事，一个字体文件都不读；
+没有索引（Windows/macOS）才退回 fontTools 逐文件读 cmap（本机 2965 个字体
+11~15 秒），而 fontTools 是**纯 Python**——放进 GUI 进程的线程里会一路抢 GIL，
+所有绘制/布局都被拖慢一倍以上（实测同一段控件建+绘制 24ms → 52ms，用户日志里
+甚至出现 5.3 秒无响应）。所以无论哪条路，规矩都一样：
 
-1. **只在后台线程扫**（`_ScanThread`），且**全局只启动一次**——扫完的结果
-   写磁盘缓存，之后每次都是毫秒级；
-2. **绝不挡住出 PDF 的路**：生成 PDF 只用 `utils.fonts` 的静态候选表，
-   本模块纯粹服务于"给用户看的字体列表"。
+1. **扫描跑在独立子进程**（`_ScanProcess` → ``python -m utils.font_scan``）：
+   GUI 进程零 GIL 竞争，界面完全不受影响；子进程自己把 nice 调低，尽量让路；
+2. **命中磁盘缓存就一个字体文件都不读**（缓存放在用户级 cache 目录，不是
+   /tmp——tmpfs 每次重启清空，等于每次开机都重扫，那正是"第一次启动卡、
+   第二次就好"的根因）；
+3. **全局只启动一次**，**启动时机交给后台串行队列**（
+   ``desktop.services.background_tasks``，排在三件后台活的最后：详情页预热 →
+   YOLO 预热 → 字体扫描），且**绝不挡住出 PDF 的路**：生成 PDF 只用
+   `utils.fonts` 的静态候选表，本模块纯粹服务于"给用户看的字体列表"。
 
 用户在前三步干活的那点空闲，足够后台把列表补全；直接进第四步也能用，
 只是列表是静态候选（扫描完成后会自动补进来）。
@@ -11319,6 +11444,7 @@ GUI 主进程**绝不能**在这里 import 到 cv2（实测 ``import functions.d
 | --- | --- |
 | AUTO_LABEL | `"自动（仿宋优先）"` |
 | AUTO_VALUE | `""` |
+| FONT_SCAN_TIMEOUT_S | `120.0` |
 | _CATALOG | `None` |
 
 ### `class FontCatalog(QObject)`
@@ -11326,8 +11452,8 @@ GUI 主进程**绝不能**在这里 import 到 cv2（实测 ``import functions.d
 字体候选目录（进程内单例，见 `catalog()`）。
 
 - ``choices()``：立刻给出可用列表（静态候选 + 已扫到的），**不阻塞**；
-- ``start_scan()``：后台扫一次系统字体，完成后发 ``scan_finished``，
-  界面据此把新字体补进下拉。重复调用直接返回。
+- ``start_scan()``：缓存命中直接补进列表，否则后台子进程扫一次，完成后发
+  ``scan_finished``。重复调用直接返回。
 
 #### 方法
 
@@ -11336,9 +11462,10 @@ GUI 主进程**绝不能**在这里 import 到 cv2（实测 ``import functions.d
 | `__init__(parent=None)` | — |
 | `choices() -> list[tuple[str, str]]` | 下拉候选 ``(中文显示, 参数值)``：自动 + 已知 + 扫描到的。 |
 | `is_scanning() -> bool` | 后台扫描是否在跑（界面可据此显示"扫描中"）。 |
-| `start_scan() -> None` | 启动后台扫描；**只启动一次**。 |
+| `is_started() -> bool` | 本会话是否已经请求过扫描（``start_scan`` 只干一次活）。 |
+| `start_scan() -> None` | 补齐字体列表；**只启动一次**，且缓存命中时不起任何进程。 |
 | `stop_scan() -> None` | **只发中止请求**，不等待：给信号处理函数用（那里不能阻塞）。 |
-| `shutdown(timeout_ms: int=1000) -> None` | 退出前收尾扫描线程：先请求中止，等不到才强杀。 |
+| `shutdown(timeout_ms: int=1000) -> None` | 退出前收尾扫描子进程：先请它收手，等不到才强杀。 |
 
 ##### `choices() -> list[tuple[str, str]]`
 
@@ -11347,39 +11474,51 @@ GUI 主进程**绝不能**在这里 import 到 cv2（实测 ``import functions.d
 ⚠️ 按**显示名**去重：扫描结果里常出现与已知候选同名的字体（都叫
 "楷体"），留两个同名项对用户没有意义，还容易选错。
 
+##### `is_started() -> bool`
+
+本会话是否已经请求过扫描（``start_scan`` 只干一次活）。
+
+True ⇒ 列表要么已经就绪、要么正在后台跑，**不必再排一次队**
+（``start_background_scan`` 被多处调用时避免登记空转的活）。
+
 ##### `start_scan() -> None`
 
-启动后台扫描；**只启动一次**。
+补齐字体列表；**只启动一次**，且缓存命中时不起任何进程。
 
-调用时机无所谓（进第四步、回到第一步都行）——扫描在后台线程里跑，
-主线程不被拖住。
-
-##### `stop_scan() -> None`
-
-**只发中止请求**，不等待：给信号处理函数用（那里不能阻塞）。
-
-扫描循环每处理一个字体文件查一次，通常几十毫秒内就退出。
+调用时机无所谓（进第四步、回到第一步、启动预构造详情页都行）：
+命中缓存是几毫秒的 JSON 读，未命中才起低优先级子进程，主线程始终不被拖住。
 
 ##### `shutdown(timeout_ms: int=1000) -> None`
 
-退出前收尾扫描线程：先请求中止，等不到才强杀。
+退出前收尾扫描子进程：先请它收手，等不到才强杀。
 
-⚠️ 为什么必须有这一步（2026-11-28 实测）：hupper 下按 Ctrl+C，
-应用收尾只花一百多毫秒，但字体扫描线程还在 ``fontTools`` 里跑。
-解释器退出时 ``FontCatalog`` 被回收 → ``QThread`` 在运行中被析构 →
-``QThread: Destroyed while thread is still running`` → **SIGABRT**，
-hupper 看到的就是"退出码 -6 / Server did not exit"。
-``terminate()`` 是最后手段（正在解析的字体可能留下坏状态，但进程马上
-就退了，比 abort 干净）；正常路径靠 ``requestInterruption`` 收手。
+⚠️ 为什么必须有这一步：扫描要跑十几秒，用户随时可能在它跑着时退出。
+``terminate()`` 会让子进程在下一个字体文件前停在 ``fontTools`` 里
+（SIGTERM），``kill()`` 是最后手段——反正马上就退，比留着野进程干净。
+⚠️ 换进程后这里**不再有** "QThread: Destroyed while thread is still
+running" 的 SIGABRT 风险（2026-11-28 的 hupper 退出码 -6 就是这个），
+但野进程仍要收：只管子进程句柄。
 
 ### 模块函数
 
 | 函数 | 说明 |
 | --- | --- |
 | `catalog() -> FontCatalog` | 进程内唯一的字体目录（首次调用时创建，需要已有 QApplication）。 |
-| `start_background_scan() -> None` | 在空闲时把系统字体列表补齐（只跑一次，后台线程）。 |
+| `start_background_scan() -> None` | 补齐系统字体列表：**登记到后台队列，排最后**（缓存命中则零成本）。 |
 | `stop_background_scan() -> None` | 请求中止后台扫描（**不阻塞**，信号处理函数里可调）。 |
-| `shutdown_background_scan(timeout_ms: int=1000) -> None` | 退出前等后台扫描线程收手；没建过目录就直接返回（不无中生有）。 |
+| `shutdown_background_scan(timeout_ms: int=1000) -> None` | 退出前等后台扫描收手；没建过目录就直接返回（不无中生有）。 |
+
+#### `start_background_scan() -> None`
+
+补齐系统字体列表：**登记到后台队列，排最后**（缓存命中则零成本）。
+
+⚠️ 为什么不直接起子进程（用户 2026-11-29）：启动后同时有几件后台活
+（详情页预热 / YOLO 载模型 / 字体扫描），各起各的会撞在一起抢 CPU 与磁盘。
+统一走 ``desktop.services.background_tasks`` 的串行队列：详情页预热 →
+YOLO 预热 → 字体扫描，同一时刻只跑一件。
+
+字体列表只有第四步「设置」用到，**谁都不急**，所以排最后；缓存命中时
+``start_scan`` 只是读一次 JSON 并排一拍信号，"启动即完成"，不占队列带宽。
 
 ---
 
@@ -12515,7 +12654,10 @@ YOLO 预加载：程序启动 / 进任务详情页后，只在 GUI 空闲时后�
    - 重活（拉起服务、torch 导入、载模型）全部发生在**常驻服务子进程**里，
      Windows 降低进程优先级；Linux 预热时限制为一个 CPU，真检测开始时恢复
      原 CPU affinity（见 ``functions/yolo_service.priority``）；
-   - 调度线程只是 socket 收发，OS 阻塞等待，不占 CPU。
+   - 调度线程只是 socket 收发，OS 阻塞等待，不占 CPU；
+   - **与详情页预热、字体扫描共用一条串行队列**
+     （``desktop.services.background_tasks``，用户 2026-11-29）：三件后台活
+     同一时刻只跑一件，本项排第二（详情页预热之后、字体扫描之前）。
 4. **失败无声**：预加载是体验优化，任何失败（服务起不来、权重缺失、Qt
    环境缺失）都只写服务日志，绝不影响进页面，也绝不回落到 GUI 主进程内
    加载模型（那会违反「GUI 主进程禁重依赖」）。
@@ -12534,7 +12676,8 @@ YOLO 预加载：程序启动 / 进任务详情页后，只在 GUI 空闲时后�
 | --- | --- |
 | PREWARM_DELAY_MS | `2000` |
 | PREWARM_IDLE_SECONDS | `30.0` |
-| IDLE_RECHECK_MS | `1000` |
+| PREWARM_TIMEOUT_S | `180.0` |
+| PROBE_TIMEOUT_S | `15.0` |
 
 ### 模块函数
 
@@ -12543,6 +12686,7 @@ YOLO 预加载：程序启动 / 进任务详情页后，只在 GUI 空闲时后�
 | `detect_pending(slots, detect_state: dict \| None) -> bool` | 预加载条件：流程里有「检测文本框」节点，且这一步没执行过。 |
 | `claim_prewarm_slot() -> str \| None` | 领取本会话的排程槽位：第一次 ``"prewarm"``，之后 ``"probe"``。 |
 | `request_prewarm(delay_ms: int=PREWARM_DELAY_MS) -> None` | 进任务详情页时调用（**主线程**，条件已由页面核过）。 |
+| `prewarm_ready() -> bool` | 队列的就绪判据：现在可以让 YOLO 开始在后台载模型了吗。 |
 
 #### `detect_pending(slots, detect_state: dict | None) -> bool`
 
@@ -12569,9 +12713,18 @@ done/total 为 0、completed 为 False）。执行过哪怕失败/中断都算�
 
 进任务详情页时调用（**主线程**，条件已由页面核过）。
 
-第一次：延迟 ``delay_ms`` 后等待 GUI 空闲，再在后台线程真正预热；之后：
-只做轻量探测。没有 Qt 环境或输入监护器时放弃预热，不能为体验优化影响
-正常操作。
+第一次：延迟 ``delay_ms`` 后把「预热」登记进后台队列；之后：只登记
+「轻量探测」。真正的启动时机由队列统一安排——它与详情页预热、字体扫描
+串行（用户 2026-11-29：后台活也要有先后，同一时刻只跑一件）。
+
+没有 Qt 环境时放弃预热：不能为体验优化影响正常操作。
+
+#### `prewarm_ready() -> bool`
+
+队列的就绪判据：现在可以让 YOLO 开始在后台载模型了吗。
+
+⚠️ 没有输入监护器（离屏自测、CLI）时**放行**：与队列化之前"没有监护器就
+不设空闲门槛"的口径一致，否则自测里永远等不到预热。
 
 ---
 
@@ -12923,6 +13076,55 @@ PDF 已经建过任务时再建第二个，多半是误操作，不该因为"快
 
 任务列表 / 详情页的切换与预热。
 
+### 模块常量
+
+| 名称 | 值 |
+| --- | --- |
+| BUILD_IDLE_SECONDS | `1.0` |
+| BUILD_RETRY_MS | `400` |
+| DETAIL_PREWARM_TIMEOUT_S | `15.0` |
+
+### `class DetailPrewarmer(QObject)`
+
+详情页预热：**后台导入** + **空闲时构造**，主线程零长阻塞。
+
+为什么拆两段（2026-11-29 用户「详情页预热也优化下」）
+----------------------------------------------------
+原来的预热是「启动 +3s 在主线程 ``import`` + ``构造``」，一次吃掉
+**700~880ms** 的硬冻结（``QTimer`` 心跳实测），用户看到的就是"窗口出来了、
+然后卡一下"。而这两件事的性子完全不同：
+
+- **导入**（``desktop.pages.taskdetail`` 实测 400~700ms）：只解字节码、建类
+  对象，**不碰任何控件**，放后台线程是安全的——实测导入期间主线程心跳最大
+  停顿仅 ~60ms（GIL 每 5ms 让出一次，界面照常绘制），而放主线程时是一次
+  **700ms 硬冻结**；
+- **构造**（``TaskDetailPage`` 实测 300~320ms）：Qt 控件必须在主线程建，
+  绕不过去。所以只挑**用户已停手 ≥1s 且无模态窗**的时刻做，一次会话做一次。
+
+结果与"用户点进任务时才建"完全一致；预热只是抢在用户前面把那笔账付掉。
+用户抢先点进任务时，``_ensure_detail_page`` 照旧当场建（此时模块已导入完，
+只剩 260ms）——预热从不是必经路径。
+
+#### 方法
+
+| 方法 | 说明 |
+| --- | --- |
+| `__init__(build_page, is_built, parent=None)` | :param build_page: 主线程回调，真正把页面建出来（含首面板）。 |
+| `start() -> None` | 排一次预热（幂等：导入线程只起一次、构造只排一次）。 |
+| `is_settled() -> bool` | 预热是否已有结论（页面建好，或导入失败放弃）。 |
+
+##### `__init__(build_page, is_built, parent=None)`
+
+:param build_page: 主线程回调，真正把页面建出来（含首面板）。
+:param is_built: 无参回调，页面是否已经存在（用户可能抢先建了）。
+
+##### `is_settled() -> bool`
+
+预热是否已有结论（页面建好，或导入失败放弃）。
+
+⚠️ **不包含**"还在等用户停手"这段：构造要等 1 秒无输入，这期间
+队列会一直等它（正常只有一两秒）。等太久由队列的超时放行兜底。
+
 ### `class TaskPagesMixin`
 
 任务列表页与惰性详情页的切换。
@@ -12933,7 +13135,8 @@ PDF 已经建过任务时再建第二个，多半是误操作，不该因为"快
 | --- | --- |
 | `show_tasks() -> None` | 切回任务列表页并刷新列表。 |
 | `detail_page()` | 任务详情页（惰性构造）。 |
-| `prewarm_detail_page() -> None` | 预构造详情页骨架与**流程第一步**面板（同 app.py 原 ``_prewarm_detail_page``）。 |
+| `prewarm_detail_page() -> None` | 预构造详情页：**登记到后台队列**，由队列挑空闲档口跑。 |
+| `detail_prewarm_done() -> bool` | 详情页预热是否已有结论（队列用它决定让不让位）。 |
 | `open_detail(task_id: str) -> None` | 打开某个任务的详情页（行为与 ``app.py::_open_detail`` 一致）。 |
 | `back_to_list() -> None` | 详情页「返回」→ 切回列表并刷新。 |
 
@@ -12953,6 +13156,22 @@ PDF 已经建过任务时再建第二个，多半是误操作，不该因为"快
 保留这个名字：``tests/selftests/_context.py``
 按 ``window.detail_page`` 取页面来操作控件（原来在 MainWindow 上，
 现在壳层转发一层，外部契约不变）。
+
+##### `prewarm_detail_page() -> None`
+
+预构造详情页：**登记到后台队列**，由队列挑空闲档口跑。
+
+用户点进任务之前，把"进页面要付的两笔钱"提前付掉：
+① 模块导入（≈700ms，后台线程，主线程无感）；
+② 页面构造 + 首面板（≈280ms，主线程，但只在用户停手 ≥1s 时做）。
+
+⚠️ **为什么还要排个队**（用户 2026-11-29）：启动后同时有三件后台活
+（详情页预热 / YOLO 预热 / 字体扫描），各排各的就会撞在一起抢 CPU 与
+磁盘。现在统一走 ``desktop.services.background_tasks``，详情页预热排
+第一，跑完才轮到 YOLO，最后才是字体扫描 —— 同一时刻只有一件在跑。
+
+页面已经建好时只补一次首面板（幂等，20ms 级）——「刚导入完」那条
+入口（``list_page.import_queued``）走的就是这条，这种补建没必排队。
 
 ##### `open_detail(task_id: str) -> None`
 

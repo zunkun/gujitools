@@ -62,11 +62,15 @@ WINDOW_START_MAXIMIZED = True
 #: （``MainWindow.PREWARM_DELAY_MS``）错开一点，别挤在启动那一瞬间抢网络/CPU。
 STARTUP_UPDATE_CHECK_MS = 4000
 
-#: 启动后最早多久开始检查 GUI 空闲状态并排程 YOLO 预热（ms）。
+#: 启动后多久把「YOLO 空闲预热」登记进后台队列（ms）。
 #:
-#: 启动后只排程检查，不立即加载。真正预热还要等前台 GUI 连续 30 秒无输入、
-#: 且没有模态窗口；具体判据见 ``desktop.services.yolo_prewarm``。
-STARTUP_YOLO_PREWARM_MS = 3000
+#: 登记不等于加载：真正预热还要等前台 GUI 连续 30 秒无输入、且没有模态窗口
+#: （判据见 ``desktop.services.yolo_prewarm``）。这里只决定"什么时候进队列"，
+#: 而队列按「详情页预热 → YOLO → 字体扫描」串行，所以这个延时必须**略晚于**
+#: ``MainWindow.PREWARM_DELAY_MS``（1200）——早于它的话，YOLO 可能抢在详情页
+#: 预热之前就开始（队列一旦起了某件活就不会中途相让）；再晚则会落到字体扫描
+#: 后面去（字体扫描在详情页建好那一刻登记，约 +2.5s）。
+STARTUP_YOLO_PREWARM_MS = 1500
 
 
 class MainWindow(FramelessMainWindow, WorkerHost):
@@ -92,9 +96,11 @@ class MainWindow(FramelessMainWindow, WorkerHost):
     既升级了布局、又不改测试契约。
     """
 
-    #: 启动后多久预热详情页（ms）。放在列表首帧画完之后，既不拖慢"窗口出现"，
-    #: 又能在用户点进任务之前把那笔 Qt 构造开销付掉（见 _prewarm_detail_page）。
-    PREWARM_DELAY_MS = 3000
+    #: 启动后多久**开始**预热详情页（ms）。预热本身不再阻塞主线程：这一刻只是
+    #: 起一个后台线程去导入模块（首帧早已画完，导入期间的 GIL 让出对界面无感），
+    #: 页面真正的构造会等到"用户停手 ≥1s"的空闲档口再做。详见
+    #: ``desktop.shell.task_pages.DetailPrewarmer``。
+    PREWARM_DELAY_MS = 1200
 
     def __init__(self) -> None:
         super().__init__()
@@ -158,6 +164,8 @@ class MainWindow(FramelessMainWindow, WorkerHost):
         self.shell.list_page.open_detail.connect(self._open_detail)
         # 预热详情页（见 _prewarm_detail_page）：① 刚点完导入；② 启动后空闲。
         # 两处都不占用户的操作响应路径，却把那笔 Qt 构造开销提前付掉。
+        # ⚠️ 此处只是**登记**：后台队列按「详情页预热 → YOLO → 字体扫描」串行
+        #    执行（desktop.services.background_tasks），三者不并行。
         self.shell.list_page.import_queued.connect(self._prewarm_detail_page)
         QTimer.singleShot(self.PREWARM_DELAY_MS, self._prewarm_detail_page)
 
@@ -213,6 +221,15 @@ class MainWindow(FramelessMainWindow, WorkerHost):
         用户明确要求）。构造面板是纯 Qt + Python 密集活，机器若正在跑导入
         后台（PyMuPDF 连续攥 GIL ~160ms/页），同样的代码会被拖慢十几倍——
         所以既不该在点进详情时现造，也不该替没进去的步骤提前造。
+
+        ⚠️ **不再在主线程上同步做**（2026-11-29）：这里只是排程，实活拆成
+        「后台导入（≈700ms，零冻结）」+「空闲时构造（≈280ms，用户停手才做）」，
+        见 ``desktop.shell.task_pages.DetailPrewarmer``。原先的那一版一次性
+        冻结 700~880ms，是启动后唯一一次可感知的卡顿。
+
+        ⚠️ **并且要排队**（同日）：启动后三件后台活（详情页预热 / YOLO 预热 /
+        字体扫描）统一走 ``desktop.services.background_tasks`` 的串行队列，
+        本项排第一，同一时刻只有一件在跑。
 
         预热时机：① 刚点完导入（列表页 import_queued）；② 启动后
         PREWARM_DELAY_MS（列表已画完、用户还在看列表）。两处都不占用户的
@@ -310,13 +327,13 @@ def _install_sigint_handler(app: QApplication) -> None:
                     _log("[exit] 收到 SIGINT")
                 except Exception:  # noqa: BLE001
                     pass
-            # ⚠️ 先让字体扫描线程收手：它可能正在 fontTools 里逐个读字体
-            #    （首次约 7s），一边攥 GIL 拖慢收尾，一边在解释器退出时被
-            #    回收成 ``QThread: Destroyed while thread is still running``
-            #    → SIGABRT。这里**等它一下**（上限 600ms，扫描循环每个字体
-            #    查一次中止标志，正常几十毫秒就退）：不等的话它会继续攥着
-            #    GIL，closeEvent 里 800ms 的后台线程收尾必然超时，总耗时反而
+            # ⚠️ 先让字体扫描**子进程**收手：它可能正在 fontTools 里逐个读字体
+            #    （首次约 11s），留着它就是一个退出后仍占 CPU 的野进程。
+            #    这里等它一下（上限 600ms；SIGTERM 一到它就在下一个字体文件前
+            #    停住，实测 30ms 内退）：不等的话收尾会多花时间，总耗时反而
             #    超过 hupper 默认的 1s 而被强杀。
+            #    （2026-11-29 起扫描已搬出 GUI 进程，不再有"攥着 GIL 拖慢收尾"
+            #     与 ``QThread: Destroyed while thread is still running`` 的问题。）
             try:
                 from desktop.services.font_catalog import shutdown_background_scan
 
@@ -577,9 +594,18 @@ def main() -> int:
             _log(f"[exit] 主循环退出（code={code}），开始收尾")
         except Exception:  # noqa: BLE001 - 取证不该影响退出
             pass
-        # 字体扫描线程可能还在 ``fontTools`` 里（首次约 7s）：必须等它停下来，
-        # 否则解释器退出时 QThread 在运行中被回收 → ``QThread: Destroyed
-        # while thread is still running`` → SIGABRT（hupper 看到退出码 -6）。
+        # 先停后台任务队列：它只是个定时器，但停掉之后就不会再去访问正在
+        # 被拆掉的页面/窗口（``is_done`` 回调会碰到已析构的 Qt 对象）。
+        try:
+            from desktop.services.background_tasks import shutdown as _queue_stop
+
+            _queue_stop()
+        except Exception:  # noqa: BLE001 - 退出路径尽力而为
+            pass
+        # 字体扫描**子进程**可能还在 ``fontTools`` 里（首次约 11s）：必须收掉，
+        # 否则 GUI 退了它还占着一个核（野进程）。SIGTERM 后它会在下一个字体
+        # 文件前停手（实测 30ms 内退），等不到才强杀——见
+        # ``font_catalog.FontCatalog.shutdown``。
         try:
             from desktop.services.font_catalog import shutdown_background_scan
 

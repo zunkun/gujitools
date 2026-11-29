@@ -60,14 +60,16 @@ gujitools 桌面端与 worker 统一入口。
 
 | 函数 | 说明 |
 | --- | --- |
-| `main() -> int` | 桌面端统一入口：按参数路由到 GUI 或 worker 子进程。 |
+| `main() -> int` | 桌面端统一入口：按参数路由到 GUI / worker / 扫描子进程。 |
 
 #### `main() -> int`
 
-桌面端统一入口：按参数路由到 GUI 或 worker 子进程。
+桌面端统一入口：按参数路由到 GUI / worker / 扫描子进程。
 
-若命令行含 --worker 则作为 GUI 子进程执行 desktop.worker.main()，
-否则启动 GUI（desktop.app.main()）。返回值为进程退出码。
+若命令行含 ``--worker`` 则作为 GUI 子进程执行 desktop.worker.main()，
+``--scan-fonts`` 作为字体扫描子进程（GUI 侧派生，见
+``desktop.services.font_catalog``），否则启动 GUI（desktop.app.main()）。
+返回值为进程退出码。
 
 ---
 

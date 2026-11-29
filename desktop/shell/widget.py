@@ -42,7 +42,7 @@ from desktop.shell.constants import (
 from desktop.shell.create_flow import CreateFlowMixin
 from desktop.shell.feature_pages import FeaturePagesMixin
 from desktop.shell.navigation import NavigationMixin
-from desktop.shell.task_pages import TaskPagesMixin
+from desktop.shell.task_pages import DetailPrewarmer, TaskPagesMixin
 
 if TYPE_CHECKING:
     from desktop.pages.createtask.page import CreateTaskPage
@@ -195,6 +195,9 @@ class ModuleShell(
         # 导入的（PEP 562，见 desktop/pages/__init__.py），这里用 TYPE_CHECKING
         # 导入只给类型检查看，运行时零开销、惰性不变。
         self._detail_page: TaskDetailPage | None = None
+        #: 详情页预热器（后台导入 + 空闲构造，见 task_pages.DetailPrewarmer）。
+        #: 惰性创建：没人触发预热时连这个对象都不存在。
+        self._detail_prewarmer: DetailPrewarmer | None = None
         # ---- 创建任务 / 流程编辑：二级页，同样惰性（都不常走）----
         # 同 _detail_page：标注成各自的真类型（惰性导入只给类型检查看）。
         self._create_page: CreateTaskPage | None = None

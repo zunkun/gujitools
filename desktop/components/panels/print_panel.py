@@ -15,7 +15,7 @@ from desktop.components.panels.base import StagePanel, default_for
 from desktop.components.panels.params_spec import DEFAULTS
 from core.command_spec import border_has_padding
 from desktop.components.panels.print_form import PrintFormMixin
-from desktop.services.font_catalog import AUTO_VALUE, catalog
+from desktop.services.font_catalog import AUTO_VALUE, catalog, start_background_scan
 from desktop.components.panels.print_params import (
     DEFAULT_PARAMS, EXCLUDED_KEYS, PAPER_SIZES,
     margin_to_text, parse_color, parse_margin4,
@@ -97,15 +97,20 @@ class PrintPanel(PrintFormMixin, StagePanel):
         return [self.nodes_list.changed]
 
     def _connect_font_catalog(self) -> None:
-        """接上字体目录：启动后台扫描（全局只一次）+ 扫完刷新两个下拉。
+        """接上字体目录：**登记后台扫描**（全局只一次）+ 扫完刷新两个下拉。
 
-        扫描在**后台线程**跑（本机约 7 秒），这里只是发起，不等待；列表先
-        用静态候选（仿宋/宋体/雅黑/黑体…），扫完自动把用户自己装的字体补
-        进来，用户的选择始终保留。
+        扫描跑在**低优先级子进程**里（fontconfig 0.2s / 无索引平台十几秒），
+        这里只是发起、不等待；列表先用静态候选（仿宋/宋体/雅黑/黑体…），扫完
+        自动把用户自己装的字体补进来，用户的选择始终保留。
+
+        ⚠️ 走 ``start_background_scan()`` 而不是直接 ``start_scan()``
+        （2026-11-29）：后者会立刻起子进程，绕开后台串行队列——可能正好撞上
+        YOLO 载模型。字体扫描在队列里排最后，扫完 ``scan_finished`` 会把下拉
+        补全，用户此刻仍能正常选静态候选。
         """
         font_catalog = catalog()
         font_catalog.scan_finished.connect(self._refresh_font_combos)
-        font_catalog.start_scan()
+        start_background_scan()
 
     def _refresh_font_combos(self, items) -> None:
         """后台扫描完成后：重建两个字体下拉，保住当前选择。"""
