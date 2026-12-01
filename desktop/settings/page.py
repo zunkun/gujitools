@@ -156,7 +156,19 @@ class SettingsPage(QWidget):
             configItem=self.cfg.yoloAnnotation,
             parent=self.feature_group,
         )
-        self.feature_group.addSettingCards([self.history_card, self.yolo_card])
+        # 「高级去底色」默认**关**：关闭时「图片去底色」面板只有常规参数，
+        # 打开后才显示「预处理」「后处理」两个可选分区（2026-11-30）。
+        self.advanced_rembg_card = SwitchSettingCard(
+            FIF.BRIGHTNESS,
+            "高级去底色",
+            "在「图片去底色」面板显示「预处理」（去噪模糊/锐化）与"
+            "「后处理」（高斯羽化）；关闭时这两组参数不参与计算",
+            configItem=self.cfg.advancedRembg,
+            parent=self.feature_group,
+        )
+        self.feature_group.addSettingCards(
+            [self.history_card, self.yolo_card, self.advanced_rembg_card]
+        )
         column.addWidget(self.feature_group)
 
         # 文案里的目录与类别顺序都取自**唯一来源**（不在这里重抄字符串）

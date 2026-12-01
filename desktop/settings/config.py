@@ -58,6 +58,11 @@ class AppConfig(QConfig):
     yoloAnnotation = ConfigItem(
         "Developer", "YoloAnnotation", False, BoolValidator()
     )
+    #: 高级去底色：「图片去底色」面板显示「预处理」「后处理」两个可选分区
+    #: （默认关，2026-11-30）。关闭时面板只有常规参数，且这两组参数恒为 0。
+    advancedRembg = ConfigItem(
+        "Feature", "AdvancedRembg", False, BoolValidator()
+    )
 
 
 #: 已载入的配置实例（见 :func:`app_config`）。
@@ -104,9 +109,15 @@ def show_history() -> bool:
     return bool(app_config().showHistory.value)
 
 
+def advanced_rembg() -> bool:
+    """是否启用「高级去底色」（默认关：不显示预处理/后处理）。"""
+    return bool(app_config().advancedRembg.value)
+
+
 __all__ = [
     "AppConfig",
     "CONFIG_FILENAME",
+    "advanced_rembg",
     "app_config",
     "auto_update_app",
     "auto_update_data",

@@ -151,6 +151,9 @@ class RembgFunction(FunctionBase):
         algorithm = self.command_args.get("algorithm", "otsu")
         window = self.command_args.get("window", 25)
         k = self.command_args.get("k", 0.2)
+        blur = self.command_args.get("blur", 0)
+        sharpen = self.command_args.get("sharpen", 0)
+        feather = self.command_args.get("feather", 0)
 
         # 整图去底：阈值算法 + offset + 印章处理全部收在 utils.rembg_page。
         # ⚠️ 必须走这个函数而不是自己拼 utils 的底层调用——桌面端的去底色
@@ -167,6 +170,9 @@ class RembgFunction(FunctionBase):
             seal_color=bool(seal_color),
             seal_area=int(seal_area),
             seal_min_sat=int(seal_min_sat),
+            blur=int(blur),
+            sharpen=int(sharpen),
+            feather=int(feather),
         )
 
         # 保存为 PNG（300 DPI）

@@ -49,7 +49,7 @@ from utils.sort_utils import natural_sort_key
 if TYPE_CHECKING:
     from utils.image_utils import (
         apply_otsu_to_region, apply_otsu_whole, calculate_auto_threshold,
-        extract_red_seal, parse_border, rembg_page,
+        extract_red_seal, parse_border, preprocess_gray, rembg_page,
     )
     from utils.yolo_utils import (
         detect_content_boxes, is_model_loaded, load_seconds_used, load_yolo_model,
@@ -72,6 +72,7 @@ _LAZY = {
     "apply_otsu_to_region": ("utils.image_utils", "apply_otsu_to_region"),
     "apply_otsu_whole": ("utils.image_utils", "apply_otsu_whole"),
     "rembg_page": ("utils.image_utils", "rembg_page"),
+    "preprocess_gray": ("utils.image_utils", "preprocess_gray"),
     "parse_border": ("utils.image_utils", "parse_border"),
     "parse_border_mm": ("utils.box_geometry", "parse_border_mm"),
     "compute_final_boxes": ("utils.box_geometry", "compute_final_boxes"),

@@ -265,8 +265,12 @@ def run(ctx) -> None:
     _track_rgb = cast(Any, _track_px.getRgb())[:3]
     _thumb_rgb = cast(Any, _thumb_px.getRgb())[:3]
     _gap = (sum(_thumb_rgb) - sum(_track_rgb)) // 3
-    ok("分段开关轨道比选中滑块明显更深（选中态有对比度）",
-       _gap >= 12 and min(_thumb_rgb) >= 250,
+    # ⚠️ 只要求**对比够强**，不规定谁深谁浅：2026-11-30 的缩略图/分段开关
+    #    改版把选中块从"白药丸"换成了主题色药丸、轨道改成浅灰（轨道 #efefef /
+    #    滑块 #89b1b9），旧断言写死的"滑块必须近白（min≥250）"从此恒假，
+    #    而且它会中断整条 rembg 用例链，后面的用例一个都跑不到。
+    ok("分段开关轨道与选中滑块对比明显（选中态看得出）",
+       abs(_gap) >= 12,
        f"轨道 {_track_px.name()} / 滑块 {_thumb_px.name()}，平均亮度差 {_gap}")
     ok("有去底色结果时「去底色结果」项可用且默认选中（结果优先）",
        _tg.is_item_enabled("result") and _tg.current() == "result",

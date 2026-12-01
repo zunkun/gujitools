@@ -19,12 +19,18 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from utils.color_utils import parse_color as _parse_color_impl
 from utils.units import DEFAULT_RENDER_DPI
 from utils.image_utils import (
+    REMBG_BLUR_MAX,
+    REMBG_DEFAULT_BLUR,
     REMBG_DEFAULT_ENABLE_SEAL,
+    REMBG_DEFAULT_FEATHER,
     REMBG_DEFAULT_OFFSET,
     REMBG_DEFAULT_SEAL_AREA,
     REMBG_DEFAULT_SEAL_COLOR,
     REMBG_DEFAULT_SEAL_MIN_SAT,
+    REMBG_DEFAULT_SHARPEN,
     REMBG_DEFAULT_TYPE,
+    REMBG_FEATHER_MAX,
+    REMBG_SHARPEN_MAX,
 )
 from utils.rembg_algorithms import (
     ALGORITHM_KEYS,
@@ -247,6 +253,21 @@ def _validate_rembg(args) -> None:
     k = args.get("k")
     if k is not None and not (0 <= float(k) <= 1):
         raise ValueError(f"k 局部算法灵敏度取值范围0‑1，当前={k}")
+    blur = args.get("blur")
+    if blur is not None and not (0 <= int(blur) <= REMBG_BLUR_MAX):
+        raise ValueError(
+            f"blur 高斯模糊半径取值范围0‑{REMBG_BLUR_MAX}，当前={blur}"
+        )
+    sharpen = args.get("sharpen")
+    if sharpen is not None and not (0 <= int(sharpen) <= REMBG_SHARPEN_MAX):
+        raise ValueError(
+            f"sharpen 锐化强度取值范围0‑{REMBG_SHARPEN_MAX}，当前={sharpen}"
+        )
+    feather = args.get("feather")
+    if feather is not None and not (0 <= int(feather) <= REMBG_FEATHER_MAX):
+        raise ValueError(
+            f"feather 高斯羽化半径取值范围0‑{REMBG_FEATHER_MAX}，当前={feather}"
+        )
 
 
 def _validate_cropremove(args) -> None:
@@ -579,6 +600,11 @@ COMMAND_SPECS: Dict[str, CommandSpec] = {
             "sealcolor": REMBG_DEFAULT_SEAL_COLOR,
             "sealarea": REMBG_DEFAULT_SEAL_AREA,
             "sealmin_sat": REMBG_DEFAULT_SEAL_MIN_SAT,
+            # 阈值前的可选预处理：0 = 关闭（默认），保证历史产物不变。
+            "blur": REMBG_DEFAULT_BLUR,
+            "sharpen": REMBG_DEFAULT_SHARPEN,
+            # 阈值后的可选高斯羽化：0 = 关闭（默认）。
+            "feather": REMBG_DEFAULT_FEATHER,
         },
         # ⚠️ 2026-10-22 用户口径：**去掉 area / border**——「去底色直接输入图片
         #    是怎样的，直接整个图片去底色」。按框裁图不再是这一步的事，而是

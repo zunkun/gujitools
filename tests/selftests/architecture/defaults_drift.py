@@ -113,6 +113,9 @@ def run(ctx) -> None:
         ("sealcolor", image_utils.REMBG_DEFAULT_SEAL_COLOR),
         ("sealarea", image_utils.REMBG_DEFAULT_SEAL_AREA),
         ("sealmin_sat", image_utils.REMBG_DEFAULT_SEAL_MIN_SAT),
+        ("blur", image_utils.REMBG_DEFAULT_BLUR),
+        ("sharpen", image_utils.REMBG_DEFAULT_SHARPEN),
+        ("feather", image_utils.REMBG_DEFAULT_FEATHER),
     )
     drift = {k: (rembg_spec[k], v) for k, v in pairs if rembg_spec[k] != v}
     ok("rembg 的规格默认值 = utils 里的常量", not drift, str(drift))
@@ -126,6 +129,13 @@ def run(ctx) -> None:
        "algorithm: str = REMBG_DEFAULT_ALGORITHM" in text_of("utils/image_utils.py")
        and "window: int = REMBG_DEFAULT_WINDOW" in text_of("utils/image_utils.py")
        and "k: float = REMBG_DEFAULT_K" in text_of("utils/image_utils.py"))
+    ok("rembg_page 的预处理默认值也用同一批常量",
+       "blur: int = REMBG_DEFAULT_BLUR" in text_of("utils/image_utils.py")
+       and "sharpen: int = REMBG_DEFAULT_SHARPEN"
+       in text_of("utils/image_utils.py"))
+    ok("rembg_page 的后处理默认值也用同一批常量",
+       "feather: int = REMBG_DEFAULT_FEATHER"
+       in text_of("utils/image_utils.py"))
 
     # ---- F7：排序键幂等（page1 / page01 不再同键）----
     from utils.sort_utils import natural_sort_key

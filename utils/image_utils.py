@@ -278,11 +278,16 @@ def _render_text_mask(
     red_mask: Optional[np.ndarray],
     seal_color: bool,
     img_type: int = 1,
+    feather: int = 0,
 ) -> np.ndarray:
     """**统一的去底收尾**：文本掩码 → 排除印章 → 形态学去噪 → 输出数组。
 
     这是 ``apply_otsu_whole``（旧的阈值入参形态）与 ``rembg_page``（算法族形态）
     共用的最后一步；把算法算出的掩码交给这里，四种输出类型的行为只有一份实现。
+
+    ``feather`` 是最后一步**可选后处理**（高斯羽化半径，像素；0 = 关闭）：
+    在阈值/二值化/灰度/彩色结果**之上**再整体模糊一遍，输出处理后的结果。
+    也就是说 type=1/2/3 都会生效（1bit 存盘时仍会被重新二值化）。
     """
     H, W = gray.shape
     if red_mask is not None:
@@ -297,8 +302,9 @@ def _render_text_mask(
     final_text_mask = mask_closed > 0
 
     has_seal = red_mask is not None and np.any(red_mask) if red_mask is not None else False
+    color_out = bool(seal_color and has_seal and red_mask is not None)
 
-    if seal_color and has_seal and red_mask is not None:
+    if color_out:
         # 彩色输出：白底 + 印章原色 + 黑色文字
         out_arr = np.full((H, W, 3), 255, dtype=np.uint8)
         out_arr[red_mask] = img_rgb[red_mask]
@@ -310,6 +316,12 @@ def _render_text_mask(
             out_arr[final_text_mask] = gray[final_text_mask]
         else:
             out_arr[final_text_mask] = 0
+
+    # 后处理（高斯羽化）：对**最终输出**整体模糊——不区分输出类型，
+    # 二值/灰度/彩色都在这份结果上继续处理，输出处理后的结果。
+    feather = max(0, int(feather))
+    if feather > 0:
+        out_arr = cv2.GaussianBlur(out_arr, (0, 0), float(feather))
     return out_arr
 
 
@@ -323,6 +335,54 @@ REMBG_DEFAULT_ENABLE_SEAL = False
 REMBG_DEFAULT_SEAL_COLOR = False
 REMBG_DEFAULT_SEAL_AREA = 80
 REMBG_DEFAULT_SEAL_MIN_SAT = 50
+#: 阈值前的可选预处理：0 = 关闭（默认），保证历史产物逐像素不变。
+#: ``blur`` 是高斯模糊半径（像素），``sharpen`` 是反锐化掩模强度（百分比）。
+REMBG_DEFAULT_BLUR = 0
+REMBG_DEFAULT_SHARPEN = 0
+#: 最后一步的可选后处理：高斯羽化半径（像素，0 = 关闭）。在二值/灰度/彩色
+#: 结果之上整体模糊，输出处理后的结果；默认 0 保证历史产物逐像素不变。
+REMBG_DEFAULT_FEATHER = 0
+#: 预处理/后处理参数上界（命令行校验与桌面滑块共用同一份）。
+REMBG_BLUR_MAX = 10
+REMBG_SHARPEN_MAX = 200
+REMBG_FEATHER_MAX = 10
+
+
+def preprocess_gray(
+    gray: np.ndarray,
+    blur: int = REMBG_DEFAULT_BLUR,
+    sharpen: int = REMBG_DEFAULT_SHARPEN,
+) -> np.ndarray:
+    """阈值算法之前的**可选灰度预处理**：先高斯模糊，再反锐化。
+
+    只处理灰度数组（阈值算法唯一的输入），**不碰原图 RGB**——印章检测与
+    彩色印章输出读的是 RGB，模糊它会软化印章边缘；而且单通道的成本只有
+    三通道的三分之一。
+
+    顺序固定为「模糊 → 锐化」：先压纸纹/噪点，再增强笔画边缘；两项都关时
+    **原样返回**（不复制、不做任何计算），历史任务的产物因此逐像素不变。
+
+    参数:
+        gray: (H, W) uint8 灰度数组。
+        blur: 高斯模糊半径（像素，0 = 关闭）。
+        sharpen: 反锐化强度（百分比，0 = 关闭；100 表示把原图与 1px 模糊的
+            差值放大一倍）。
+
+    返回:
+        与 ``gray`` 同尺寸的 uint8 数组；两项都关时返回原对象。
+    """
+    blur = max(0, int(blur))
+    sharpen = max(0, int(sharpen))
+    if blur == 0 and sharpen == 0:
+        return gray
+    out = gray
+    if blur > 0:
+        out = cv2.GaussianBlur(out, (0, 0), float(blur))
+    if sharpen > 0:
+        amount = float(sharpen) / 100.0
+        base = cv2.GaussianBlur(out, (0, 0), 1.0)
+        out = cv2.addWeighted(out, 1.0 + amount, base, -amount, 0)
+    return out
 
 
 def rembg_page(
@@ -339,6 +399,9 @@ def rembg_page(
     seal_color: bool = REMBG_DEFAULT_SEAL_COLOR,
     seal_area: int = REMBG_DEFAULT_SEAL_AREA,
     seal_min_sat: int = REMBG_DEFAULT_SEAL_MIN_SAT,
+    blur: int = REMBG_DEFAULT_BLUR,
+    sharpen: int = REMBG_DEFAULT_SHARPEN,
+    feather: int = REMBG_DEFAULT_FEATHER,
 ) -> np.ndarray:
     """整页去底色的**唯一实现**：算法算掩码 → 统一收尾。
 
@@ -356,6 +419,10 @@ def rembg_page(
             为 ``None`` 时按本图自行计算。局部算法忽略该参数。
         img_type: 1=二值 / 2=1bit / 3=灰度（1bit 的转换由保存方负责）。
         enable_seal / seal_color / seal_area / seal_min_sat: 印章相关参数。
+        blur / sharpen: 阈值前的可选灰度预处理（0 = 关闭）。只作用于**判定
+            掩码**用的灰度图；``img_type=3`` 的文字灰度仍取原图，不改明暗。
+        feather: 最后一步的可选高斯羽化（像素，0 = 关闭）。对二值/灰度/彩色
+            结果**整体**再模糊一遍，输出处理后的结果（1bit 存盘时会被重新二值化）。
 
     返回:
         与输入同尺寸的去底结果数组：(H, W, 3) 彩色（保留印章原色）
@@ -365,20 +432,23 @@ def rembg_page(
     if enable_seal:
         red_mask, _ = extract_red_seal(img_rgb, seal_area, seal_min_sat)
 
+    # 预处理只喂给阈值算法：印章检测与彩色输出继续用原图/原灰度。
+    mask_gray = preprocess_gray(gray, blur, sharpen)
+
     # 阈值算法族（唯一实现）：入口灰度图，出口文本掩码（True=文字）。
     algo = get_algorithm(algorithm)
     if threshold is not None and algo.key not in LOCAL_ALGORITHM_KEYS:
         # 同页左右裁图共享的阈值：直接按它出掩码，不再按本图重算。
-        text_mask = gray < int(threshold)
+        text_mask = mask_gray < int(threshold)
     else:
         # 局部算法逐像素定阈值：再叠一个全局常量偏移没有意义（用户 2026-10-24
         # 口径），所有入口一律忽略；GUI 里选局部算法时 offset 控件也会置灰。
         effective_offset = 0 if algo.key in LOCAL_ALGORITHM_KEYS else int(offset)
         text_mask = algo.text_mask(
-            gray, offset=effective_offset, window=int(window), k=float(k)
+            mask_gray, offset=effective_offset, window=int(window), k=float(k)
         )
     return _render_text_mask(
-        img_rgb, gray, text_mask, red_mask, seal_color, img_type
+        img_rgb, gray, text_mask, red_mask, seal_color, img_type, feather
     )
 
 

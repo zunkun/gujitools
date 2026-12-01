@@ -12,12 +12,22 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QDoubleValidator, QIntValidator
+from PySide6.QtCore import QPointF, Qt, Signal
+from PySide6.QtGui import (
+    QColor,
+    QDoubleValidator,
+    QIntValidator,
+    QPainter,
+    QPalette,
+    QPen,
+    QPolygonF,
+)
 from PySide6.QtWidgets import (
     QFormLayout,
     QGraphicsOpacityEffect,
     QHBoxLayout,
+    QLabel,
+    QVBoxLayout,
     QWidget,
 )
 from qfluentwidgets import CheckBox, LineEdit, Slider
@@ -32,7 +42,9 @@ from desktop.components.panels.rembg_params_memory import (
     load as load_param_memory,
     remember as remember_params,
 )
+from desktop.settings.config import app_config
 from desktop.ui import theme as T
+from desktop.ui.fonts import ui_font
 from desktop.ui.widgets import SectionTitle, combo_box, grouped_combo
 from utils.rembg_algorithms import LOCAL_ALGORITHM_KEYS, recommended_params
 
@@ -41,9 +53,133 @@ from utils.rembg_algorithms import LOCAL_ALGORITHM_KEYS, recommended_params
 #: （取值以数值框为准，见 ``_sealarea_value``）。
 SEAL_AREA_SLIDER_MAX = 2000
 
+#: 预处理滑块范围（与 ``core.command_spec._validate_rembg`` 的上界一致）。
+#: 未勾选时参数输出 0（关闭）；勾选后才取滑块值。
+BLUR_SLIDER_MAX = 10
+SHARPEN_SLIDER_MAX = 200
+#: 后处理（高斯羽化）滑块范围：0 = 关闭，勾选后 1~10 像素（与预处理模糊同一量级，
+#: 不再人为压到 1~2；默认值见 ``FEATHER_DEFAULT_VALUE``）。
+FEATHER_SLIDER_MAX = 10
+#: 勾选时若当前值无效要落到的默认值（保证"一勾就有可见效果"）。
+BLUR_DEFAULT_VALUE = 2
+SHARPEN_DEFAULT_VALUE = 100
+FEATHER_DEFAULT_VALUE = 2
+#: 两行开关的固定宽度：让两个滑块左端对齐（勾选框文字长短不同）。
+PREPROCESS_CHECK_WIDTH = 92
+
+
+class _Chevron(QWidget):
+    """手风琴标题右侧的小箭头：收起指向右，展开指向下。"""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFixedSize(14, 14)
+        self._expanded = False
+
+    def set_expanded(self, expanded: bool) -> None:
+        if self._expanded != bool(expanded):
+            self._expanded = bool(expanded)
+            self.update()
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        pen = QPen(QColor(T.NEUTRAL))
+        pen.setWidthF(1.5)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        painter.setPen(pen)
+        points = (
+            [QPointF(3, 5), QPointF(7, 9), QPointF(11, 5)]
+            if self._expanded
+            else [QPointF(5, 3), QPointF(9, 7), QPointF(5, 11)]
+        )
+        painter.drawPolyline(QPolygonF(points))
+
+
+class _AccordionHeader(QWidget):
+    """可点击的分区标题行：标题 + 右侧摘要 + 箭头。"""
+
+    clicked = Signal()
+
+    def __init__(self, title: str, parent=None):
+        super().__init__(parent)
+        self.setFixedHeight(24)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(T.SPACE_XS)
+        self.title = SectionTitle(title)
+        self.summary = QLabel("")
+        self.summary.setFont(ui_font(T.SIZE_CAPTION))
+        palette = self.summary.palette()
+        palette.setColor(QPalette.ColorRole.WindowText, QColor(T.NEUTRAL))
+        self.summary.setPalette(palette)
+        self.chevron = _Chevron()
+        # 子控件不接鼠标：点标题、摘要、箭头任意位置都由本行统一切换。
+        for child in (self.title, self.summary, self.chevron):
+            child.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        layout.addWidget(self.title)
+        layout.addStretch(1)
+        layout.addWidget(self.summary)
+        layout.addWidget(self.chevron)
+
+    def set_expanded(self, expanded: bool) -> None:
+        self.chevron.set_expanded(expanded)
+
+    def set_summary(self, text: str) -> None:
+        self.summary.setText(text)
+
+    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.clicked.emit()
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
+
+
+class _AccordionSection(QWidget):
+    """默认收起的分区容器：标题行点击展开/收起，内容装进 ``body``。"""
+
+    toggled = Signal(bool)
+
+    def __init__(self, title: str, parent=None):
+        super().__init__(parent)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(T.SPACE_XS)
+        self.header = _AccordionHeader(title)
+        self.body = QWidget(self)
+        self._body_layout = QVBoxLayout(self.body)
+        self._body_layout.setContentsMargins(0, 0, 0, 0)
+        self._body_layout.setSpacing(T.SPACE_XS)
+        layout.addWidget(self.header)
+        layout.addWidget(self.body)
+        self.body.setVisible(False)
+        self.header.clicked.connect(self.toggle)
+
+    def toggle(self) -> None:
+        self.set_expanded(not self.body.isVisible())
+
+    def set_expanded(self, expanded: bool) -> None:
+        self.body.setVisible(bool(expanded))
+        self.header.set_expanded(bool(expanded))
+        self.toggled.emit(bool(expanded))
+
+    def add_row(self, widget: QWidget) -> None:
+        self._body_layout.addWidget(widget)
+
+    def set_summary(self, text: str) -> None:
+        self.header.set_summary(text)
+
 
 class RembgPanel(StagePanel):
-    """图片去底色阶段面板：算法 / 局部窗口 / type / offset / 印章参数。
+    """图片去底色阶段面板：可选预处理 / 算法 / 局部窗口 / type / offset / 印章参数。
+
+    高级去底色打开后，面板顶部多「预处理（可选）」（默认展开）：可分别勾选
+    去噪模糊 / 锐化，只作用于阈值判定用的灰度图；不勾选时参数为 0，后端跳过。
+    底部多「后处理（可选）」（默认展开）：高斯羽化在二值/灰度/彩色结果之上
+    整体再处理一遍，输出处理后的结果。
 
     整图阈值去底（11 种算法可选，每种带一套推荐窗口/灵敏度）；参数经 get_args
     收集后传给子进程。阶段默认值取 ``params_spec.DEFAULTS["rembg"]``；算法变化时
@@ -66,6 +202,8 @@ class RembgPanel(StagePanel):
 
     def _build_form(self, form: QFormLayout) -> None:
         d = DEFAULTS[self.stage]
+        #: 高级去底色关闭时要整行隐藏预处理/后处理（QFormLayout 的 setRowVisible）。
+        self._form = form
         #: 用户**手调过**的窗口/灵敏度（按算法分账，跨会话）：切回该算法时用这份，
         #: 没有条目才用推荐值。见 ``rembg_params_memory`` 的说明。
         #: ⚠️ 必须在下面填初值**之前**读，否则重开程序后面板开头不认自己的记忆。
@@ -216,8 +354,93 @@ class RembgPanel(StagePanel):
         # 标签格式（用户 2026-11-17 口径）：纯中文、不带英文参数键名。
         # 用户 2026-10-24 口径：阈值偏移紧跟阈值算法（它是对算法结果的微调），
         # 不再放到面板最后一行、也不再画分隔线。
-        # 用户 2026-11-16 口径：分三个小分类（算法 / 印章 / 输出），标题用
+        # 用户 2026-11-16 口径：分小分类（算法 / 印章 / 输出），标题用
         # 统一的 ``SectionTitle``（主色短竖线 + 加粗）。
+        # 2026-11-30：最上方新增「预处理（可选）」，默认像手风琴一样收起——
+        # 不占用窄卡片的可视高度，展开后才出现两个独立开关。
+        self.preprocess_section = _AccordionSection("预处理（可选）")
+
+        self.blur_check = CheckBox("去噪模糊")
+        self.blur_check.setFixedWidth(PREPROCESS_CHECK_WIDTH)
+        self.blur_check.setToolTip(
+            "阈值前对灰度图做高斯模糊（像素）：压纸纹/噪点，只影响文字判定，"
+            "不改原图与彩色印章"
+        )
+        self.blur_slider = Slider(Qt.Orientation.Horizontal)
+        self.blur_slider.setRange(1, BLUR_SLIDER_MAX)
+        self.blur_slider.setValue(BLUR_DEFAULT_VALUE)
+        self.blur_input = self._number_input()
+        self.blur_input.setValidator(QIntValidator(1, BLUR_SLIDER_MAX, self))
+        self.blur_input.setText(str(BLUR_DEFAULT_VALUE))
+        self.blur_input.setToolTip(f"可直接输入 1 ~ {BLUR_SLIDER_MAX}，与滑块联动")
+        blur_row, self._blur_effect = self._preprocess_row(
+            self.blur_check, self.blur_slider, self.blur_input
+        )
+
+        self.sharpen_check = CheckBox("锐化")
+        self.sharpen_check.setFixedWidth(PREPROCESS_CHECK_WIDTH)
+        self.sharpen_check.setToolTip(
+            "阈值前对灰度图做反锐化（百分比）：让淡笔画更清晰；"
+            "同时勾选时顺序固定为「先模糊、后锐化」"
+        )
+        self.sharpen_slider = Slider(Qt.Orientation.Horizontal)
+        self.sharpen_slider.setRange(1, SHARPEN_SLIDER_MAX)
+        self.sharpen_slider.setValue(SHARPEN_DEFAULT_VALUE)
+        self.sharpen_input = self._number_input()
+        self.sharpen_input.setValidator(QIntValidator(1, SHARPEN_SLIDER_MAX, self))
+        self.sharpen_input.setText(str(SHARPEN_DEFAULT_VALUE))
+        self.sharpen_input.setToolTip(
+            f"可直接输入 1 ~ {SHARPEN_SLIDER_MAX}，与滑块联动"
+        )
+        sharpen_row, self._sharpen_effect = self._preprocess_row(
+            self.sharpen_check, self.sharpen_slider, self.sharpen_input
+        )
+
+        self.preprocess_section.add_row(blur_row)
+        self.preprocess_section.add_row(sharpen_row)
+        self.blur_check.toggled.connect(self._sync_preprocess_controls)
+        self.sharpen_check.toggled.connect(self._sync_preprocess_controls)
+        self.blur_slider.valueChanged.connect(self._update_preprocess_summary)
+        self.sharpen_slider.valueChanged.connect(self._update_preprocess_summary)
+        self._bind_slider_input(
+            self.blur_slider, self.blur_input, str, self._parse_int
+        )
+        self._bind_slider_input(
+            self.sharpen_slider, self.sharpen_input, str, self._parse_int
+        )
+        form.addRow(self.preprocess_section)
+        self.preprocess_section.set_expanded(True)
+        self._sync_preprocess_controls()
+
+        # 后处理（可选）：默认展开。作用于现有步骤的最终结果（二值/灰度/
+        # 彩色都继续处理），而不是只给灰度图加软边。
+        self.postprocess_section = _AccordionSection("后处理（可选）")
+        self.feather_check = CheckBox("高斯羽化")
+        self.feather_check.setFixedWidth(PREPROCESS_CHECK_WIDTH)
+        self.feather_check.setToolTip(
+            "输出后对整张结果做高斯羽化（像素）：柔化笔画毛边；"
+            "二值/灰度/彩色输出都会在这份结果上继续处理"
+            "（1bit 输出存盘时会重新量化）"
+        )
+        self.feather_slider = Slider(Qt.Orientation.Horizontal)
+        self.feather_slider.setRange(1, FEATHER_SLIDER_MAX)
+        self.feather_slider.setValue(FEATHER_DEFAULT_VALUE)
+        self.feather_input = self._number_input()
+        self.feather_input.setValidator(QIntValidator(1, FEATHER_SLIDER_MAX, self))
+        self.feather_input.setText(str(FEATHER_DEFAULT_VALUE))
+        self.feather_input.setToolTip(
+            f"可直接输入 1 ~ {FEATHER_SLIDER_MAX}，与滑块联动"
+        )
+        feather_row, self._feather_effect = self._preprocess_row(
+            self.feather_check, self.feather_slider, self.feather_input
+        )
+        self.postprocess_section.add_row(feather_row)
+        self.feather_check.toggled.connect(self._sync_postprocess_controls)
+        self.feather_slider.valueChanged.connect(self._update_postprocess_summary)
+        self._bind_slider_input(
+            self.feather_slider, self.feather_input, str, self._parse_int
+        )
+
         form.addRow(SectionTitle("算法"))
         self._add_row(form, "阈值算法", self.algorithm)
         # ⚠️ qfluentwidgets 的 Slider **自己不画禁用态**（paintEvent 不读
@@ -247,7 +470,13 @@ class RembgPanel(StagePanel):
 
         form.addRow(SectionTitle("输出"))
         self._add_row(form, "输出类型", self.type)
+        form.addRow(self.postprocess_section)
+        self.postprocess_section.set_expanded(True)
         self._sync_local_controls()
+        self._sync_postprocess_controls()
+        # 高级去底色开关（设置页）实时控制两组分区的显隐。
+        app_config().advancedRembg.valueChanged.connect(self._on_advanced_changed)
+        self._sync_advanced_visibility()
 
     def _index_of(self, combo, value) -> int:
         """按 itemData 找下标；找不到时回落到**第一个可选算法**。
@@ -288,6 +517,94 @@ class RembgPanel(StagePanel):
         line.setFixedWidth(64)
         line.setAlignment(Qt.AlignmentFlag.AlignCenter)
         return line
+
+    def _preprocess_row(self, check: CheckBox, slider: Slider, line_edit: LineEdit):
+        """一行「勾选开关 + 滑块 + 数值框」，返回（行控件, 置灰用的效果）。
+
+        ⚠️ 不透明度只加在滑块那一侧：勾选框必须保持清晰可读，它是这一项的
+        总开关；禁用态的滑块本身不自绘置灰（同 ``_sync_local_controls``）。
+        """
+        controls = QWidget()
+        inner = QHBoxLayout(controls)
+        inner.setContentsMargins(0, 0, 0, 0)
+        inner.setSpacing(8)
+        inner.addWidget(slider, 1)
+        inner.addWidget(line_edit)
+        effect = QGraphicsOpacityEffect(controls)
+        effect.setOpacity(1.0)
+        controls.setGraphicsEffect(effect)
+
+        row = QWidget()
+        outer = QHBoxLayout(row)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(8)
+        outer.addWidget(check)
+        outer.addWidget(controls, 1)
+        return row, effect
+
+    def _sync_preprocess_controls(self, *_args) -> None:
+        """按两个勾选框的启用状态置灰各自的滑块与数值框。"""
+        for check, slider, line_edit, effect in (
+            (self.blur_check, self.blur_slider, self.blur_input, self._blur_effect),
+            (
+                self.sharpen_check,
+                self.sharpen_slider,
+                self.sharpen_input,
+                self._sharpen_effect,
+            ),
+        ):
+            enabled = check.isChecked()
+            slider.setEnabled(enabled)
+            line_edit.setEnabled(enabled)
+            effect.setOpacity(1.0 if enabled else 0.36)
+        self._update_preprocess_summary()
+
+    def _update_preprocess_summary(self, *_args) -> None:
+        """标题右侧摘要：收起后也能看出哪些预处理仍在生效。"""
+        parts = []
+        if self.blur_check.isChecked():
+            parts.append(f"模糊 {self.blur_slider.value()}px")
+        if self.sharpen_check.isChecked():
+            parts.append(f"锐化 {self.sharpen_slider.value()}%")
+        self.preprocess_section.set_summary(" · ".join(parts))
+
+    # ---------------------------------------------------- 高级去底色（设置开关）
+    def _advanced_enabled(self) -> bool:
+        """设置页的「高级去底色」是否开启（关闭时预处理/后处理不显示不生效）。"""
+        return bool(app_config().advancedRembg.value)
+
+    def _on_advanced_changed(self, *_args) -> None:
+        """设置开关变了：立刻显隐分区，并让预览/参数暂存按新状态重算。"""
+        self._sync_advanced_visibility()
+        self.param_edited.emit()
+
+    def _sync_advanced_visibility(self) -> None:
+        """按设置开关整行显隐「预处理」「后处理」两个分区。"""
+        advanced = self._advanced_enabled()
+        for section in (self.preprocess_section, self.postprocess_section):
+            try:
+                self._form.setRowVisible(section, advanced)
+            except (AttributeError, TypeError):
+                # 老版本 Qt 没有 setRowVisible：隐藏控件同样会让表单行塌陷。
+                section.setVisible(advanced)
+
+    # ------------------------------------------------------------ 后处理（羽化）
+    def _sync_postprocess_controls(self, *_args) -> None:
+        """羽化开关变化时，决定半径滑块/输入框是否可调。"""
+        enabled = self.feather_check.isChecked()
+        self.feather_slider.setEnabled(enabled)
+        self.feather_input.setEnabled(enabled)
+        self._feather_effect.setOpacity(1.0 if enabled else 0.36)
+        self._update_postprocess_summary()
+
+    def _update_postprocess_summary(self, *_args) -> None:
+        """标题右侧摘要：勾选时显示羽化半径。"""
+        if self.feather_check.isChecked():
+            self.postprocess_section.set_summary(
+                f"羽化 {self.feather_slider.value()}px"
+            )
+        else:
+            self.postprocess_section.set_summary("")
 
     def _add_slider_row(self, form: QFormLayout, label: str, slider, line_edit):
         """加一行「滑块 + 数值框」，返回（标签控件, 置灰用的不透明度效果）。"""
@@ -378,6 +695,9 @@ class RembgPanel(StagePanel):
             self.k.valueChanged,
             self.sealarea.valueChanged,
             self.sealmin_sat.valueChanged,
+            self.blur_slider.valueChanged,
+            self.sharpen_slider.valueChanged,
+            self.feather_slider.valueChanged,
         ]
 
     def _on_algorithm_changed(self, *_args) -> None:
@@ -485,7 +805,10 @@ class RembgPanel(StagePanel):
                 self.offset_input.blockSignals(blocked_input)
 
     def get_args(self) -> dict:
-        """收集去底色参数（算法/窗口/k/type/offset/印章）。"""
+        """收集去底色参数（预处理/算法/窗口/k/type/offset/印章/后处理）。"""
+        # 高级去底色关闭时预处理/后处理恒为 0：分区不显示，参数必须一起失效，
+        # 否则设置页关着开关、产物却仍被羽化/模糊，用户无法理解。
+        advanced = self._advanced_enabled()
         return {
             "algorithm": str(self._combo_value(self.algorithm)),
             "window": self.local_window.value(),
@@ -496,6 +819,23 @@ class RembgPanel(StagePanel):
             "sealcolor": self.sealcolor.isChecked(),
             "sealarea": self._sealarea_value(),
             "sealmin_sat": self.sealmin_sat.value(),
+            # 未勾选 = 0（关闭），后端据此完全跳过预处理。
+            "blur": (
+                self.blur_slider.value()
+                if advanced and self.blur_check.isChecked()
+                else 0
+            ),
+            "sharpen": (
+                self.sharpen_slider.value()
+                if advanced and self.sharpen_check.isChecked()
+                else 0
+            ),
+            # 羽化作用于最终结果，与输出类型/印章设置无关。
+            "feather": (
+                self.feather_slider.value()
+                if advanced and self.feather_check.isChecked()
+                else 0
+            ),
         }
 
     def _apply_args(self, parameters: dict) -> None:
@@ -532,4 +872,30 @@ class RembgPanel(StagePanel):
         self.sealarea_input.setText(str(sealarea))
         self.sealmin_sat.setValue(int(default_for(parameters, d, "sealmin_sat")))
         self.sealmin_sat_input.setText(str(self.sealmin_sat.value()))
+        # 预处理：老任务没有这两个键 ⇒ 默认 0（不勾选、不参与计算）。
+        blur = int(default_for(parameters, d, "blur") or 0)
+        sharpen = int(default_for(parameters, d, "sharpen") or 0)
+        self.blur_check.setChecked(blur > 0)
+        self.sharpen_check.setChecked(sharpen > 0)
+        self.blur_slider.setValue(
+            min(max(blur, 1), BLUR_SLIDER_MAX) if blur > 0 else BLUR_DEFAULT_VALUE
+        )
+        self.sharpen_slider.setValue(
+            min(max(sharpen, 1), SHARPEN_SLIDER_MAX)
+            if sharpen > 0
+            else SHARPEN_DEFAULT_VALUE
+        )
+        self.blur_input.setText(str(self.blur_slider.value()))
+        self.sharpen_input.setText(str(self.sharpen_slider.value()))
+        self._sync_preprocess_controls()
+        # 后处理（羽化）：老任务没有这个键 ⇒ 默认 0（不勾选）。
+        feather = int(default_for(parameters, d, "feather") or 0)
+        self.feather_check.setChecked(feather > 0)
+        self.feather_slider.setValue(
+            min(max(feather, 1), FEATHER_SLIDER_MAX)
+            if feather > 0
+            else FEATHER_DEFAULT_VALUE
+        )
+        self.feather_input.setText(str(self.feather_slider.value()))
+        self._sync_postprocess_controls()
         self._sync_local_controls()

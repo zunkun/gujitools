@@ -33,7 +33,13 @@ class RembgLiveWorker(QObject):
         self._cancelled = False
 
     def cancel(self) -> None:
-        """请求放弃计算。token 守卫只丢结果，这里额外让线程尽早返回，省算力。"""
+        """请求放弃计算。
+
+        ⚠️ 老实说：**只有还没进 ``run()`` 时才有用**（置位后 run 直接发空结果）。
+        已经开始的这单会把 ``render_page`` 算完——里面有 PIL 解码/PNG 编码，
+        没有安全的打断点；宿主的 token 守卫负责丢掉过期结果。真正防"多单叠着
+        抢 CPU"的是宿主那边的 ``_live_busy`` 闸，不是这里。
+        """
         self._cancelled = True
 
     def run(self) -> None:

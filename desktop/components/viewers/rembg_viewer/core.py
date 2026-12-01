@@ -8,7 +8,8 @@
 from __future__ import annotations
 
 from pathlib import Path
-from PySide6.QtCore import Signal
+from PySide6.QtCore import QSize, Signal
+from PySide6.QtGui import QImageReader
 from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
 from qfluentwidgets import CaptionLabel
 from desktop.workers import PreviewWorker, connect_queued
@@ -222,6 +223,14 @@ class RembgPreviewWidget(
         """
         self.toggle_caption.setText("正在按新参数去底色…")
 
+    def show_live_failed(self, message: str) -> None:
+        """实时去底色**放弃**了（超时/连续失败）：说明行换成原因。
+
+        2026-11-30：实时链路有了兜底超时，超时后必须把"正在按新参数去底色…"
+        换掉——否则页面永远停在"正在算"，用户以为程序死了。
+        """
+        self.toggle_caption.setText(message or "实时去底色失败")
+
 
     def _current_entry(self) -> dict | None:
         row = self.strip.currentRow()
@@ -303,7 +312,6 @@ class RembgPreviewWidget(
         if token is not self._load_token:
             return
         self.view.set_image(image, image_size=image.size())
-
 
     def _sync_toggle(self, has_result: bool) -> None:
         """刷新分段开关：无去底色结果时禁用「去底色结果」项并停在「原图」。
@@ -438,6 +446,13 @@ class RembgPreviewWidget(
             formal = self._result_full_image(entry)
             if formal is not None and Path(source) == formal:
                 edit_path = formal
+        # ⚠️ ``cap`` = 这张图的**原生**长边，用来夹住弹窗的渲染密度
+        # （``_render_edge`` 最后一步）。不设时就按 4000px 渲染，而第三步的产物
+        # 只有 ~1100×1500——等于把 6MB 的图放大成 46MB 再上屏，白占内存也白让
+        # 合成器背一张超大的纹理（这台机器是软件渲染 llvmpipe，重的就是它）。
+        # 其余查看器早就是这么做的（``extract_viewer`` / ``image_viewer`` 同名写法）。
+        original = self._native_size(source)
+        cap = max(original.width(), original.height()) if original else None
         return ZoomTarget(
             render=lambda edge: PreviewWorker(
                 source, longest_edge=edge, effect=effect
@@ -445,9 +460,20 @@ class RembgPreviewWidget(
             note=f"第 {index + 1}/{len(self._entries)} 条 · {source.name}",
             stem=source.stem,
             count=len(self._entries),
+            original=original,
+            cap=cap,
             save_path=source if effect is None else None,
             edit_path=edit_path,
         )
+
+    @staticmethod
+    def _native_size(path) -> QSize | None:
+        """文件的原生像素尺寸（只读文件头，不解码整张图）。读不到就返回 None。"""
+        try:
+            size = QImageReader(str(path)).size()
+        except Exception:  # noqa: BLE001 - 读不到就退回"不设上限"
+            return None
+        return size if size.isValid() and not size.isEmpty() else None
 
 
     def _on_zoom_image_saved(self, path_text: str, image=None) -> None:

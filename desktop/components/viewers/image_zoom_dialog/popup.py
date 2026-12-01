@@ -15,6 +15,7 @@ from .canvas import ZoomTarget
 from .dialog import ImageZoomDialog
 from .io import overwrite_image_file
 
+
 class ZoomPopupMixin:
     """宿主侧混入：双击/右键大图打开图片预览弹窗与「预览 / 编辑」菜单。
 

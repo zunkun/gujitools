@@ -31,6 +31,7 @@ if TYPE_CHECKING:
     # 启动），但本文件的返回注解要引它 —— 类型侧先声明，运行时不动。
     from desktop.components.viewers.image_editor import ImageEditorDialog
 
+
 class ImageZoomDialog(QDialog, WorkerHost):
     """图片预览弹窗：拖拽平移、滚轮/按钮缩放、翻转旋转、下载、翻页。"""
 
@@ -58,6 +59,9 @@ class ImageZoomDialog(QDialog, WorkerHost):
         self._target: ZoomTarget | None = None
         self._token = None  # 渲染令牌：只认最新一次请求的结果
         self._editor = None  # 图片编辑弹窗（懒建，见 _edit_image）
+        #: 本次关窗的清理是否已做（幂等）：本窗**常开常关**且对象要复用，
+        #: 必须在每一次 ``show_for`` 时复位（见 :meth:`_teardown`）。
+        self._torn_down = False
         self.setWindowTitle("图片预览")
         self.setModal(False)
         # ⚠️ 1360 起：工具条一行摆了缩放/朝向/翻页/打印/下载/编辑十几个
@@ -215,6 +219,9 @@ class ImageZoomDialog(QDialog, WorkerHost):
 
     def show_for(self, factory=None, index: int = 0) -> None:
         """打开/翻到某一页。``factory(index) -> ZoomTarget | None``（主线程现造）。"""
+        # 关窗清理的"已做过"标记在这里复位：同一个弹窗对象会被反复打开，
+        # 不复位第二次关窗就不清理了（见 _teardown）。
+        self._torn_down = False
         if factory is not None:
             self._factory = factory
         if self._factory is None:
@@ -628,16 +635,49 @@ class ImageZoomDialog(QDialog, WorkerHost):
             return
         super().keyPressEvent(event)
 
+    # ------------------------------------------------------------------ 关窗
     def closeEvent(self, event) -> None:  # noqa: N802
-        """关窗即作废在飞的渲染并释放大图（一张 4000px 预览约 45MB）。
+        """**X 按钮 / 窗口管理器**那条关窗路：清理后关窗。
 
-        ⚠️ 顺带释放挂着的编辑器（``_editor``）：它持有整图 ×2 + 撤销栈
-        最多 12 份整图快照，弹窗只 close 不销毁的话跨任务一直驻留
-        （2026-10-13「程序内存越来越大」）。后台应用进行中不动它——
-        完成链自己会收尾。
+        ⚠️ 清理**不许阻塞等线程**：``thread.quit()`` 是排队回主线程执行的，
+        而 ``shutdown_workers`` 若在这一刻 ``wait``，主线程被占住 ⇒ quit 送不
+        进去，每个在飞线程都只能等满超时；大 PNG（羽化后是大量灰阶）渲染慢，
+        关窗时线程通常还在跑，连等几轮就是好几秒的假死。清理一律
+        **wait_ms=0**：只取消、不等待，线程摘出去自然跑完，结果因 token 置空
+        被丢弃（见 :meth:`_teardown`）。
+
+        ⚠️ 关窗**不止这一条路**：``QDialog`` 的 Esc 走 ``reject()``，它
+        **根本不发 closeEvent**（实测：``QTest.keyClick(Esc)`` 后 closeEvent
+        调用次数 = 0，``canvas._image`` 仍攥着整图）。所以清理必须由
+        :meth:`_teardown` 统一承担、两条路都调，且**幂等**。
         """
+        self._teardown()
+        super().closeEvent(event)
+
+    def reject(self) -> None:
+        """Esc / 取消键：``QDialog`` 走的是这条，**不经过** ``closeEvent``。
+
+        为什么要接这里：Esc 是关预览最顺手的键，而它原本**一条清理都不做**——
+        大图不释放、渲染线程不 quit、token 不清（迟到的结果还会往隐藏画布上
+        装图）。这里把它接到同一套清理上（``close()`` 也会经由
+        ``closeEvent`` 调到这里，:meth:`_teardown` 幂等所以不会重复做）。
+        """
+        self._teardown()
+        super().reject()
+
+    def _teardown(self) -> None:
+        """关窗清理（**幂等**：X 与 Esc 两条路都会走，``close()`` 还会把两条串起来）。
+
+        - ``_token = None``：作废在飞的渲染，迟到的结果不再上屏；
+        - ``shutdown_workers(wait_ms=0)``：不阻塞主线程地摘掉渲染线程；
+        - ``canvas.clear()``：放掉那张整图（一张 4000px 预览约 45MB）；
+        - ``_release_editor()``：释放挂着的编辑器（整图 ×2 + 撤销栈最多 12 份）。
+          后台应用进行中不动它——完成链自己会收尾。
+        """
+        if self._torn_down:
+            return
+        self._torn_down = True
         self._token = None
-        self.shutdown_workers()
+        self.shutdown_workers(wait_ms=0)
         self.canvas.clear()
         self._release_editor()
-        super().closeEvent(event)

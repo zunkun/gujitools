@@ -272,8 +272,26 @@ def run(ctx) -> None:
     snapshot = d._formal_snapshot_for(stem)
     ok("（前置）能取到该图上次全量执行的参数快照", snapshot is not None, str(snapshot))
     if snapshot is not None:
+        # ⚠️ 翻页现在是短防抖（80ms），切回本页会**马上**按该页记录的 offset
+        #    算一单。先等它落定，否则下面 setValue 到的正是"刚算出来的那份参数"，
+        #    ``_maybe_run_live_preview`` 会正确地跳过 → 测出来的是"没变化"，
+        #    不是"不能重算"（本用例要验的是后者）。
+        _wait(app, lambda: d._live_busy is False, timeout=40)
+        d._live_timer.stop()
+        mid_mtime = preview.stat().st_mtime_ns
+        target_offset = int(snapshot.get("offset") or 0)
+        # 先离开目标值，保证 setValue 一定触发 param_edited（走用户信号）
+        panel.offset.setValue(target_offset + 5)
+        pump(app, times=1, interval=0.0)
+        d._live_timer.stop()
+        d._maybe_run_live_preview()
+        _wait(app, lambda: (
+            preview.stat().st_mtime_ns > mid_mtime
+            and (d._live_done.get(stem) or {}) == d._live_snapshot(panel.get_args())
+        ), timeout=40)
+        mid_mtime = preview.stat().st_mtime_ns   # 这一次的基准：改回原值要再新一次
         # 模拟用户把 offset 拖回原值（走用户信号，才能验证 offset 0 的删除）
-        panel.offset.setValue(int(snapshot.get("offset") or 0))
+        panel.offset.setValue(target_offset)
         pump(app, times=1, interval=0.0)
         d._live_timer.stop()
         d._maybe_run_live_preview()

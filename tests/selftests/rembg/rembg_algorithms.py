@@ -258,6 +258,64 @@ def run(ctx) -> None:
        not np.array_equal(global_with, global_without),
        f"差异={int((global_with != global_without).sum())}")
 
+    # ---- 3c. 可选预处理：默认关闭逐像素不变，开启后才改变判定 ----
+    base = image_utils.rembg_page(rgb, gray, algorithm="otsu")
+    ok("blur/sharpen 默认 0 时结果与不传参数一致",
+       np.array_equal(
+           image_utils.rembg_page(
+               rgb, gray, algorithm="otsu", blur=0, sharpen=0
+           ),
+           base,
+       ))
+    ok("预处理全关时 preprocess_gray 原样返回（零计算）",
+       image_utils.preprocess_gray(gray) is gray)
+    blurred = image_utils.rembg_page(rgb, gray, algorithm="otsu", blur=2)
+    sharpened = image_utils.rembg_page(rgb, gray, algorithm="otsu", sharpen=120)
+    ok("开启高斯模糊会改变判定结果",
+       not np.array_equal(blurred, base),
+       f"差异={int((blurred != base).sum())}")
+    ok("开启锐化会改变判定结果",
+       not np.array_equal(sharpened, base),
+       f"差异={int((sharpened != base).sum())}")
+
+    # ---- 3d. 可选后处理：高斯羽化作用于最终结果（二值/灰度/彩色都生效） ----
+    ok("feather 默认 0 时结果与不传参数一致",
+       np.array_equal(
+           image_utils.rembg_page(rgb, gray, algorithm="otsu", feather=0),
+           base,
+       ))
+    # 后处理作用于**最终结果**：二值/1bit 输出同样会被羽化，不是只限灰度。
+    for img_type in (1, 2):
+        ok(f"type={img_type} 输出也会被羽化（在现有结果之上继续处理）",
+           not np.array_equal(
+               image_utils.rembg_page(
+                   rgb, gray, algorithm="otsu", img_type=img_type, feather=2
+               ),
+               image_utils.rembg_page(
+                   rgb, gray, algorithm="otsu", img_type=img_type
+               ),
+           ))
+    gray_base = image_utils.rembg_page(rgb, gray, algorithm="otsu", img_type=3)
+    gray_feathered = image_utils.rembg_page(
+        rgb, gray, algorithm="otsu", img_type=3, feather=2
+    )
+    ok("灰度输出开启羽化会改变文字边缘",
+       not np.array_equal(gray_feathered, gray_base),
+       f"差异={int((gray_feathered != gray_base).sum())}")
+    # 彩色印章输出同样羽化文字，但印章像素必须原样保留。
+    seal_rgb = rgb.copy()
+    seal_rgb[300:380, 700:780] = (210, 20, 20)
+    color_base = image_utils.rembg_page(
+        seal_rgb, gray, algorithm="otsu", enable_seal=True, seal_color=True
+    )
+    color_feathered = image_utils.rembg_page(
+        seal_rgb, gray, algorithm="otsu",
+        enable_seal=True, seal_color=True, feather=2,
+    )
+    ok("彩色印章输出开启羽化会改变文字边缘",
+       color_feathered.shape == color_base.shape == (700, 900, 3)
+       and not np.array_equal(color_feathered, color_base))
+
     # ---- 4. 分块计算 == 整页计算（跨块边界也不能差） ----
     window, k = 25, 0.2
     refs = _reference_thresholds(gray, window, k)
@@ -344,6 +402,7 @@ def run(ctx) -> None:
 
     from desktop.components.panels import rembg_params_memory as param_memory
     from desktop.components.panels.rembg_panel import RembgPanel
+    from desktop.settings.config import app_config
 
     # ⚠️ 面板构造会读「每种算法手调过的值」（数据根 ``ui.json``）。测试必须先把
     #    落点指到临时目录，否则一面读用户的真实偏好、一面把测试值写进用户数据。
@@ -352,7 +411,16 @@ def run(ctx) -> None:
     param_memory.ui_path = lambda: memory_file
     param_memory.clear_all()
 
+    # 「高级去底色」默认关：预处理/后处理整行不显示，参数恒为 0。测试全程把
+    # 全局配置切到已知状态，结束时恢复用户原值。
+    cfg = app_config()
+    advanced_before = bool(cfg.advancedRembg.value)
+    cfg.advancedRembg.value = False
+
     panel = RembgPanel()
+    ok("高级去底色默认关闭时预处理/后处理整行隐藏",
+       panel.preprocess_section.isHidden()
+       and panel.postprocess_section.isHidden())
     ok("面板默认算法为 Otsu",
        panel._combo_value(panel.algorithm) == "otsu",
        str(panel._combo_value(panel.algorithm)))
@@ -501,6 +569,100 @@ def run(ctx) -> None:
        f"enabled={panel.offset.isEnabled()} value={panel.offset.value()} "
        f"opacity={panel._offset_effect.opacity()}")
 
+    # 打开「高级去底色」：两个可选分区整行显示，参数开始生效。
+    cfg.advancedRembg.value = True
+    pump(ctx.app, times=1)
+    ok("打开高级去底色后预处理/后处理显示",
+       not panel.preprocess_section.isHidden()
+       and not panel.postprocess_section.isHidden())
+
+    # 预处理/后处理默认**展开**（用户 2026-11-30：默认展开，方便直接调）。
+    ok("预处理/后处理默认展开",
+       not panel.preprocess_section.body.isHidden()
+       and not panel.postprocess_section.body.isHidden())
+    ok("预处理默认不参与计算",
+       panel.get_args().get("blur") == 0
+       and panel.get_args().get("sharpen") == 0)
+    panel.blur_check.setChecked(True)
+    pump(ctx.app, times=1)
+    ok("勾选去噪模糊后才输出 blur 参数（默认 2）",
+       panel.get_args().get("blur") == 2 and panel.blur_slider.isEnabled(),
+       str(panel.get_args().get("blur")))
+    panel.sharpen_check.setChecked(True)
+    panel.blur_slider.setValue(5)
+    pump(ctx.app, times=1)
+    ok("两项可同时启用且标题摘要同步",
+       panel.get_args().get("blur") == 5
+       and panel.get_args().get("sharpen") == 100
+       and "模糊 5px" in panel.preprocess_section.header.summary.text(),
+       panel.preprocess_section.header.summary.text())
+    panel.blur_check.setChecked(False)
+    panel.sharpen_check.setChecked(False)
+    pump(ctx.app, times=1)
+
+    # 后处理（高斯羽化）：作用于现有步骤的**最终结果**，与输出类型无关。
+    panel.postprocess_section.set_expanded(True)
+    panel.feather_check.setChecked(True)
+    panel.feather_slider.setValue(2)
+    pump(ctx.app, times=1)
+    ok("二值输出下羽化同样生效并输出半径",
+       panel.feather_check.isEnabled()
+       and panel.get_args().get("feather") == 2,
+       f"enabled={panel.feather_check.isEnabled()} "
+       f"feather={panel.get_args().get('feather')}")
+    # 羽化半径不再压到 1~2：常用范围 1~10 都要能选。
+    panel.feather_slider.setValue(8)
+    pump(ctx.app, times=1)
+    ok("羽化半径支持 1~10（不只 1、2 两档）",
+       panel.get_args().get("feather") == 8,
+       str(panel.get_args().get("feather")))
+    panel.feather_check.setChecked(False)
+    pump(ctx.app, times=1)
+
+    # 关闭高级去底色：即使勾选过，参数也必须恒为 0，分区重新隐藏。
+    panel.blur_check.setChecked(True)
+    cfg.advancedRembg.value = False
+    pump(ctx.app, times=1)
+    ok("关闭高级去底色后分区隐藏且参数归零",
+       panel.preprocess_section.isHidden()
+       and panel.postprocess_section.isHidden()
+       and panel.get_args().get("blur") == 0
+       and panel.get_args().get("feather") == 0,
+       str({k: panel.get_args().get(k) for k in ("blur", "sharpen", "feather")}))
+    cfg.advancedRembg.value = True
+    panel.blur_check.setChecked(False)
+    pump(ctx.app, times=1)
+
+    # 后处理也要进实时预览：面板改了羽化必须触发重算、渲染确实用上羽化。
+    from desktop.services.rembg_live import (
+        REMBG_PREVIEW_PARAM_KEYS,
+        render_page as _render_preview,
+    )
+
+    ok("实时预览参数快照包含预处理/后处理键",
+       {"blur", "sharpen", "feather"} <= set(REMBG_PREVIEW_PARAM_KEYS),
+       str(REMBG_PREVIEW_PARAM_KEYS))
+    from PIL import Image as _Image
+
+    preview_src = _Path(ctx.tmp) / "feather_preview.png"
+    _Image.fromarray(rgb, "RGB").save(preview_src)
+    preview_a = _render_preview(
+        str(preview_src),
+        {"algorithm": "otsu", "type": 1, "offset": 0},
+        _Path(ctx.tmp) / "preview_plain",
+    )
+    preview_b = _render_preview(
+        str(preview_src),
+        {"algorithm": "otsu", "type": 1, "offset": 0, "feather": 2},
+        _Path(ctx.tmp) / "preview_feather",
+    )
+    preview_a_arr = np.asarray(_Image.open(preview_a).convert("RGB"))
+    preview_b_arr = np.asarray(_Image.open(preview_b).convert("RGB"))
+    ok("实时预览确实应用了高斯羽化（二值输出结果也不同）",
+       preview_a_arr.shape == preview_b_arr.shape
+       and not np.array_equal(preview_a_arr, preview_b_arr),
+       f"{preview_a_arr.shape} vs {preview_b_arr.shape}")
+
     _edited_before_apply = len(edited)
     _algorithm_before_apply = len(algorithm_edited)
 
@@ -522,6 +684,7 @@ def run(ctx) -> None:
        panel._combo_value(panel.algorithm) == "otsu"
        and panel.get_args()["algorithm"] == "otsu",
        str(panel.get_args().get("algorithm")))
+    cfg.advancedRembg.value = advanced_before
     panel.deleteLater()
 
     # ---- 6b. 推荐参数回填（用独立面板，别打乱上面那组计数断言）----

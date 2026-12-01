@@ -32,6 +32,7 @@ from utils.file_utils import write_bytes_atomic
 REMBG_PREVIEW_PARAM_KEYS: tuple[str, ...] = (
     "algorithm", "window", "k",
     "type", "offset", "seal", "sealcolor", "sealarea", "sealmin_sat",
+    "blur", "sharpen", "feather",
 )
 
 
@@ -99,11 +100,17 @@ def render_page(image_path: str, args: dict, out_dir: str | Path,
         seal_color=bool(args.get("sealcolor", False)),
         seal_area=int(args.get("sealarea", 80)),
         seal_min_sat=int(args.get("sealmin_sat", 50)),
+        blur=int(args.get("blur", 0)),
+        sharpen=int(args.get("sharpen", 0)),
+        feather=int(args.get("feather", 0)),
     )
     rgb = _rgb_of(final_arr)
     out_path = out_path_dir / f"{Path(image_path).stem}.png"
     part = out_path.with_name(out_path.name + ".part")
-    utils.save_white_as_transparent(rgb, part)
+    # 草稿只给本步骤屏幕显示用（像素与正式产物一致，编码不追求最小）：
+    # 羽化会让结果出现大量灰阶，最高压缩级别在这类图上要慢 30% 以上，
+    # 拖慢"改参数 → 预览"的响应；压到 1 级明显更快且像素不变。
+    utils.save_white_as_transparent(rgb, part, compress_level=1)
     os.replace(part, out_path)
     if thumb_dir:
         _save_thumb(rgb, Path(image_path).stem, Path(thumb_dir))
@@ -175,8 +182,15 @@ def _shared_threshold_for(image_path: Path, gray, algorithm: str,
             continue
     if not grays:
         return None
+    blur = int(args.get("blur", 0))
+    sharpen = int(args.get("sharpen", 0))
     try:
-        base = get_algorithm(shared_algorithm).shared_threshold(grays)
+        # 组阈值与逐页掩码必须吃**同一份预处理后的灰度**（与全量执行同口径），
+        # 否则预览里的同页左右裁图会与正式产物对不齐。
+        base = get_algorithm(shared_algorithm).shared_threshold([
+            utils.preprocess_gray(member_gray, blur, sharpen)
+            for member_gray in grays
+        ])
     except Exception:  # noqa: BLE001 - 合并失败退回逐图
         return None
     if base is None:

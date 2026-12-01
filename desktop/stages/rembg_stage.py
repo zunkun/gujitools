@@ -98,6 +98,9 @@ def _rembg_params(args: dict) -> dict:
         "seal_color": bool(args.get("sealcolor", False)),
         "seal_area": int(args.get("sealarea", 80)),
         "seal_min_sat": int(args.get("sealmin_sat", 50)),
+        "blur": int(args.get("blur", 0)),
+        "sharpen": int(args.get("sharpen", 0)),
+        "feather": int(args.get("feather", 0)),
     }
 
 
@@ -293,9 +296,19 @@ def run_rembg_stage(config: dict) -> int:
                 if len(keys) == 1:
                     shared_algorithm = next(iter(keys))
                     try:
+                        # 共享阈值必须在**同一份预处理后的灰度**上统计，
+                        # 否则组阈值按原图算、各页掩码按模糊/锐化后的图算，
+                        # 同页左右裁图会拼不齐。
                         shared_threshold = get_algorithm(
                             shared_algorithm
-                        ).shared_threshold([gray for _m, gray in real])
+                        ).shared_threshold([
+                            utils.preprocess_gray(
+                                gray,
+                                params.get("blur", 0),
+                                params.get("sharpen", 0),
+                            )
+                            for _m, gray in real
+                        ])
                     except Exception:  # noqa: BLE001 - 合并失败退回逐图
                         shared_threshold = None
 

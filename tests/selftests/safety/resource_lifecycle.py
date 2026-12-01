@@ -157,3 +157,38 @@ def run(ctx) -> None:
     worker = code_of("desktop/workers/source_thumbnails_worker.py")
     ok("缩略图 worker 提供 wait_copy（删任务前等复制收手）",
        "def wait_copy(" in worker)
+
+    # ---- 6. 关窗路径不许在 GUI 线程里等线程 ----
+    # 2026-12-01 用户：羽化后双击看大图、关闭弹窗，页面卡住不动。原因是
+    # ``thread.quit()`` 排队回主线程，而 ``shutdown_workers`` 在这一刻 wait ⇒
+    # quit 送不进去，每个在飞线程都要等满 800ms。图片弹窗关窗改成 wait_ms=0。
+    from PySide6.QtWidgets import QWidget
+
+    from desktop.workers.worker_host import WorkerHost
+
+    class _SlowWorker(QObject):
+        finished = Signal()
+        failed = Signal()
+
+        def run(self):
+            time.sleep(0.8)   # 模拟大 PNG 解码/缩放的慢渲染
+            self.finished.emit()
+
+    class _Host(WorkerHost, QWidget):
+        def __init__(self):
+            super().__init__()
+            self._init_worker_host()
+
+    host_w = _Host()
+    host_w.run_worker(
+        _SlowWorker,
+        lambda w, t: (w.finished.connect(t.quit), w.failed.connect(t.quit)),
+    )
+    slow_thread = host_w._threads[0]
+    began = time.perf_counter()
+    host_w.shutdown_workers(wait_ms=0)
+    elapsed = time.perf_counter() - began
+    ok("关窗收尾（wait_ms=0）不在 GUI 线程等后台渲染", elapsed < 0.2,
+       f"{elapsed * 1000:.0f}ms")
+    slow_thread.wait(3000)   # 收尾：让慢线程自然跑完，别把线程带进退出流程
+    host_w.deleteLater()

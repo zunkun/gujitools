@@ -56,6 +56,20 @@ class RembgLiveMixin:
     #: 参数连发时的防抖窗口（拖一次滑块会发几十次 valueChanged）
     LIVE_DEBOUNCE_MS = 350
 
+    #: **翻页**用的短防抖（毫秒）：翻页是离散动作，参数早已定下来，等满 350ms
+    #: 只会让"点缩略图 → 看到这一页的去底色效果"之间出现明显空窗。留一点点
+    #: 是为了把连按方向键的连发收敛成一次（每单只算一张图，重复派发纯浪费）。
+    LIVE_SWITCH_DEBOUNCE_MS = 80
+
+    #: 单页实时计算的**兜底超时**（毫秒）。2026-11-30：用户报「多次点击高斯
+    #: 羽化后页面卡死」——现场日志显示主线程一直在转（3s 卡顿看门狗一条没报、
+    #: 输入探针也正常），但实时预览链路**从此没有任何任务线程**：要么这一单
+    #: 的 finished 没回来（线程卡在解码/写盘），要么派发中途抛异常把
+    #: ``_live_busy`` 留成 True。两种都会让后续每次改参数都只是"记一笔待算"
+    #: 然后静默返回，页面永远停在上一张图、说明行永远写着"正在按新参数去底色…"，
+    #: 用户看到的就是卡死。超时后清掉忙标记、留下线程栈、允许再算一次。
+    LIVE_JOB_TIMEOUT_MS = 20000
+
     #: 影响去底色结果的参数（与正式执行共用一份口径）。
     #: ⚠️ 取自 ``services.rembg_live`` 的唯一一份——独立功能页的实时预览用的是
     #: 同一个常量，两边一起改才不会出现"一边认这个参数、一边不认"。
@@ -69,6 +83,10 @@ class RembgLiveMixin:
         self._live_done: dict[str, dict] = {}
         self._live_token: object | None = None
         self._live_pending: dict | None = None
+        #: 是否有一单正在算；算的过程中只记"待补算"，结束时用最新参数补一次。
+        #: 预处理吃 CPU，多单叠着跑会让页面明显卡顿（用户 2026-11-30）。
+        self._live_busy = False
+        self._live_restart = False
         #: 待落盘的逐张 offset：(task_id, stem, value, node_id, primary_id)
         self._offset_pending: tuple | None = None
         #: 待落盘的逐张算法：(task_id, stem, algorithm, node_id, primary_id)
@@ -85,6 +103,14 @@ class RembgLiveMixin:
         self._offset_save_timer.setSingleShot(True)
         self._offset_save_timer.setInterval(self.LIVE_DEBOUNCE_MS)
         self._offset_save_timer.timeout.connect(self._flush_pending_offset)
+
+        # 兜底超时（见 LIVE_JOB_TIMEOUT_MS）：这一单没有回报就自愈 + 留证据。
+        self._live_job_timer = QTimer(cast(QObject, self))
+        self._live_job_timer.setSingleShot(True)
+        self._live_job_timer.setInterval(self.LIVE_JOB_TIMEOUT_MS)
+        self._live_job_timer.timeout.connect(self._on_live_job_timeout)
+        #: 同一张图连续超时几次就放弃自动重试（避免把卡住的那张反复算）
+        self._live_timeouts: dict[str, int] = {}
 
         # 两个触发点：面板参数被改 → 实时算当前页并记录该图 offset；
         # 翻页 → 加载该图自己的 offset，并按当前参数**补算**（已是最新则跳过，
@@ -111,7 +137,9 @@ class RembgLiveMixin:
         if self.current_stage() != "rembg":
             return
         self._note_offset_pending()
-        self._live_timer.start()
+        # ⚠️ 显式给长间隔：QTimer.start(msec) 会**永久改掉**这个定时器的间隔，
+        #    翻页用过 80ms 之后若不写回去，拖滑块就会变成每 80ms 算一单。
+        self._live_timer.start(self.LIVE_DEBOUNCE_MS)
 
     def _on_algorithm_edited(self) -> None:
         """用户**改了算法下拉**：只把当前这张图的算法记进逐张表。
@@ -193,9 +221,17 @@ class RembgLiveMixin:
         if self.current_stage() != "rembg":
             return
         self._flush_pending_offset()
-        self._apply_current_image_offset()
-        self.rembg_viewer.refresh_display()
-        self._live_timer.start()
+        changed = self._apply_current_image_offset()
+        # ⚠️ 只有**真的换了参数**才需要重建条目 + 重载大图：换行本身已经让
+        #    查看器重载过一次（``current_changed`` 之前），这里再刷一次就是
+        #    同一张图渲两遍——用户看到的是"点一下缩略图，图闪两下、卡一下"
+        #    （2026-12-01 报障）。参数没变时直接省掉这一遍。
+        if changed:
+            self.rembg_viewer.refresh_display()
+        # 翻页是**离散**动作（不是拖滑块），不必等满 350ms：等太久会让
+        # "点缩略图 → 看到去底色效果"之间有明显空窗。留一点点防抖只是为了
+        # 把连按方向键的连发收敛成一次。
+        self._live_timer.start(self.LIVE_SWITCH_DEBOUNCE_MS)
 
     def _formal_default_algorithm(self) -> str:
         """最近一次**成功**全量执行所用的默认算法（没跑过 = Otsu）。
@@ -209,20 +245,23 @@ class RembgLiveMixin:
         params = record.get("parameters") or {}
         return str(params.get("algorithm") or REMBG_DEFAULT_ALGORITHM)
 
-    def _apply_current_image_offset(self) -> None:
+    def _apply_current_image_offset(self) -> bool:
         """把当前图片记录的 offset / 算法回填到面板（程序化，不算用户改动）。
 
         算法：有逐张记录用它，没有则回落到最近一次全量执行的默认算法
         （与 offset 的"没记录 = 0"对称）；这样从单独调过算法的页切到普通页时，
         面板不会把上一页的临时选择带过去。
+
+        返回**是否真的改了面板值**：调用方据此决定要不要重载大图——没改却
+        重载，等于同一张图渲两遍（换行已经渲过一次），用户看到的是闪两下。
         """
         task_id = self.task_id
         entry_path = self.rembg_viewer.current_entry_path()
         if not task_id or not entry_path:
-            return
+            return False
         panel = self.panel_host_of_step("rembg")
         if panel is None:
-            return
+            return False
         stem = Path(entry_path).stem
         try:
             scope = self._node_scope(self.current_node())
@@ -234,7 +273,7 @@ class RembgLiveMixin:
             )
             args = panel.get_args()
         except Exception:  # noqa: BLE001 - 读不到/面板未填好：保持原值
-            return
+            return False
         changed = False
         if int(args.get("offset") or 0) != int(offset):
             args["offset"] = int(offset)
@@ -244,6 +283,7 @@ class RembgLiveMixin:
             changed = True
         if changed:
             panel.apply_args(args)
+        return changed
 
     def _live_snapshot(self, args: dict) -> dict:
         """只取「影响去底色结果」的那几个键做快照。"""
@@ -282,8 +322,26 @@ class RembgLiveMixin:
         """防抖到期：当前页的预览结果与面板参数不一致才重算。"""
         if self.current_stage() != "rembg" or not self.task_id:
             return
-        # 全量任务正在跑时不要插队（worker 槽位是同一个 QProcess）
+        # 上一单还在算：等它结束再按最新参数补算，避免多单叠着抢 CPU。
+        if self._live_busy:
+            # ⚠️ 2026-11-30（用户报「多点几次羽化就卡死」）：忙标记如果**没有**
+            #    对应的看门狗，就说明上一单"人间蒸发"了（线程没了 / 结果信号
+            #    丢了），它不是"正在算"而是残值。留着它，此后每次改参数都只是
+            #    记一笔待算然后静默返回——页面永远停在旧图、一句日志都没有。
+            #    这是唯一能解释"主线程不卡、却没任何任务线程"的现场，直接自愈。
+            if not self._live_job_timer.isActive():
+                self._live_busy = False
+                self._live_pending = None
+                self._live_token = None
+            else:
+                self._live_restart = True
+                return
+        # 全量任务正在跑时不要插队（worker 槽位是同一个 QProcess）。
+        # ⚠️ 这里**必须**记待算：以前是直接 return，全量跑完不会有人再叫一次
+        #    实时预览，页面就停在全量执行前的样子（用户以为卡死）。
         if self.process and self.process.state() != QProcess.ProcessState.NotRunning:
+            self._live_restart = True
+            self._live_timer.start(1000)
             return
         panel = self.panel_host_of_step("rembg")
         if panel is None:
@@ -291,6 +349,7 @@ class RembgLiveMixin:
         try:
             args = panel.get_args()
         except ValueError:
+            # 参数填了一半（如 k 非法）：等用户填完再算。
             return
         entry_path = self.rembg_viewer.current_entry_path()
         if not entry_path:
@@ -314,18 +373,37 @@ class RembgLiveMixin:
             if (Path(formal_dir) / f"{stem}.png").exists():
                 if snapshot == self._formal_snapshot_for(stem):
                     return
-        self._start_live_job(entry_path, args, stem)
+        self._start_live_job(entry_path, args)
 
-    def _start_live_job(self, image_path: str, args: dict, stem: str) -> None:
+    def _start_live_job(self, image_path: str, args: dict) -> None:
         """派发单页任务到后台线程：去底色 → **只写预览草稿**（不碰正式产物）。
 
         ⚠️ 草稿目录在 ``tasks/<任务号>/preview/rembg`` 下，不是 ``stages/rembg``：
         下游（拼版 / 第四步）按阶段产物目录取图，天然看不到它；``rembg_methods``
         侧车也不会被写（那个只认 ``stages/`` 下的目录）。
+
+        ⚠️ 整段包 try：``_live_busy`` 一旦在派发中途抛异常时留成 True，页面就
+        再也不算预览了（用户看到的是"卡死"）。宁可打日志、把忙标记放回去。
         """
         task_id = self.task_id
         if not task_id:
             return
+        try:
+            self._dispatch_live_job(task_id, image_path, args)
+        except Exception as exc:  # noqa: BLE001 - 派发失败不能拖垮页面
+            self._live_busy = False
+            self._live_pending = None
+            self._live_job_timer.stop()
+            detail = f"{type(exc).__name__}: {exc}"
+            try:
+                self.log_view.append(f"实时去底色派发失败：{detail}")
+            except Exception:  # noqa: BLE001
+                pass
+
+    def _dispatch_live_job(self, task_id: str, image_path: str,
+                           args: dict) -> None:
+        """:meth:`_start_live_job` 的实际派发（异常由调用方兜住）。"""
+        self._live_busy = True
         node = self.node_of_stage("rembg")
         out_dir = self.store.rembg_preview_dir(task_id, node)
         token = object()
@@ -365,6 +443,8 @@ class RembgLiveMixin:
                 worker_.failed.connect(thread.quit),
             ),
         )
+        # 兜底超时：这一单没回报就自愈（见 LIVE_JOB_TIMEOUT_MS）
+        self._live_job_timer.start()
 
     # ------------------------------------------------------------ 结果回调
     def _on_live_done(self, token, out_path: str) -> None:
@@ -375,19 +455,73 @@ class RembgLiveMixin:
         """
         if token is not self._live_token:
             return
+        self._live_busy = False
+        self._live_job_timer.stop()
+        self._live_timeouts.clear()
         if not out_path:
+            self._restart_live_if_pending()
             return  # 被取消的那单（空路径，见 RembgLiveWorker.run）
         snapshot, self._live_pending = self._live_pending, None
         stem = Path(out_path).stem
         if snapshot is not None:
             self._live_done[stem] = snapshot
-        self.rembg_viewer.refresh_display()
+        try:
+            self.rembg_viewer.refresh_display()
+        except Exception:  # noqa: BLE001 - 刷新失败不能让台账说谎
+            # ⚠️ 台账已经记了"这份参数算过了"：刷新失败还留着它，后续改回同一份
+            #    参数会 early-return（不重算），而屏幕上是旧图——用户看到的就是
+            #    "改了没反应"。所以失败必须把这一条撤掉，下次还能再算。
+            self._live_done.pop(stem, None)
+        self._restart_live_if_pending()
 
     def _on_live_failed(self, token, message: str) -> None:
         if token is not self._live_token:
             return
+        self._live_busy = False
         self._live_pending = None
+        self._live_job_timer.stop()
         self.log_view.append(f"实时去底色失败：{message}")
+        self._restart_live_if_pending()
+
+    def _on_live_job_timeout(self) -> None:
+        """这一单超时没回报：清忙标记、按最新参数再算一次。
+
+        2026-11-30（用户报「多次点击羽化后页面卡死」）：兜底用。真正的原因
+        还没有现场——主线程 3s 卡顿看门狗一条没报、事件循环照转，只是实时
+        预览从此不再派发任何任务。这里保证"再也不会静默停住"。
+        """
+        if not self._live_busy:
+            return
+        stem = ""
+        entry_path = self.rembg_viewer.current_entry_path()
+        if entry_path:
+            stem = Path(entry_path).stem
+        self._live_busy = False
+        self._live_pending = None
+        # 作废旧令牌：卡住那一单哪怕回来了也不再上屏
+        self._live_token = None
+        count = self._live_timeouts.get(stem, 0) + 1
+        self._live_timeouts[stem] = count
+        if count >= 2:
+            # 这张图连续超时：不再自动重试（否则就是"算了又卡"的死循环），
+            # 但界面要给出人话，别让用户对着"正在按新参数去底色…"干等。
+            try:
+                self.rembg_viewer.show_live_failed(
+                    "这一页的实时预览连续超时，已停止重算；"
+                    "可以改参数再试，或直接「执行去底色」"
+                )
+            except Exception:  # noqa: BLE001
+                pass
+            return
+        self._live_restart = True
+        self._restart_live_if_pending()
+
+    def _restart_live_if_pending(self) -> None:
+        """算的过程中又改过参数：用最新参数再算一轮（仍走防抖）。"""
+        if not self._live_restart:
+            return
+        self._live_restart = False
+        self._live_timer.start(self.LIVE_DEBOUNCE_MS)
 
     # ---------------------------------------------------------------- 清理
     def _drop_live_results(self) -> None:
@@ -400,6 +534,10 @@ class RembgLiveMixin:
         self._flush_pending_offset()
         self._live_token = None
         self._live_pending = None
+        self._live_busy = False
+        self._live_restart = False
+        self._live_job_timer.stop()
+        self._live_timeouts.clear()
         self._live_done.clear()
         task_id = self.task_id
         if task_id:
@@ -410,7 +548,11 @@ class RembgLiveMixin:
         self._flush_pending_offset()
         self._live_timer.stop()
         self._offset_save_timer.stop()
+        self._live_job_timer.stop()
+        self._live_timeouts.clear()
         self._algorithm_pending = None
         self._live_done.clear()
         self._live_token = None
         self._live_pending = None
+        self._live_busy = False
+        self._live_restart = False

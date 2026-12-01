@@ -104,9 +104,10 @@ def stop_thread(thread: QThread, timeout_ms: int, label: str) -> bool:
     if thread is None or not _thread_running(thread):
         return True
     thread.quit()
-    if thread.wait(timeout_ms):
+    if timeout_ms > 0 and thread.wait(timeout_ms):
         return True
-    # 等不到：保命优先 —— 换父、留住引用，绝不让它在跑着的时候被析构
+    # 0 = 「不等，直接摘出去」（关窗这类绝不能卡 GUI 的路径用）；超时同理。
+    # 保命优先 —— 换父、留住引用，绝不让它在跑着的时候被析构
     _prune_detached_threads()
     _DETACHED_THREADS.append(thread)
     # 跑完后兜底析构（线程已停，销毁安全；连接随对象一起销毁），列表里的
@@ -116,7 +117,8 @@ def stop_thread(thread: QThread, timeout_ms: int, label: str) -> bool:
         thread.setParent(None)
     except (RuntimeError, TypeError):  # 对象已在 C++ 侧销毁
         pass
-    print(f"[shutdown] {label} 未在 {timeout_ms}ms 内结束，已摘出父对象避免崩溃")
+    if timeout_ms > 0:
+        print(f"[shutdown] {label} 未在 {timeout_ms}ms 内结束，已摘出父对象避免崩溃")
     return False
 
 
@@ -175,8 +177,12 @@ class WorkerHost:
         except RuntimeError:  # C++ 侧已销毁
             pass
 
-    def shutdown_workers(self) -> None:
+    def shutdown_workers(self, wait_ms: int | None = None) -> None:
         """退出并等待所有后台线程，随后清空引用表。
+
+        ``wait_ms``：等待上限（毫秒）；传 ``0`` = **不等**，把线程摘出去让它
+        自然跑完（关窗这类绝不能让 GUI 卡住的路径用，见
+        :meth:`ImageZoomDialog.closeEvent`）。不传沿用 ``SHUTDOWN_WAIT_MS``。
 
         先给每个 worker 发一次 `cancel()`（有的话）——批量缩略图那种长循环
         只有收到中止信号才会在页边界退出（见 `PreviewWorker.cancel`），
@@ -184,6 +190,7 @@ class WorkerHost:
         等不到的线程交给 `stop_thread` 摘出父对象（否则 QThread 在运行中被销毁
         会让 Qt abort —— 见 `stop_thread` 的说明）。
         """
+        timeout = self.SHUTDOWN_WAIT_MS if wait_ms is None else int(wait_ms)
         for worker in list(self._workers):
             cancel = getattr(worker, "cancel", None)
             if callable(cancel):
@@ -192,7 +199,7 @@ class WorkerHost:
                 except Exception:  # noqa: BLE001 - 收尾尽力而为
                     pass
         for thread in list(self._threads):
-            stop_thread(thread, self.SHUTDOWN_WAIT_MS, "后台线程")
+            stop_thread(thread, timeout, "后台线程")
         self._threads.clear()
         self._workers.clear()
 

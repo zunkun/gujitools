@@ -242,6 +242,22 @@ class CliArgsParser:
             type=int,
             help="【红色颜色下限阈值】红色识别最低饱和度(范围0~255)，默认50",
         )
+        rembg_parser.add_argument(
+            "--blur",
+            type=int,
+            help="【预处理·可选】阈值前的高斯模糊半径（像素，0~10），0=关闭（默认）",
+        )
+        rembg_parser.add_argument(
+            "--sharpen",
+            type=int,
+            help="【预处理·可选】阈值前的锐化强度（百分比，0~200），0=关闭（默认）",
+        )
+        rembg_parser.add_argument(
+            "--feather",
+            type=int,
+            help="【后处理·可选】对最终输出整体做高斯羽化（像素，0~10），"
+            "0=关闭（默认）；二值/灰度/彩色输出都会继续处理",
+        )
         rembg_parser.add_argument("--workers", type=int, help="线程数")
         rembg_parser.add_argument("--config", type=Path, help="配置文件路径")
 

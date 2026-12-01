@@ -4,7 +4,7 @@
 
 通用工具函数：几何、排序、图像 IO、PDF、YOLO
 
-覆盖 43 个模块、29 个公开类、234 个公开函数/方法（生成于 2026-11-29）。
+覆盖 43 个模块、29 个公开类、235 个公开函数/方法（生成于 2026-12-01）。
 
 > 生成命令：`python tools/gen_api_docs.py`。签名与说明均直接取自源码，表格中标注 _—_ 表示该符号尚未编写 docstring。
 
@@ -29,7 +29,7 @@
 | [`utils.fonts`](#utilsfonts) | 1 | 13 |
 | [`utils.help`](#utilshelp) | 0 | 7 |
 | [`utils.image_io`](#utilsimage_io) | 0 | 2 |
-| [`utils.image_utils`](#utilsimage_utils) | 0 | 8 |
+| [`utils.image_utils`](#utilsimage_utils) | 0 | 9 |
 | [`utils.margin_utils`](#utilsmargin_utils) | 0 | 2 |
 | [`utils.page_layout.constants`](#utilspage_layoutconstants) | 0 | 0 |
 | [`utils.page_layout.nodes`](#utilspage_layoutnodes) | 0 | 3 |
@@ -2113,6 +2113,12 @@ cv2 / numpy 体积大且加载慢，故在函数内延迟导入——GUI 主进�
 | REMBG_DEFAULT_SEAL_COLOR | `False` |
 | REMBG_DEFAULT_SEAL_AREA | `80` |
 | REMBG_DEFAULT_SEAL_MIN_SAT | `50` |
+| REMBG_DEFAULT_BLUR | `0` |
+| REMBG_DEFAULT_SHARPEN | `0` |
+| REMBG_DEFAULT_FEATHER | `0` |
+| REMBG_BLUR_MAX | `10` |
+| REMBG_SHARPEN_MAX | `200` |
+| REMBG_FEATHER_MAX | `10` |
 
 ### 模块函数
 
@@ -2123,7 +2129,8 @@ cv2 / numpy 体积大且加载慢，故在函数内延迟导入——GUI 主进�
 | `extract_red_seal(rgb_img: np.ndarray, min_seal_area: int, min_saturation: int) -> Tuple[np.ndarray, bool]` | 从 RGB 图像中提取红色印章掩码。 |
 | `apply_otsu_to_region(img_rgb: np.ndarray, gray: np.ndarray, roi_box: tuple, threshold: int, enable_seal: bool, seal_color: bool, red_mask: Optional[np.ndarray], img_type: int=1) -> np.ndarray` | 对图像中指定矩形区域执行去底色处理，返回 ROI 大小的结果数组。 |
 | `apply_otsu_whole(img_rgb: np.ndarray, gray: np.ndarray, threshold: int, red_mask: Optional[np.ndarray], seal_color: bool, img_type: int=1) -> np.ndarray` | 对整张图执行去底色处理，返回与输入同尺寸的结果数组。 |
-| `rembg_page(img_rgb: np.ndarray, gray: np.ndarray, *, algorithm: str=REMBG_DEFAULT_ALGORITHM, offset: int=REMBG_DEFAULT_OFFSET, window: int=REMBG_DEFAULT_WINDOW, k: float=REMBG_DEFAULT_K, threshold: Optional[int]=None, img_type: int=REMBG_DEFAULT_TYPE, enable_seal: bool=REMBG_DEFAULT_ENABLE_SEAL, seal_color: bool=REMBG_DEFAULT_SEAL_COLOR, seal_area: int=REMBG_DEFAULT_SEAL_AREA, seal_min_sat: int=REMBG_DEFAULT_SEAL_MIN_SAT) -> np.ndarray` | 整页去底色的**唯一实现**：算法算掩码 → 统一收尾。 |
+| `preprocess_gray(gray: np.ndarray, blur: int=REMBG_DEFAULT_BLUR, sharpen: int=REMBG_DEFAULT_SHARPEN) -> np.ndarray` | 阈值算法之前的**可选灰度预处理**：先高斯模糊，再反锐化。 |
+| `rembg_page(img_rgb: np.ndarray, gray: np.ndarray, *, algorithm: str=REMBG_DEFAULT_ALGORITHM, offset: int=REMBG_DEFAULT_OFFSET, window: int=REMBG_DEFAULT_WINDOW, k: float=REMBG_DEFAULT_K, threshold: Optional[int]=None, img_type: int=REMBG_DEFAULT_TYPE, enable_seal: bool=REMBG_DEFAULT_ENABLE_SEAL, seal_color: bool=REMBG_DEFAULT_SEAL_COLOR, seal_area: int=REMBG_DEFAULT_SEAL_AREA, seal_min_sat: int=REMBG_DEFAULT_SEAL_MIN_SAT, blur: int=REMBG_DEFAULT_BLUR, sharpen: int=REMBG_DEFAULT_SHARPEN, feather: int=REMBG_DEFAULT_FEATHER) -> np.ndarray` | 整页去底色的**唯一实现**：算法算掩码 → 统一收尾。 |
 | `parse_border(border_value) -> Optional[List[int]]` | 解析 border 参数（像素单位），支持 CSS 风格 1~4 值写法。 |
 | `parse_border_mm(border_value, dpi: int=300) -> Optional[List[int]]` | 解析 border 参数（毫米单位），按 DPI 转换为像素。 |
 
@@ -2217,7 +2224,27 @@ cv2 / numpy 体积大且加载慢，故在函数内延迟导入——GUI 主进�
 返回:
     (H, W, 3) 彩色 或 (H, W) 单通道数组。
 
-#### `rembg_page(img_rgb: np.ndarray, gray: np.ndarray, *, algorithm: str=REMBG_DEFAULT_ALGORITHM, offset: int=REMBG_DEFAULT_OFFSET, window: int=REMBG_DEFAULT_WINDOW, k: float=REMBG_DEFAULT_K, threshold: Optional[int]=None, img_type: int=REMBG_DEFAULT_TYPE, enable_seal: bool=REMBG_DEFAULT_ENABLE_SEAL, seal_color: bool=REMBG_DEFAULT_SEAL_COLOR, seal_area: int=REMBG_DEFAULT_SEAL_AREA, seal_min_sat: int=REMBG_DEFAULT_SEAL_MIN_SAT) -> np.ndarray`
+#### `preprocess_gray(gray: np.ndarray, blur: int=REMBG_DEFAULT_BLUR, sharpen: int=REMBG_DEFAULT_SHARPEN) -> np.ndarray`
+
+阈值算法之前的**可选灰度预处理**：先高斯模糊，再反锐化。
+
+只处理灰度数组（阈值算法唯一的输入），**不碰原图 RGB**——印章检测与
+彩色印章输出读的是 RGB，模糊它会软化印章边缘；而且单通道的成本只有
+三通道的三分之一。
+
+顺序固定为「模糊 → 锐化」：先压纸纹/噪点，再增强笔画边缘；两项都关时
+**原样返回**（不复制、不做任何计算），历史任务的产物因此逐像素不变。
+
+参数:
+    gray: (H, W) uint8 灰度数组。
+    blur: 高斯模糊半径（像素，0 = 关闭）。
+    sharpen: 反锐化强度（百分比，0 = 关闭；100 表示把原图与 1px 模糊的
+        差值放大一倍）。
+
+返回:
+    与 ``gray`` 同尺寸的 uint8 数组；两项都关时返回原对象。
+
+#### `rembg_page(img_rgb: np.ndarray, gray: np.ndarray, *, algorithm: str=REMBG_DEFAULT_ALGORITHM, offset: int=REMBG_DEFAULT_OFFSET, window: int=REMBG_DEFAULT_WINDOW, k: float=REMBG_DEFAULT_K, threshold: Optional[int]=None, img_type: int=REMBG_DEFAULT_TYPE, enable_seal: bool=REMBG_DEFAULT_ENABLE_SEAL, seal_color: bool=REMBG_DEFAULT_SEAL_COLOR, seal_area: int=REMBG_DEFAULT_SEAL_AREA, seal_min_sat: int=REMBG_DEFAULT_SEAL_MIN_SAT, blur: int=REMBG_DEFAULT_BLUR, sharpen: int=REMBG_DEFAULT_SHARPEN, feather: int=REMBG_DEFAULT_FEATHER) -> np.ndarray`
 
 整页去底色的**唯一实现**：算法算掩码 → 统一收尾。
 
@@ -2235,6 +2262,10 @@ CLI（``functions.rembg``）、桌面端第三步的全量执行与「实时预�
         为 ``None`` 时按本图自行计算。局部算法忽略该参数。
     img_type: 1=二值 / 2=1bit / 3=灰度（1bit 的转换由保存方负责）。
     enable_seal / seal_color / seal_area / seal_min_sat: 印章相关参数。
+    blur / sharpen: 阈值前的可选灰度预处理（0 = 关闭）。只作用于**判定
+        掩码**用的灰度图；``img_type=3`` 的文字灰度仍取原图，不改明暗。
+    feather: 最后一步的可选高斯羽化（像素，0 = 关闭）。对二值/灰度/彩色
+        结果**整体**再模糊一遍，输出处理后的结果（1bit 存盘时会被重新二值化）。
 
 返回:
     与输入同尺寸的去底结果数组：(H, W, 3) 彩色（保留印章原色）
