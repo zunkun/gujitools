@@ -23,7 +23,10 @@ File: functions/rembg.py
 4. **去底处理**
    - 算法输出文本掩码后，统一做印章排除、形态学去噪与输出类型转换；
    - 支持 3 种输出类型：二值(type=1)、1bit(type=2)、灰度(type=3)；
-   - `--sealcolor` 开关下输出彩色图，保留红色印章原色。
+   - `--sealcolor` 开关下输出彩色图，保留红色印章原色；
+   - `--sample N`（1/2/3/4 四档）取样倍数：N>=2 时整页先按 N 倍插值放大再
+     判定（保留更多细节、抗锯齿），出口缩回原尺寸 w×h 保存；倍数越大抗锯齿
+     能力越强、速度越慢、体积越大。
 
 5. **保存为 PNG**（300 DPI，compress_level=6）
 """
@@ -153,6 +156,9 @@ class RembgFunction(FunctionBase):
         k = self.command_args.get("k", 0.2)
         blur = self.command_args.get("blur", 0)
         feather = self.command_args.get("feather", 0)
+        # 取样倍数（用户 2026-12-01 口径）：1 = 不取样（默认）；N>=2 整页按
+        # N 倍插值后判定、出口缩回原尺寸。桌面面板勾选「取样倍数」后走同一键。
+        sample = int(self.command_args.get("sample", 1))
 
         # 整图去底：阈值算法 + offset + 印章处理全部收在 utils.rembg_page。
         # ⚠️ 必须走这个函数而不是自己拼 utils 的底层调用——桌面端的去底色
@@ -171,6 +177,7 @@ class RembgFunction(FunctionBase):
             seal_min_sat=int(seal_min_sat),
             blur=int(blur),
             feather=int(feather),
+            sampling=int(sample),
         )
 
         # 保存为 PNG（300 DPI）

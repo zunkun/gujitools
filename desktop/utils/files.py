@@ -8,6 +8,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import threading
 from functools import lru_cache
 from pathlib import Path
@@ -18,11 +19,117 @@ from utils.sort_utils import natural_sort_key
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff"}
 
 
-def reveal_in_explorer(path) -> bool:
-    """在 Windows 资源管理器里打开 ``path`` 的位置（2026-10-11 用户需求）。
+def _platform() -> str:
+    """当前平台标识（``sys.platform``）。
 
-    - ``path`` 是**文件**：打开它所在目录并**选中**该文件（``explorer /select,``）；
+    抽成函数不是装饰：自测要按 ``"win32"`` / ``"darwin"`` / ``"linux"``
+    逐平台验「定位资源/打开目录」的路由，直接替掉本函数即可。
+    """
+    return sys.platform
+
+
+def _spawn_opener(args: list) -> bool:
+    """拉起打开文件管理器窗口的外部进程（**永不抛**）。
+
+    ⚠️ 以前调用方直接 ``subprocess.Popen(["explorer", …])``：Windows 专属的
+    ``explorer`` 在 Linux 上根本不存在，``Popen`` 抛 ``FileNotFoundError``
+    一路炸到全局异常钩子——用户 2026-12-01 在 Linux 上报「右键定位图片资源
+    报错」。所有平台的外部命令统一从这里走，可执行不存在/拉不起来一律
+    返回 ``False``，让调用方走自己的回退链。
+    """
+    try:
+        subprocess.Popen(args, close_fds=True)
+        return True
+    except OSError:
+        return False
+
+
+def _open_directory(path: Path) -> bool:
+    """跨平台**打开一个目录**（平台分流，永不抛，失败返回 ``False``）。"""
+    platform = _platform()
+    if platform == "win32":
+        try:
+            os.startfile(str(path))  # type: ignore[attr-defined]
+            return True
+        except OSError:
+            return False
+    if platform == "darwin":
+        return _spawn_opener(["open", str(path)])
+    return _spawn_opener(["xdg-open", str(path)])
+
+
+def _dbus_show_items(args: list) -> bool:
+    """同步调一次 freedesktop ``FileManager1.ShowItems``（失败 → ``False``）。
+
+    Linux 主流文件管理器（GNOME Files / KDE Dolphin / …）都在会话总线上
+    实现了 ``org.freedesktop.FileManager1``，``ShowItems`` 能**打开目录并
+    选中**该文件——这是 Linux 上最接近 ``explorer /select,`` 的等价物。
+
+    为什么**同步**等返回：成功与否决定要不要回退「只打开所在目录」，
+    异步 Popen 拿不到结果。dbus 方法在文件管理器弹窗后即返回（一般毫秒
+    级）；超时兜底防文件管理器僵死拖住界面。
+    """
+    if not shutil.which(args[0]):
+        return False  # 这台机器没有 gdbus/dbus-send（精简发行版/容器）→ 走回退
+    try:
+        done = subprocess.run(
+            args,
+            timeout=5,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return done.returncode == 0
+
+
+def _reveal_file(target: Path) -> bool:
+    """跨平台**定位一个文件**：打开所在目录并尽量**选中**它。"""
+    platform = _platform()
+    if platform == "win32":
+        # ⚠️ "/select," 与路径必须是**两个参数**：合成一个参数会被当成
+        #    名为 "/select,<file>" 的文件名，资源管理器只弹"找不到"。
+        #    路径先 normpath 成反斜杠形态——explorer 对正斜杠的 /select
+        #    支持不稳（实测会打开库视图而不是定位文件）。
+        return _spawn_opener(
+            ["explorer", "/select,", os.path.normpath(str(target))]
+        )
+    if platform == "darwin":
+        return _spawn_opener(["open", "-R", str(target)])
+    # Linux/*BSD：先试 dbus「打开并选中」，不行退到「只打开所在目录」。
+    uri = target.resolve().as_uri()
+    for args in (
+        [
+            "gdbus", "call", "--session",
+            "--dest", "org.freedesktop.FileManager1",
+            "--object-path", "/org/freedesktop/FileManager1",
+            "--method", "org.freedesktop.FileManager1.ShowItems",
+            f"['{uri}']", "",
+        ],
+        [
+            "dbus-send", "--session",
+            "--dest=org.freedesktop.FileManager1", "--type=method_call",
+            "/org/freedesktop/FileManager1",
+            "org.freedesktop.FileManager1.ShowItems",
+            f"array:string:{uri}", "string:",
+        ],
+    ):
+        if _dbus_show_items(args):
+            return True
+    return _open_directory(target.parent)
+
+
+def reveal_in_explorer(path) -> bool:
+    """在系统文件管理器里打开 ``path`` 的位置（2026-10-11 用户需求）。
+
+    - ``path`` 是**文件**：打开它所在目录并**选中**该文件；
     - ``path`` 是**目录**：直接打开这个目录。
+
+    ⚠️ **按平台分流**（2026-12-01 用户在 Linux 上报「右键定位图片资源报错」；
+    原实现是纯 Windows 的）：Windows ``explorer /select,``；macOS ``open -R``；
+    Linux 先走 dbus ``FileManager1.ShowItems``（能选中），不行退 ``xdg-open``
+    只开所在目录。
 
     返回是否真的发起了打开——路径不存在时为 ``False``，调用方不必再判存在性。
     """
@@ -30,16 +137,8 @@ def reveal_in_explorer(path) -> bool:
     if not target.exists():
         return False
     if target.is_dir():
-        os.startfile(str(target))  # type: ignore[attr-defined]
-    else:
-        # ⚠️ "/select," 与路径必须是**两个参数**：合成一个参数会被当成
-        #    名为 "/select,<file>" 的文件名，资源管理器只弹"找不到"。
-        #    路径先 normpath 成反斜杠形态——explorer 对正斜杠的 /select
-        #    支持不稳（实测会打开库视图而不是定位文件）。
-        subprocess.Popen(
-            ["explorer", "/select,", os.path.normpath(str(target))]
-        )
-    return True
+        return _open_directory(target)
+    return _reveal_file(target)
 
 
 def reveal_dir(path) -> bool:
@@ -51,12 +150,15 @@ def reveal_dir(path) -> bool:
     统计值），不给用户弹一个"找不到"的失败框——导出明明成功了。
 
     用户 2026-10-16：「导出成功后，打开相应的目录」。
+
+    ⚠️ **跨平台**（2026-12-01，与 :func:`reveal_in_explorer` 同批）：以前是
+    裸 ``os.startfile``——Windows 专属，Linux 上 ``AttributeError``。现在统一
+    走 :func:`_open_directory`（``os.startfile`` / ``open`` / ``xdg-open``）。
     """
     target = Path(path)
     if not target.is_dir():
         return False
-    os.startfile(str(target))  # type: ignore[attr-defined]
-    return True
+    return _open_directory(target)
 
 
 # 页缩略图（thumbnails/source 等）的最长边；256px 保证 area=1 半幅裁剪后仍清晰

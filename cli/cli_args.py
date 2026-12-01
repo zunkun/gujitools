@@ -17,13 +17,14 @@ File: cli/cli_args.py
 所有默认值统一在 CommandArgs._build_args 中维护，此处不设 default。
 """
 
-import sys
 import argparse
+import sys
 from pathlib import Path
 
 from cli.config_io import ConfigError
 from core.command_spec import REMBG_ALGORITHMS
-from utils.help import process_help_command, _DOC_MAP as _HELP_DOC_MAP
+from utils.help import _DOC_MAP as _HELP_DOC_MAP
+from utils.help import process_help_command
 
 
 def _rembg_algorithm_help() -> str:
@@ -252,6 +253,16 @@ class CliArgsParser:
             type=int,
             help="【后处理·可选】对最终输出整体做高斯羽化（像素，0~10），"
             "0=关闭（默认）；二值/灰度/彩色输出都会继续处理",
+        )
+        rembg_parser.add_argument(
+            "--sample",
+            type=int,
+            choices=[1, 2, 3, 4],
+            help=(
+                "【预处理·可选】取样倍数，只有 1/2/3/4 倍四档，1=不取样（默认）；"
+                "N>=2 时整页先按 N 倍插值放大再判定、出口缩回原尺寸——倍数越大，"
+                "抗锯齿能力越强，速度越慢，生成图片体积越大"
+            ),
         )
         rembg_parser.add_argument("--workers", type=int, help="线程数")
         rembg_parser.add_argument("--config", type=Path, help="配置文件路径")

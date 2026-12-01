@@ -27,8 +27,10 @@ from utils.image_utils import (
     REMBG_DEFAULT_SEAL_AREA,
     REMBG_DEFAULT_SEAL_COLOR,
     REMBG_DEFAULT_SEAL_MIN_SAT,
+    REMBG_DEFAULT_SAMPLE,
     REMBG_DEFAULT_TYPE,
     REMBG_FEATHER_MAX,
+    REMBG_SAMPLE_MAX,
 )
 from utils.rembg_algorithms import (
     ALGORITHM_KEYS,
@@ -260,6 +262,12 @@ def _validate_rembg(args) -> None:
     if feather is not None and not (0 <= int(feather) <= REMBG_FEATHER_MAX):
         raise ValueError(
             f"feather 高斯羽化半径取值范围0‑{REMBG_FEATHER_MAX}，当前={feather}"
+        )
+    sample = args.get("sample")
+    if sample is not None and not (1 <= int(sample) <= REMBG_SAMPLE_MAX):
+        raise ValueError(
+            f"sample 取样倍数取值范围1‑{REMBG_SAMPLE_MAX}（1=不取样），"
+            f"当前={sample}"
         )
 
 
@@ -599,6 +607,10 @@ COMMAND_SPECS: Dict[str, CommandSpec] = {
             "blur": REMBG_DEFAULT_BLUR,
             # 阈值后的可选高斯羽化：0 = 关闭（默认）。
             "feather": REMBG_DEFAULT_FEATHER,
+            # 取样倍数（下拉只有 1/2/3/4 四档）：1 = 不取样（默认，历史产物
+            # 不变）；N>=2 = 整页按 N 倍插值取样后去底、出口缩回原尺寸。倍数
+            # 越大抗锯齿越强、越慢、体积越大。桌面面板勾选后才生效。
+            "sample": REMBG_DEFAULT_SAMPLE,
         },
         # ⚠️ 2026-10-22 用户口径：**去掉 area / border**——「去底色直接输入图片
         #    是怎样的，直接整个图片去底色」。按框裁图不再是这一步的事，而是

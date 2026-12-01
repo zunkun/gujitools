@@ -33,6 +33,9 @@ REMBG_PREVIEW_PARAM_KEYS: tuple[str, ...] = (
     "algorithm", "window", "k",
     "type", "offset", "seal", "sealcolor", "sealarea", "sealmin_sat",
     "blur", "feather",
+    # 取样倍数（用户 2026-12-01）：面板「预处理 → 取样倍数」，1=不取样。
+    # 正式执行与预览都直接读面板的这份参数，快照口径必须一致。
+    "sample",
 )
 
 
@@ -102,6 +105,7 @@ def render_page(image_path: str, args: dict, out_dir: str | Path,
         seal_min_sat=int(args.get("sealmin_sat", 50)),
         blur=int(args.get("blur", 0)),
         feather=int(args.get("feather", 0)),
+        sampling=int(args.get("sample", 1)),
     )
     rgb = _rgb_of(final_arr)
     out_path = out_path_dir / f"{Path(image_path).stem}.png"

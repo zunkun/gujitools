@@ -373,6 +373,13 @@ REMBG_DEFAULT_BLUR = 0
 #: （抗锯齿，σ = 半径/3，过渡带约 ±半径 px）：笔画内部保持实心、背景保持
 #: 纯白，只有边界一圈出现中间灰阶；默认 0 保证历史产物逐像素不变。
 REMBG_DEFAULT_FEATHER = 0
+#: **取样倍数**（用户 2026-12-01 口径）：默认 1 = 不取样，保证历史产物逐像素
+#: 不变。N>=2 时整页先按 N·w×N·h 插值放大再做阈值/掩码计算（保留更多细节、
+#: 抗锯齿），最后把输出缩回原尺寸 w×h 保存。倍数越大抗锯齿能力越强、速度越慢、
+#: 产物体积越大（面板「预处理 → 取样倍数」，下拉只有 1/2/3/4 四档）。
+REMBG_DEFAULT_SAMPLE = 1
+#: 取样倍数上界（命令行校验与桌面面板共用同一份）。
+REMBG_SAMPLE_MAX = 4
 #: 预处理/后处理参数上界（命令行校验与桌面滑块共用同一份）。
 REMBG_BLUR_MAX = 10
 REMBG_FEATHER_MAX = 10
@@ -426,6 +433,7 @@ def rembg_page(
     seal_min_sat: int = REMBG_DEFAULT_SEAL_MIN_SAT,
     blur: int = REMBG_DEFAULT_BLUR,
     feather: int = REMBG_DEFAULT_FEATHER,
+    sampling: int = REMBG_DEFAULT_SAMPLE,
 ) -> np.ndarray:
     """整页去底色的**唯一实现**：算法算掩码 → 统一收尾。
 
@@ -450,11 +458,38 @@ def rembg_page(
             后按 alpha 混合到白底——只有掩码边界一圈出现中间灰阶，笔画内部
             与背景保持原样（1bit 存盘时会被重新二值化，羽化在 1bit 上等于
             白做）。1 ≈ 经典抗锯齿，越大边界越柔。
+        sampling: **取样倍数**（1~4，默认 1 = 不取样）。N>=2 时把 img_rgb /
+            gray 先插值放大到 N·w×N·h（INTER_CUBIC）再做阈值/掩码计算——
+            掩码判定落在原像素的 N² 个子采样点上，细节保留更多、抗锯齿更强；
+            最后把输出缩回原尺寸 w×h（INTER_AREA，等效超采样：二值掩码边界
+            得到抗锯齿灰阶）。倍数越大抗锯齿能力越强、速度越慢、产物体积越大。
+            ⚠️ 像素计参同步缩放以保持**物理语义**不变：window/blur/feather
+            ×N（覆盖同样的物理范围）、seal_area ×N²（同样的物理面积）——
+            否则"window=25"在 N 倍图上只盖住原图 1/N 的范围。
 
     返回:
-        与输入同尺寸的去底结果数组：(H, W, 3) 彩色（保留印章原色）
-        或 (H, W) 单通道。
+        与**输入**同尺寸的去底结果数组：(H, W, 3) 彩色（保留印章原色）
+        或 (H, W) 单通道——sampling>1 时内部按 N 倍计算、出口缩回 H×W。
     """
+    H_in, W_in = gray.shape
+    sample_n = max(1, min(REMBG_SAMPLE_MAX, int(sampling)))
+    if sample_n > 1:
+        # 取样入口：整页插值放大（用户 2026-12-01 口径）。cubic 对文字
+        # 边缘的重建比 area/linear 更接近原扫描的连续面，超采样判定更稳。
+        img_rgb = cv2.resize(
+            img_rgb, (W_in * sample_n, H_in * sample_n),
+            interpolation=cv2.INTER_CUBIC,
+        )
+        gray = cv2.resize(
+            gray, (W_in * sample_n, H_in * sample_n),
+            interpolation=cv2.INTER_CUBIC,
+        )
+        # 像素计参 ×N / 面积计参 ×N²：参数保持**物理语义**（覆盖同样的
+        # 原图范围），而不是在 N 倍图上取 1/N 的范围。
+        window = int(window) * sample_n
+        blur = int(blur) * sample_n
+        feather = int(feather) * sample_n
+        seal_area = int(seal_area) * sample_n * sample_n
     red_mask = None
     if enable_seal:
         red_mask, _ = extract_red_seal(img_rgb, seal_area, seal_min_sat)
@@ -474,9 +509,15 @@ def rembg_page(
         text_mask = algo.text_mask(
             mask_gray, offset=effective_offset, window=int(window), k=float(k)
         )
-    return _render_text_mask(
+    out = _render_text_mask(
         img_rgb, gray, text_mask, red_mask, seal_color, img_type, feather
     )
+    if sample_n > 1:
+        # 出口缩回原尺寸（用户口径：保存还是 w,h）。INTER_AREA 是缩小的
+        # 标准口径：N 倍掩码的 N² 个子采样点按面积加权 → 等效超采样抗锯齿，
+        # 二值边界的灰阶就是这次采样的收益所在。
+        out = cv2.resize(out, (W_in, H_in), interpolation=cv2.INTER_AREA)
+    return out
 
 
 # ---------- border 参数解析 ----------

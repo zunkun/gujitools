@@ -2116,6 +2116,8 @@ cv2 / numpy 体积大且加载慢，故在函数内延迟导入——GUI 主进�
 | REMBG_DEFAULT_SEAL_MIN_SAT | `50` |
 | REMBG_DEFAULT_BLUR | `0` |
 | REMBG_DEFAULT_FEATHER | `0` |
+| REMBG_DEFAULT_SAMPLE | `1` |
+| REMBG_SAMPLE_MAX | `4` |
 | REMBG_BLUR_MAX | `10` |
 | REMBG_FEATHER_MAX | `10` |
 
@@ -2129,7 +2131,7 @@ cv2 / numpy 体积大且加载慢，故在函数内延迟导入——GUI 主进�
 | `apply_otsu_to_region(img_rgb: np.ndarray, gray: np.ndarray, roi_box: tuple, threshold: int, enable_seal: bool, seal_color: bool, red_mask: Optional[np.ndarray], img_type: int=1) -> np.ndarray` | 对图像中指定矩形区域执行去底色处理，返回 ROI 大小的结果数组。 |
 | `apply_otsu_whole(img_rgb: np.ndarray, gray: np.ndarray, threshold: int, red_mask: Optional[np.ndarray], seal_color: bool, img_type: int=1) -> np.ndarray` | 对整张图执行去底色处理，返回与输入同尺寸的结果数组。 |
 | `preprocess_gray(gray: np.ndarray, blur: int=REMBG_DEFAULT_BLUR) -> np.ndarray` | 阈值算法之前的**可选灰度预处理**：只有一项去噪高斯模糊。 |
-| `rembg_page(img_rgb: np.ndarray, gray: np.ndarray, *, algorithm: str=REMBG_DEFAULT_ALGORITHM, offset: int=REMBG_DEFAULT_OFFSET, window: int=REMBG_DEFAULT_WINDOW, k: float=REMBG_DEFAULT_K, threshold: Optional[int]=None, img_type: int=REMBG_DEFAULT_TYPE, enable_seal: bool=REMBG_DEFAULT_ENABLE_SEAL, seal_color: bool=REMBG_DEFAULT_SEAL_COLOR, seal_area: int=REMBG_DEFAULT_SEAL_AREA, seal_min_sat: int=REMBG_DEFAULT_SEAL_MIN_SAT, blur: int=REMBG_DEFAULT_BLUR, feather: int=REMBG_DEFAULT_FEATHER) -> np.ndarray` | 整页去底色的**唯一实现**：算法算掩码 → 统一收尾。 |
+| `rembg_page(img_rgb: np.ndarray, gray: np.ndarray, *, algorithm: str=REMBG_DEFAULT_ALGORITHM, offset: int=REMBG_DEFAULT_OFFSET, window: int=REMBG_DEFAULT_WINDOW, k: float=REMBG_DEFAULT_K, threshold: Optional[int]=None, img_type: int=REMBG_DEFAULT_TYPE, enable_seal: bool=REMBG_DEFAULT_ENABLE_SEAL, seal_color: bool=REMBG_DEFAULT_SEAL_COLOR, seal_area: int=REMBG_DEFAULT_SEAL_AREA, seal_min_sat: int=REMBG_DEFAULT_SEAL_MIN_SAT, blur: int=REMBG_DEFAULT_BLUR, feather: int=REMBG_DEFAULT_FEATHER, sampling: int=REMBG_DEFAULT_SAMPLE) -> np.ndarray` | 整页去底色的**唯一实现**：算法算掩码 → 统一收尾。 |
 | `parse_border(border_value) -> Optional[List[int]]` | 解析 border 参数（像素单位），支持 CSS 风格 1~4 值写法。 |
 | `parse_border_mm(border_value, dpi: int=300) -> Optional[List[int]]` | 解析 border 参数（毫米单位），按 DPI 转换为像素。 |
 
@@ -2247,7 +2249,7 @@ cv2 / numpy 体积大且加载慢，故在函数内延迟导入——GUI 主进�
     与 ``gray`` 同尺寸的 uint8 数组；关闭时**原样返回**（不复制、不做任何
     计算），历史任务的产物因此逐像素不变。
 
-#### `rembg_page(img_rgb: np.ndarray, gray: np.ndarray, *, algorithm: str=REMBG_DEFAULT_ALGORITHM, offset: int=REMBG_DEFAULT_OFFSET, window: int=REMBG_DEFAULT_WINDOW, k: float=REMBG_DEFAULT_K, threshold: Optional[int]=None, img_type: int=REMBG_DEFAULT_TYPE, enable_seal: bool=REMBG_DEFAULT_ENABLE_SEAL, seal_color: bool=REMBG_DEFAULT_SEAL_COLOR, seal_area: int=REMBG_DEFAULT_SEAL_AREA, seal_min_sat: int=REMBG_DEFAULT_SEAL_MIN_SAT, blur: int=REMBG_DEFAULT_BLUR, feather: int=REMBG_DEFAULT_FEATHER) -> np.ndarray`
+#### `rembg_page(img_rgb: np.ndarray, gray: np.ndarray, *, algorithm: str=REMBG_DEFAULT_ALGORITHM, offset: int=REMBG_DEFAULT_OFFSET, window: int=REMBG_DEFAULT_WINDOW, k: float=REMBG_DEFAULT_K, threshold: Optional[int]=None, img_type: int=REMBG_DEFAULT_TYPE, enable_seal: bool=REMBG_DEFAULT_ENABLE_SEAL, seal_color: bool=REMBG_DEFAULT_SEAL_COLOR, seal_area: int=REMBG_DEFAULT_SEAL_AREA, seal_min_sat: int=REMBG_DEFAULT_SEAL_MIN_SAT, blur: int=REMBG_DEFAULT_BLUR, feather: int=REMBG_DEFAULT_FEATHER, sampling: int=REMBG_DEFAULT_SAMPLE) -> np.ndarray`
 
 整页去底色的**唯一实现**：算法算掩码 → 统一收尾。
 
@@ -2272,10 +2274,18 @@ CLI（``functions.rembg``）、桌面端第三步的全量执行与「实时预�
         后按 alpha 混合到白底——只有掩码边界一圈出现中间灰阶，笔画内部
         与背景保持原样（1bit 存盘时会被重新二值化，羽化在 1bit 上等于
         白做）。1 ≈ 经典抗锯齿，越大边界越柔。
+    sampling: **取样倍数**（1~4，默认 1 = 不取样）。N>=2 时把 img_rgb /
+        gray 先插值放大到 N·w×N·h（INTER_CUBIC）再做阈值/掩码计算——
+        掩码判定落在原像素的 N² 个子采样点上，细节保留更多、抗锯齿更强；
+        最后把输出缩回原尺寸 w×h（INTER_AREA，等效超采样：二值掩码边界
+        得到抗锯齿灰阶）。倍数越大抗锯齿能力越强、速度越慢、产物体积越大。
+        ⚠️ 像素计参同步缩放以保持**物理语义**不变：window/blur/feather
+        ×N（覆盖同样的物理范围）、seal_area ×N²（同样的物理面积）——
+        否则"window=25"在 N 倍图上只盖住原图 1/N 的范围。
 
 返回:
-    与输入同尺寸的去底结果数组：(H, W, 3) 彩色（保留印章原色）
-    或 (H, W) 单通道。
+    与**输入**同尺寸的去底结果数组：(H, W, 3) 彩色（保留印章原色）
+    或 (H, W) 单通道——sampling>1 时内部按 N 倍计算、出口缩回 H×W。
 
 #### `parse_border(border_value) -> Optional[List[int]]`
 

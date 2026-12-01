@@ -10,6 +10,12 @@
 默认全局 Otsu）→ 白底转透明的 PNG 写进 ``stages/rembg[~节点]``。没有预览目录、
 没有提交动作，也不按检测框裁剪（裁剪已在第二步「提交本次任务」完成）。
 
+用户 2026-12-01 口径——**取样倍数**（面板「预处理 → 取样倍数」，下拉只有
+1/2/3/4 四档）：默认不勾选 = 按 1 倍取样（历史行为）；勾选后默认 2 倍——
+整页先按 N 倍插值放大再做阈值判定、出口缩回原尺寸（``sampling``，产物仍是
+输入尺寸）。倍数越大抗锯齿能力越强、速度越慢、产物体积越大。是否取样完全
+由面板参数（``sample`` 键）决定，实时预览走同一份。
+
 每页实际使用的算法会写进任务根目录的 ``rembg_methods[~节点].json``
 （``{页名: 算法 key}``），供事后核对"这张图是按哪种方法去底色的"。
 
@@ -100,6 +106,9 @@ def _rembg_params(args: dict) -> dict:
         "seal_min_sat": int(args.get("sealmin_sat", 50)),
         "blur": int(args.get("blur", 0)),
         "feather": int(args.get("feather", 0)),
+        # 取样倍数（用户 2026-12-01 口径）：面板「预处理 → 取样倍数」勾选后
+        # 才大于 1（get_args 未勾选时恒输出 1）；1 = 不取样。
+        "sampling": max(1, int(args.get("sample", 1))),
     }
 
 
@@ -366,6 +375,8 @@ def run_rembg_stage(config: dict) -> int:
         if REMBG_WORKERS > 1:
             cv2.setNumThreads(1)
         labels = {item.key: item.label for item in ALGORITHMS}
+        sample_n = int(params.get("sampling", 1))
+        upscale_mark = f"（{sample_n}×采样）" if sample_n > 1 else ""
         executor = ThreadPoolExecutor(max_workers=REMBG_WORKERS)
         try:
             jobs = {
@@ -402,7 +413,8 @@ def run_rembg_stage(config: dict) -> int:
                     emit({
                         "type": "log", **context,
                         "message": f"去底色 {done}/{total}：{source.name} "
-                                   f"[{labels.get(algorithm, algorithm)}] → "
+                                   f"[{labels.get(algorithm, algorithm)}]"
+                                   f"{upscale_mark} → "
                                    + (name or "无输出"),
                     })
         finally:

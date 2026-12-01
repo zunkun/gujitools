@@ -48,6 +48,17 @@ def _mtime(path: Path) -> int | None:
     return path.stat().st_mtime_ns if path.is_file() else None
 
 
+def _panel_args_with_context(d, panel) -> dict:
+    """面板参数 + 实时派发注入的上下文键（boxes/algorithms）。
+
+    实时派发（``_maybe_run_live_preview`` → ``_dispatch_live_job``）会在面板
+    参数之外注入 boxes/algorithms；取样倍数（``sample``）是面板自己的键，
+    get_args 原生带着。台账快照取的是**注入后**的参数，测试比对时必须带上
+    同一套才对得齐（与上文"参考产物同一套上下文"同一理由）。
+    """
+    return panel.get_args()
+
+
 def run(ctx) -> None:
     from desktop.store.json_io import read_json
     from desktop.utils.files import list_stage_images
@@ -299,7 +310,8 @@ def run(ctx) -> None:
         #    回主线程；只等 mtime 会读到"文件已新、台账还没更新"的中间态。
         _wait(app, lambda: (
             preview.stat().st_mtime_ns > mid_mtime
-            and (d._live_done.get(stem) or {}) == d._live_snapshot(panel.get_args())
+            and (d._live_done.get(stem) or {}) == d._live_snapshot(
+                _panel_args_with_context(d, panel))
         ), timeout=40)
         d._flush_pending_offset()
         pump(app, times=4)
@@ -308,9 +320,10 @@ def run(ctx) -> None:
         ok("⚠️ 正式成品仍与预览无关（mtime 未动）",
            formal.stat().st_mtime_ns == formal_mtime_before, str(formal))
         ok("盘上台账已跟到新参数",
-           d._live_done.get(stem) == d._live_snapshot(panel.get_args()),
+           d._live_done.get(stem) == d._live_snapshot(
+               _panel_args_with_context(d, panel)),
            f"ledger={d._live_done.get(stem)} "
-           f"panel={d._live_snapshot(panel.get_args())} "
+           f"panel={d._live_snapshot(_panel_args_with_context(d, panel))} "
            f"pending={d._live_pending} "
            f"log={d.log_view.toPlainText()[-400:]}")
         ok("offset 回到 0 后从黑名单里删除",

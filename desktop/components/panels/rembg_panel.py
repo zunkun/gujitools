@@ -62,6 +62,12 @@ FEATHER_SLIDER_MAX = 10
 #: 勾选时若当前值无效要落到的默认值（保证"一勾就有可见效果"）。
 BLUR_DEFAULT_VALUE = 2
 FEATHER_DEFAULT_VALUE = 2
+#: 取样倍数档位（用户 2026-12-01 口径：**下拉只有 1/2/3/4 四档**，与
+#: ``core.command_spec._validate_rembg`` 一致）：复选框不勾选 = 1（不取样）；
+#: 勾选后可选倍数，倍数越大抗锯齿越强、越慢、体积越大。
+SAMPLE_MAX = 4
+#: 勾选「取样倍数」时的默认倍数（用户 2026-12-01 口径：勾选了默认是 2 倍）。
+SAMPLE_DEFAULT_VALUE = 2
 #: 预处理/后处理两行勾选框的固定宽度：勾选框文字长短不同，固定宽度才能让
 #: 右侧滑块与数值框上下对齐。
 PREPROCESS_CHECK_WIDTH = 92
@@ -177,6 +183,9 @@ class RembgPanel(StagePanel):
 
     高级去底色打开后，面板顶部多「预处理（可选）」（默认展开）：可勾选
     去噪模糊，只作用于阈值判定用的灰度图；不勾选时参数为 0，后端跳过。
+    还有「取样倍数」（用户 2026-12-01）：勾选后整页按 N 倍（下拉 1/2/3/4
+    四档，勾选默认 2）插值放大判定、出口缩回原尺寸（超采样抗锯齿），
+    未勾选 = 1（不取样）。
     （这里**没有锐化**：产物是二值/原灰度上色，锐化只挪掩码边界，只会让笔画
     变粗并把污渍/纸纹放大，见 ``utils/image_utils.preprocess_gray``。）
     底部多「后处理（可选）」（默认展开）：高斯羽化在二值/灰度/彩色结果之上
@@ -385,6 +394,35 @@ class RembgPanel(StagePanel):
         self._bind_slider_input(
             self.blur_slider, self.blur_input, str, self._parse_int
         )
+
+        # 取样倍数（用户 2026-12-01）：勾选后整页按 N 倍插值判定、出口缩回
+        # 原尺寸（超采样抗锯齿）；未勾选 = 1（不取样），勾选时默认 2 倍。
+        self.sample_check = CheckBox("取样倍数")
+        self.sample_check.setFixedWidth(PREPROCESS_CHECK_WIDTH)
+        self.sample_check.setToolTip(
+            "整页先按 N 倍插值放大再做阈值判定、最后缩回原尺寸（超采样）："
+            "边缘细节保留更多、锯齿更少（1bit 输出存盘会重新二值化，"
+            "抗锯齿会被抹掉）"
+        )
+        # 下拉四档（用户 2026-12-01 口径：只有 1/2/3/4），勾选时默认 2。
+        self.sample_combo = combo_box([str(n) for n in range(1, SAMPLE_MAX + 1)])
+        self.sample_combo.setCurrentText(str(SAMPLE_DEFAULT_VALUE))
+        self.sample_combo.setToolTip("取样倍数（1~4）")
+        sample_row, self._sample_effect = self._sample_row(
+            self.sample_check, self.sample_combo
+        )
+        self.preprocess_section.add_row(sample_row)
+        # 提示（用户口径：选项后面带一句代价说明）。
+        sample_hint = QLabel("倍数越大，抗锯齿能力越强，速度越慢，生成图片体积越大")
+        sample_hint.setFont(ui_font(T.SIZE_CAPTION))
+        sample_hint.setWordWrap(True)
+        hint_palette = sample_hint.palette()
+        hint_palette.setColor(QPalette.ColorRole.WindowText, QColor(T.NEUTRAL))
+        sample_hint.setPalette(hint_palette)
+        self.preprocess_section.add_row(sample_hint)
+        self.sample_check.toggled.connect(self._sync_sample_controls)
+        self._sync_sample_controls()
+
         form.addRow(self.preprocess_section)
         self.preprocess_section.set_expanded(True)
         self._sync_preprocess_controls()
@@ -520,6 +558,46 @@ class RembgPanel(StagePanel):
         outer.addWidget(controls, 1)
         return row, effect
 
+    def _sample_row(self, check: CheckBox, combo):
+        """一行「勾选开关 + 倍数下拉」，返回（行控件, 置灰用的效果）。
+
+        与 :meth:`_preprocess_row` 同款（勾选框保持清晰可读，不透明度只加在
+        下拉一侧）；倍数只有 1/2/3/4 四档，下拉比手填整数更不容易填错。
+        """
+        controls = QWidget()
+        inner = QHBoxLayout(controls)
+        inner.setContentsMargins(0, 0, 0, 0)
+        inner.setSpacing(8)
+        combo.setFixedWidth(84)
+        inner.addWidget(combo)
+        inner.addStretch(1)
+        effect = QGraphicsOpacityEffect(controls)
+        effect.setOpacity(1.0)
+        controls.setGraphicsEffect(effect)
+
+        row = QWidget()
+        outer = QHBoxLayout(row)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(8)
+        outer.addWidget(check)
+        outer.addWidget(controls, 1)
+        return row, effect
+
+    def _sample_value(self) -> int:
+        """倍数下拉的**合法**值（1~4）；异常回落勾选默认 2。"""
+        try:
+            value = int(self.sample_combo.currentText())
+        except (TypeError, ValueError):
+            return SAMPLE_DEFAULT_VALUE
+        return min(max(value, 1), SAMPLE_MAX)
+
+    def _sync_sample_controls(self, *_args) -> None:
+        """取样倍数开关变化时，决定倍数下拉是否可调。"""
+        enabled = self.sample_check.isChecked()
+        self.sample_combo.setEnabled(enabled)
+        self._sample_effect.setOpacity(1.0 if enabled else 0.36)
+        self._update_preprocess_summary()
+
     def _sync_preprocess_controls(self, *_args) -> None:
         """去噪模糊开关变化时，决定半径滑块/输入框是否可调。"""
         enabled = self.blur_check.isChecked()
@@ -533,6 +611,8 @@ class RembgPanel(StagePanel):
         parts = []
         if self.blur_check.isChecked():
             parts.append(f"模糊 {self.blur_slider.value()}px")
+        if self.sample_check.isChecked():
+            parts.append(f"取样 {self._sample_value()}×")
         self.preprocess_section.set_summary(" · ".join(parts))
 
     # ---------------------------------------------------- 高级去底色（设置开关）
@@ -791,6 +871,13 @@ class RembgPanel(StagePanel):
                 if advanced and self.blur_check.isChecked()
                 else 0
             ),
+            # 取样倍数：未勾选 = 1（不取样，历史行为）；勾选后取输入框的
+            # 合法档位（1/2/3/4）。同样受「高级去底色」开关约束。
+            "sample": (
+                self._sample_value()
+                if advanced and self.sample_check.isChecked()
+                else 1
+            ),
             # 羽化作用于最终结果，与输出类型/印章设置无关。
             "feather": (
                 self.feather_slider.value()
@@ -842,6 +929,15 @@ class RembgPanel(StagePanel):
         )
         self.blur_input.setText(str(self.blur_slider.value()))
         self._sync_preprocess_controls()
+        # 取样倍数：老任务没有这个键 ⇒ 默认 1（不勾选、不取样）。
+        sample = min(
+            max(int(default_for(parameters, d, "sample") or 1), 1), SAMPLE_MAX
+        )
+        self.sample_check.setChecked(sample > 1)
+        self.sample_combo.setCurrentText(
+            str(sample if sample > 1 else SAMPLE_DEFAULT_VALUE)
+        )
+        self._sync_sample_controls()
         # 后处理（羽化）：老任务没有这个键 ⇒ 默认 0（不勾选）。
         feather = int(default_for(parameters, d, "feather") or 0)
         self.feather_check.setChecked(feather > 0)

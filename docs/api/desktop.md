@@ -3474,6 +3474,8 @@ print 面板「位置」「文字方向」的固定取值（由 PrintFormMixin �
 | FEATHER_SLIDER_MAX | `10` |
 | BLUR_DEFAULT_VALUE | `2` |
 | FEATHER_DEFAULT_VALUE | `2` |
+| SAMPLE_MAX | `4` |
+| SAMPLE_DEFAULT_VALUE | `2` |
 | PREPROCESS_CHECK_WIDTH | `92` |
 
 ### `class RembgPanel(StagePanel)`
@@ -3482,6 +3484,9 @@ print 面板「位置」「文字方向」的固定取值（由 PrintFormMixin �
 
 高级去底色打开后，面板顶部多「预处理（可选）」（默认展开）：可勾选
 去噪模糊，只作用于阈值判定用的灰度图；不勾选时参数为 0，后端跳过。
+还有「取样倍数」（用户 2026-12-01）：勾选后整页按 N 倍（下拉 1/2/3/4
+四档，勾选默认 2）插值放大判定、出口缩回原尺寸（超采样抗锯齿），
+未勾选 = 1（不取样）。
 （这里**没有锐化**：产物是二值/原灰度上色，锐化只挪掩码边界，只会让笔画
 变粗并把污渍/纸纹放大，见 ``utils/image_utils.preprocess_gray``。）
 底部多「后处理（可选）」（默认展开）：高斯羽化在二值/灰度/彩色结果之上
@@ -13666,6 +13671,12 @@ rembg 阶段执行器：**一步**完成整图去底色并直接落成品图。
 默认全局 Otsu）→ 白底转透明的 PNG 写进 ``stages/rembg[~节点]``。没有预览目录、
 没有提交动作，也不按检测框裁剪（裁剪已在第二步「提交本次任务」完成）。
 
+用户 2026-12-01 口径——**取样倍数**（面板「预处理 → 取样倍数」，下拉只有
+1/2/3/4 四档）：默认不勾选 = 按 1 倍取样（历史行为）；勾选后默认 2 倍——
+整页先按 N 倍插值放大再做阈值判定、出口缩回原尺寸（``sampling``，产物仍是
+输入尺寸）。倍数越大抗锯齿能力越强、速度越慢、产物体积越大。是否取样完全
+由面板参数（``sample`` 键）决定，实时预览走同一份。
+
 每页实际使用的算法会写进任务根目录的 ``rembg_methods[~节点].json``
 （``{页名: 算法 key}``），供事后核对"这张图是按哪种方法去底色的"。
 
@@ -19750,7 +19761,7 @@ qfluent 的 ``enableTransparentBackground()`` 帮不上忙——它必须在
 
 | 函数 | 说明 |
 | --- | --- |
-| `reveal_in_explorer(path) -> bool` | 在 Windows 资源管理器里打开 ``path`` 的位置（2026-10-11 用户需求）。 |
+| `reveal_in_explorer(path) -> bool` | 在系统文件管理器里打开 ``path`` 的位置（2026-10-11 用户需求）。 |
 | `reveal_dir(path) -> bool` | 导出收尾用：把 ``path`` **当目录**打开（不存在/不是目录都不弹）。 |
 | `set_producing_marker(directory, on: bool) -> None` | 写/删「这个目录正有人在填」的在场标记（**永不抛**）。 |
 | `task_extract_pages_dir(pdf_path) -> Path \| None` | 任务目录里**已提取的整页图**目录；不是任务目录里的源文件就返回 None。 |
@@ -19786,10 +19797,15 @@ qfluent 的 ``enableTransparentBackground()`` 帮不上忙——它必须在
 
 #### `reveal_in_explorer(path) -> bool`
 
-在 Windows 资源管理器里打开 ``path`` 的位置（2026-10-11 用户需求）。
+在系统文件管理器里打开 ``path`` 的位置（2026-10-11 用户需求）。
 
-- ``path`` 是**文件**：打开它所在目录并**选中**该文件（``explorer /select,``）；
+- ``path`` 是**文件**：打开它所在目录并**选中**该文件；
 - ``path`` 是**目录**：直接打开这个目录。
+
+⚠️ **按平台分流**（2026-12-01 用户在 Linux 上报「右键定位图片资源报错」；
+原实现是纯 Windows 的）：Windows ``explorer /select,``；macOS ``open -R``；
+Linux 先走 dbus ``FileManager1.ShowItems``（能选中），不行退 ``xdg-open``
+只开所在目录。
 
 返回是否真的发起了打开——路径不存在时为 ``False``，调用方不必再判存在性。
 
@@ -19803,6 +19819,10 @@ qfluent 的 ``enableTransparentBackground()`` 帮不上忙——它必须在
 统计值），不给用户弹一个"找不到"的失败框——导出明明成功了。
 
 用户 2026-10-16：「导出成功后，打开相应的目录」。
+
+⚠️ **跨平台**（2026-12-01，与 :func:`reveal_in_explorer` 同批）：以前是
+裸 ``os.startfile``——Windows 专属，Linux 上 ``AttributeError``。现在统一
+走 :func:`_open_directory`（``os.startfile`` / ``open`` / ``xdg-open``）。
 
 #### `set_producing_marker(directory, on: bool) -> None`
 
