@@ -43,6 +43,8 @@ class DetailControlsMixin(DetailViewHost):
         block.setSpacing(T.SPACE_SM)
         block.addWidget(SectionTitle("执行记录"))
         self.history_caption = CaptionLabel("历史执行配置（选择后回填到表单）")
+        # 控制列所有提示文案一律自动换行（用户 2026-12-01）：不许撑宽面板
+        self.history_caption.setWordWrap(True)
         apply_to(self.history_caption, T.SIZE_CAPTION, color=T.INK_FAINT)
         block.addWidget(self.history_caption)
         self.history_combo = self._make_history_combo()
@@ -50,6 +52,7 @@ class DetailControlsMixin(DetailViewHost):
         control.addWidget(self.history_block)
 
         self.stage_status = CaptionLabel("未执行")
+        self.stage_status.setWordWrap(True)  # 状态文案（如「产物需要重新生成」）窄面板下折行
         apply_to(self.stage_status, T.SIZE_CAPTION, color=T.INK_SOFT)
         control.addWidget(self.stage_status)
         # 细进度条：只表达"执行到多少页"，不抢视觉
@@ -71,11 +74,11 @@ class DetailControlsMixin(DetailViewHost):
         self.submit_button = PrimaryPushButton(FIF.ACCEPT, SUBMIT_TEXT)
         self.submit_button.setFixedHeight(36)
         self.submit_button.setToolTip(
-            "把检测出的每个文本框裁成一张图，交给下一步去底色"
+            "把检测出的每个版框裁成一张图，交给下一步去底色"
         )
         self.submit_button.clicked.connect(self.run_submit)
         self.submit_button.setVisible(False)
-        # 「检测文本框 / 分割图片」并排一行：它们是同一步骤的前后两跳
+        # 「检测版框 / 分割图片」并排一行：它们是同一步骤的前后两跳
         # （先出框、再裁图），竖着堆叠会让人误以为是两个步骤。
         # ⚠️ 没有提交按钮的步骤（1/3/4）只有 run_button 可见，stretch=1 让它
         #    自动占满整行，视觉与并排前一致。

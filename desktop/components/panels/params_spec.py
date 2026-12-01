@@ -102,7 +102,7 @@ EXTRACT_DEFAULTS: dict = _base("extract", pages="")
 # 不裁图，裁剪发生在桌面「提交本次任务」）。
 #
 # - ``mode``：``"auto"`` 自动识别（可调 YOLO）/ ``"manual"`` 人工标注（只画框）；
-# - ``reuse_prev``：人工标注下「自动使用上一个文本框标注」，默认**勾选**。
+# - ``reuse_prev``：人工标注下「自动使用上一个版框标注」，默认**勾选**。
 #
 # ⚠️ 它们是**任务级**参数（用户 2026-11-16）：默认值在这里，但用户改过之后
 #    存在 ``tasks/<任务号>/ui.json``（``store.load_detect_mode`` /

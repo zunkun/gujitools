@@ -209,7 +209,7 @@ def _check_node_names_unique(ok) -> None:
 
     背景（2026-10-05 实际踩到）：``detect_submit`` 与 ``detect`` 共用同一份
     :class:`StepSpec`，节点名直接取 ``spec.stage_name()`` 时两者都叫
-    「检测文本框」——用户在图上根本分不清哪个是"检测"、哪个是"提交定稿"。
+    「检测版框」——用户在图上根本分不清哪个是"检测"、哪个是"提交定稿"。
     修法是节点名一律走 ``ports.stage_label()``（那里对 ``detect_submit`` 有
     独立文案）。这条断言就是钉死那个修法，别让将来有人"简化"回spec 取名。
     """

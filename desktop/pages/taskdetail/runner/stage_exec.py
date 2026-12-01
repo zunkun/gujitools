@@ -78,7 +78,7 @@ class StageExecMixin:
             # ⚠️⚠️ 判据是"**这一步需要的输入**齐不齐"，**不是"有没有 PDF"**
             # （用户 2026-10-06：非提取节点做第一个节点时该提醒上传图片）：
             #   · 流程第一步是 extract ⇒ 要源 PDF，没就催"补 PDF"；
-            #   · 流程第一步是「检测文本框」这类不吃 PDF 的 ⇒ 输入是入口图片
+            #   · 流程第一步是「检测版框」这类不吃 PDF 的 ⇒ 输入是入口图片
             #     目录（``stages/input/``），**有图就能跑**，哪怕整个任务压根
             #     没有 PDF。此前这里写死 ``not self.source_path``，于是那种
             #     任务图都放好了也点不动（守卫比流程还严）。
@@ -369,6 +369,15 @@ class StageExecMixin:
                 )
                 if boxes_path is not None:
                     args["_boxes_path"] = str(boxes_path)
+                # 取样倍率相对原图（用户 2026-12-01 口径）：上游「提取图片」
+                # zoom >= 2 时图已放大过，等于提取时隐式指定了取样倍率 1——
+                # 此处强制覆盖为 1（面板此时也已锁定；这里兜底保证正式产物
+                # 不因面板刷新滞后而跑错）。判据唯一来源 store。
+                _zoom = self.store.upstream_extract_zoom(
+                    self.task_id, node, self.imposition_effective()
+                )
+                if _zoom is not None and float(_zoom) >= 2.0:
+                    args["sample"] = 1
             else:
                 # detect 的输出目录解析会在 output 后追加默认子目录名（detect）
                 args["output"] = str(self.store.task_dir(self.task_id) / "stages")

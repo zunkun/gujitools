@@ -124,7 +124,7 @@ def run(st: Any) -> None:
     # 单选：勾另一个 ⇒ 只留一个；派生图跟着换
     st.panel._stage_boxes["detect"].setChecked(True)
     ok(
-        "面板：勾「检测文本框」⇒ 单选（别的自动灭）+ 图从检测开始",
+        "面板：勾「检测版框」⇒ 单选（别的自动灭）+ 图从检测开始",
         st.panel.current_stage() == "detect"
         and [k for k, b in st.panel._stage_boxes.items() if b.isChecked()] == ["detect"]
         and st.panel.current_diagram().stage_order()
@@ -179,7 +179,7 @@ def run(st: Any) -> None:
         st.panel.current_stage() == "detect",
         st.panel.current_stage(),
     )
-    # 任务节点列：tid_a 在第 0 行，显示它已完成的「检测文本框」
+    # 任务节点列：tid_a 在第 0 行，显示它已完成的「检测版框」
     node_texts_a = [
         l.text() for l in st.panel.member_table.cellWidget(0, 2).findChildren(QLabel)
     ]

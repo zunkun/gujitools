@@ -76,7 +76,7 @@ class ProgressUiMixin:
         ⚠️ 为什么要合并：执行阶段每来一行日志就 ``log_view.append`` 一次 =
         一次文档布局 + 一次状态条刷新；逐页打印的阶段一秒能来几十上百行，
         主线程就在这两件事上被拖住，界面看着就是"卡"（用户报的
-        「检测文本框执行过程中页面卡顿」）。合并成一次
+        「检测版框执行过程中页面卡顿」）。合并成一次
         ``append("\\n".join(lines))`` 后，这批行只付一次布局与一次刷新。
 
         见 :class:`desktop.ui.log_throttle.LogCoalescer`，

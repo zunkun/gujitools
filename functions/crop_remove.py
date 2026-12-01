@@ -2,10 +2,10 @@
 File: functions/crop_remove.py
 复合流程：裁剪（基于检测）+ 去底色（Otsu / 红色印章保留）。
 
-与 crop 共享「检测文本框 → 逐框裁剪」规则（继承 TextRegionProcessor），
+与 crop 共享「检测版框 → 逐框裁剪」规则（继承 TextRegionProcessor），
 区别是 ROI 做 Otsu 二值化去底色，并支持印章保留。
 
-- 检测出几个文本框就裁几张图（半幅 -l/-r，整幅用页名）；
+- 检测出几个版框就裁几张图（半幅 -l/-r，整幅用页名）；
 - `border` 控制空白边界（详见 TextRegionProcessor）；
 - 额外参数：offset / type / seal / sealcolor / sealarea / sealmin_sat。
 
@@ -107,7 +107,7 @@ class CropRemoveFunction(TextRegionProcessor):
         }
 
     def _process_roi(self, img_bgr, box, ctx):
-        """对单个文本框区域应用 Otsu 去底色。"""
+        """对单个版框区域应用 Otsu 去底色。"""
         return utils.apply_otsu_to_region(
             ctx["img_rgb"],
             ctx["gray"],

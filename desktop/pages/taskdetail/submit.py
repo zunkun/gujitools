@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
-"""任务详情页的「提交本次任务」控制器（第二步「检测文本框」专用）。
+"""任务详情页的「提交本次任务」控制器（第二步「检测版框」专用）。
 
 2026-10-22 口径（用户）：
 
-> 检测文本框……增加「提交本次任务」，图片按照检测框切割处理。提交任务，本步骤
+> 检测版框……增加「提交本次任务」，图片按照检测框切割处理。提交任务，本步骤
 > 才算是执行完毕，才能转入下一阶段。
 >
 > 去底色步骤……「生成预览」改成「执行去底色」，直接去底色到 rembg，
@@ -14,7 +14,7 @@
 ==========================  ==========================  ==========================
 步骤                         第一个动作（主按钮）          第二个动作（提交）
 ==========================  ==========================  ==========================
-检测文本框                    「检测文本框」：只出框        「提交本次任务」：逐框裁图 → stages/detect
+检测版框                    「检测版框」：只出框        「提交本次任务」：逐框裁图 → stages/detect
 ==========================  ==========================  ==========================
 
 ⚠️ 2026-11-16 起第二步有两种**识别方式**（「自动识别 / 人工标注」，见
@@ -72,8 +72,8 @@ def missing_labels_message(labels) -> str:
     if total > len(shown):
         pages += f" 等 {total} 页"
     return (
-        f"有 {total} 页还没有标注文本框：{pages}。\n\n"
-        "这些页面提交后没有可裁的文本框（下游会缺这几页）。\n"
+        f"有 {total} 页还没有标注版框：{pages}。\n\n"
+        "这些页面提交后没有可裁的版框（下游会缺这几页）。\n"
         "「继续标注」回去把框画完；「执行任务」按现在的标注直接裁图。"
     )
 
@@ -131,7 +131,7 @@ class SubmitMixin:
         _boxes_write_path: Callable[[], Any]
         _page_width_of: Callable[..., int]
 
-    #: 第二步「识别文本框」：检测结果只取决于图片与模型（识别方式、沿用上一页
+    #: 第二步「识别版框」：检测结果只取决于图片与模型（识别方式、沿用上一页
     #: 都不影响已经落盘的框），所以没有任何参数要进 preview 键。
     DETECT_PREVIEW_PARAM_KEYS = ()
     #: 影响提交产物的参数：**现在一个都没有**——裁图几何完全由 ``boxes.json``
@@ -287,7 +287,7 @@ class SubmitMixin:
         return profile_book(pages)
 
     def _submit_entries(self) -> list[dict]:
-        """第二步的提交条目：源页按文本框逐框裁图。
+        """第二步的提交条目：源页按版框逐框裁图。
 
         全书级判定（单栏书 / 页宽 / 指定左右）与框都**一次读盘**：
         ``plan_detect_submit_entries`` 会遍历整本 manifest 逐页回调，逐页走
@@ -396,9 +396,9 @@ class SubmitMixin:
         self.run_detect_submit()
 
     def run_detect_submit(self) -> None:
-        """第二步提交：把文本框逐框裁成下一步要的图 → ``stages/detect``。
+        """第二步提交：把版框逐框裁成下一步要的图 → ``stages/detect``。
 
-        自动识别：前提是最近一次「检测文本框」成功（没检测就没框可裁）。
+        自动识别：前提是最近一次「检测版框」成功（没检测就没框可裁）。
         人工标注：没有那次运行，框是用户自己画的 ⇒ 只要求页面清单非空，
         且提交前先查一遍**有没有漏标注的页**（用户 2026-11-16 第 4 条）。
         """
@@ -436,7 +436,7 @@ class SubmitMixin:
         if panel is None:
             self._toast(
                 "warning", "这一步不在流程里",
-                "当前任务的流程图里没有「检测文本框」，请先在「查看 / 编辑流程」"
+                "当前任务的流程图里没有「检测版框」，请先在「查看 / 编辑流程」"
                 "里把它加回来。",
             )
             return
@@ -452,8 +452,8 @@ class SubmitMixin:
             detect_state = self._node_stage_state("detect")["status"]
             if detect_state != "success":
                 self._toast(
-                    "warning", "请先检测文本框",
-                    "「检测文本框」执行成功后才能分割图片"
+                    "warning", "请先检测版框",
+                    "「检测版框」执行成功后才能分割图片"
                     + ("" if detect_state == "pending" else
                        f"（当前状态：{STATUS_LABELS.get(detect_state, detect_state)}）"),
                 )
@@ -475,7 +475,7 @@ class SubmitMixin:
             # （2026-11-16 起不补框，没框＝不出图）。人工标注时后者更常见，
             # 提示要说得出来，否则用户会以为程序坏了。
             self._toast(
-                "warning", "没有可裁剪的文本框",
+                "warning", "没有可裁剪的版框",
                 "页面清单里没有能读取的图片，请检查上一步的产物；"
                 "如果图片都在，那就是**还没有任何页面画了框**——"
                 "请先在预览里标注，再提交。",
@@ -548,7 +548,7 @@ class SubmitMixin:
     def _update_submit_button(self, running: bool) -> None:
         """「提交本次任务」按钮：只在第二步显示，其余步骤隐藏。
 
-        ⚠️ 顺带同步主按钮（「检测文本框」）的显隐：人工标注方式下它不显示。
+        ⚠️ 顺带同步主按钮（「检测版框」）的显隐：人工标注方式下它不显示。
         放在这里是因为本方法在**每次切步骤/执行权变化**时都会被调一次
         （``_update_run_buttons`` → 本方法），是最全的刷新点；离开第二步时
         也正好由它把主按钮还原回来。
@@ -568,7 +568,7 @@ class SubmitMixin:
 
         门槛按**识别方式**分岔（用户 2026-11-16）：
 
-        - 自动识别：最近一次「检测文本框」成功后才可用；
+        - 自动识别：最近一次「检测版框」成功后才可用；
         - 人工标注：**不看那次运行**（压根不调 YOLO），有页面就能提交——
           漏画的页在点下去时再查（``_confirm_missing_labels``）。
         """
@@ -590,32 +590,32 @@ class SubmitMixin:
         elif not manual and preview_state != "success":
             version = NO_PREVIEW
             tip = (
-                f"上次「检测文本框」{STATUS_LABELS.get(preview_state, preview_state)}，"
+                f"上次「检测版框」{STATUS_LABELS.get(preview_state, preview_state)}，"
                 "请重新执行并成功后再分割图片"
                 if preview_state in ("failed", "cancelled")
-                else "请先点击「检测文本框」，执行成功后才能分割图片"
+                else "请先点击「检测版框」，执行成功后才能分割图片"
             )
         else:
             version = self._submit_version_state("detect")
             tip = {
                 NEW_VERSION: (
                     "检测框有改动（或还没提交过），请点击「分割图片」"
-                    "把文本框内容裁出来交给下一步"
+                    "把版框内容裁出来交给下一步"
                     if not manual else
                     "标注有改动（或还没提交过），请点击「分割图片」"
-                    "把文本框内容裁出来交给下一步（没画框的页会先提示）"
+                    "把版框内容裁出来交给下一步（没画框的页会先提示）"
                 ),
-                PREVIEW_STALE: "检测结果已过期，请先重新「检测文本框」再提交",
+                PREVIEW_STALE: "检测结果已过期，请先重新「检测版框」再提交",
                 UP_TO_DATE: "已提交：下一步（图片去底色）拿到的是这次裁好的图；"
                             "改框后需再次提交",
-                NO_PREVIEW: "请先点击「检测文本框」，执行成功后才能分割图片",
+                NO_PREVIEW: "请先点击「检测版框」，执行成功后才能分割图片",
             }[version]
         self._apply_submit_state(version, tip, {
             NEW_VERSION: (
                 "● 有新版本待提交（标注有改动，或还没提交）" if manual
                 else "● 有新版本待提交（检测框有改动，或还没提交）"
             ),
-            PREVIEW_STALE: "● 检测结果已过期，请重新「检测文本框」后再提交",
+            PREVIEW_STALE: "● 检测结果已过期，请重新「检测版框」后再提交",
             UP_TO_DATE: "已提交：下一步已能用这次裁好的图",
         })
 

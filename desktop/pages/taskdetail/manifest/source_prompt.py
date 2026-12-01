@@ -101,7 +101,7 @@ class ManifestSourcePromptMixin:
         "文件丢了"——文件丢了是另一条错误提示，不该混进这条）。
 
         ⚠️ "缺 PDF"与"缺入口图片"是**两件不同的事**（用户 2026-10-06）：
-        自定义流程把「检测文本框」放第一步时压根不碰 PDF，这时该催的是
+        自定义流程把「检测版框」放第一步时压根不碰 PDF，这时该催的是
         "往输入目录放图"。合并判据见 :meth:`_missing_input_kind`。
         """
         if self.source_path is not None:
@@ -112,7 +112,7 @@ class ManifestSourcePromptMixin:
         """这个任务**现在缺入口图片吗**（该催用户上传图）。
 
         场景（用户 2026-10-06）：「非图片提取节点如果做第一个节点」——自定义
-        流程第一步是「检测文本框」这类**不吃 PDF** 的步骤，它的 ``pages`` 输入
+        流程第一步是「检测版框」这类**不吃 PDF** 的步骤，它的 ``pages`` 输入
         沿图回溯不到上游，回落到入口图片目录 ``stages/input/``
         （见 :func:`desktop.steps.ports.resolve_input_with_entry`）。那个目录
         空着的话，第一步就无从下手——而界面一点提示都没有，用户只能对着空的
@@ -221,7 +221,7 @@ class ManifestSourcePromptMixin:
         insert = getattr(self, "insert_button", None)
         insert_dir = getattr(self, "insert_dir_button", None)
         # ⚠️ **所有"缺输入"的表现都读这一个判据**（``_missing_input_kind``）。
-        #    缺的不只是 PDF：自定义流程第一步是「检测文本框」时该催的是
+        #    缺的不只是 PDF：自定义流程第一步是「检测版框」时该催的是
         #    "上传图片"（用户 2026-10-06），那时高亮的必须是**图片按钮**。
         kind = self._missing_input_kind()
         entry_kind = self._entry_input_kind()
@@ -286,7 +286,7 @@ class ManifestSourcePromptMixin:
           **不显示**图片入口；
         - 入口不是某一步 ⇒ 那一步的查看器**不存在**这些输入控件（规则③），
           它的输入来自上游产物；
-        - 入口是「检测文本框」这类吃图的 ⇒ 只有它的查看器亮出「＋/📁」。
+        - 入口是「检测版框」这类吃图的 ⇒ 只有它的查看器亮出「＋/📁」。
 
         ⚠️ 步骤→查看器走 ``StepSpec.preview_attr``（与方向键翻页同一份映射），
         这里别再写第二份 ``stage → 控件属性名`` 表。

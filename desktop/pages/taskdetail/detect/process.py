@@ -22,10 +22,10 @@ else:
 class DetectProcessMixin(DetectHost):
     """手动触发单页检测、进程生命周期与 JSON Lines 输出解析。"""
     def _detect_current_page(self) -> None:
-        """手动触发当前页的检测文本框（YOLO 子进程，重负载）。
+        """手动触发当前页的检测版框（YOLO 子进程，重负载）。
 
         ⚠️ 2026-11-16 起**没有界面入口了**：用户要求去掉面板上的「检测本页」，
-        检测统一走底部「检测文本框」主按钮那条批处理。这条单页路径保留原样
+        检测统一走底部「检测版框」主按钮那条批处理。这条单页路径保留原样
         （自测 ``detect_boxes`` 用它驱动一次检测；要彻底删掉得连带
         ``detect_process`` / ``_start_detect`` / run-claim 的「单页检测」分支
         一起清），别在别处再给它接按钮。
@@ -50,7 +50,7 @@ class DetectProcessMixin(DetectHost):
         # 但步骤在跑时必须拦住，那种情况下再塞一个检测只会两个 torch 抢内存。
         if not self._acquire_run("单页检测", replace=("单页检测",)):
             return
-        self.detect_viewer.info_label.setText("正在检测文本框位置...")
+        self.detect_viewer.info_label.setText("正在检测版框位置...")
         self.detect_cache[key] = None  # 防止重复派发
         self._start_detect(path)
 

@@ -20,7 +20,7 @@ def run(ctx) -> None:
 
     d.set_task(tid)
     # ⚠️ 增删在**当前步骤**的清单上做（B 方案：清单按步骤 + 节点分文件）。
-    #    先切到第二步（检测文本框），后面读写的也是它那一份
+    #    先切到第二步（检测版框），后面读写的也是它那一份
     #    ``pages.detect.json``——用无作用域的 ``load_pages(tid)`` 读到的是
     #    「图片提取」那份 ``pages.json``，断言会假红。
     d._select_stage(1)

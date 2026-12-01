@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""检测文本框独立页的骨架、左右两栏与识别方式（从原 ``page.py`` 拆出）。"""
+"""检测版框独立页的骨架、左右两栏与识别方式（从原 ``page.py`` 拆出）。"""
 
 from __future__ import annotations
 
@@ -113,7 +113,7 @@ class CoreMixin:
         panel.box_kind_changed.connect(self._on_box_kind_changed)
         panel.delete_box_requested.connect(self._delete_selected_box)
         # 识别方式切换：人工标注不调 YOLO ⇒ 藏执行按钮（_sync_detect_mode_ui
-        # 的单机版）；「自动使用上一个文本框标注」勾选随切随记。
+        # 的单机版）；「自动使用上一个版框标注」勾选随切随记。
         panel.mode_changed.connect(self._on_detect_mode_changed)
         panel.reuse_prev_changed.connect(self._on_reuse_prev_changed)
         self._reuse_prev = panel.reuse_prev.isChecked()
@@ -170,18 +170,18 @@ class CoreMixin:
     # ------------------------------------------------- 识别方式（人工标注）
     #
     # 与任务详情页 ``_sync_detect_mode_ui`` 同口径：人工标注 = **完全不调
-    # YOLO**，执行按钮隐藏，逐页自己画框；「自动使用上一个文本框标注」只在
+    # YOLO**，执行按钮隐藏，逐页自己画框；「自动使用上一个版框标注」只在
     # 人工标注下有意义。
 
     def _on_detect_mode_changed(self, mode: str) -> None:
         """识别方式变了：记下现值并按模式显隐执行按钮（单机版状态机）。"""
         self._detect_mode = "manual" if mode == "manual" else "auto"
         self.control.set_run_visible(self._detect_mode == "auto")
-        # 有源时把状态行纠正过来：人工标注下"点击「检测文本框」"是误导
+        # 有源时把状态行纠正过来：人工标注下"点击「检测版框」"是误导
         # （按钮已经藏了，交付走手绘 + 导出）。
         if self.control.source() is not None:
             if self._detect_mode == "manual":
-                self.status("人工标注：逐页手绘文本框，画完用「导出」交付", "info")
+                self.status("人工标注：逐页手绘版框，画完用「导出」交付", "info")
             else:
                 spec = self.SPEC
                 if spec is not None:
@@ -191,7 +191,7 @@ class CoreMixin:
                     )
 
     def _on_reuse_prev_changed(self, checked: bool) -> None:
-        """「自动使用上一个文本框标注」勾选随切随记（仅人工标注下生效）。"""
+        """「自动使用上一个版框标注」勾选随切随记（仅人工标注下生效）。"""
         self._reuse_prev = bool(checked)
 
     def _carry_prev_boxes(self, path_text: str) -> None:

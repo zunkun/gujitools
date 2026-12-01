@@ -53,7 +53,7 @@ _FLOW_4_SLOTS = """<?xml version="1.0" encoding="UTF-8"?>
  id="D1" targetNamespace="http://bpmn.io/schema/bpmn">
  <bpmn:process id="P1" isExecutable="false">
   <bpmn:startEvent id="s"><bpmndi:OMNDIOSExtension/></bpmn:startEvent>
-  <bpmn:task id="a" name="检测文本框" guji:stage="detect"><bpmndi:OMNDIOSExtension/></bpmn:task>
+  <bpmn:task id="a" name="检测版框" guji:stage="detect"><bpmndi:OMNDIOSExtension/></bpmn:task>
   <bpmn:task id="b" name="图片去底色" guji:stage="rembg"><bpmndi:OMNDIOSExtension/></bpmn:task>
   <bpmn:task id="c" name="图片拼版" guji:stage="imposition"><bpmndi:OMNDIOSExtension/></bpmn:task>
   <bpmn:task id="d" name="PDF排版" guji:stage="print"><bpmndi:OMNDIOSExtension/></bpmn:task>
@@ -88,7 +88,7 @@ _FLOW_WITH_EXTRACT = """<?xml version="1.0" encoding="UTF-8"?>
  <bpmn:process id="P1" isExecutable="false">
   <bpmn:startEvent id="pdf" name="源PDF"><bpmndi:OMNDIOSExtension/></bpmn:startEvent>
   <bpmn:task id="ex" name="提取图片" guji:stage="extract"><bpmndi:OMNDIOSExtension/></bpmn:task>
-  <bpmn:task id="dt" name="检测文本框" guji:stage="detect"><bpmndi:OMNDIOSExtension/></bpmn:task>
+  <bpmn:task id="dt" name="检测版框" guji:stage="detect"><bpmndi:OMNDIOSExtension/></bpmn:task>
   <bpmn:task id="pr" name="PDF排版" guji:stage="print"><bpmndi:OMNDIOSExtension/></bpmn:task>
   <bpmn:sequenceFlow id="f1" sourceRef="pdf" targetRef="ex"/>
   <bpmn:sequenceFlow id="f2" sourceRef="ex" targetRef="dt"/>
@@ -121,7 +121,7 @@ _FLOW_DETECT_FIRST = """<?xml version="1.0" encoding="UTF-8"?>
  id="D1" targetNamespace="http://bpmn.io/schema/bpmn">
  <bpmn:process id="P1" isExecutable="false">
   <bpmn:startEvent id="s"><bpmndi:OMNDIOSExtension/></bpmn:startEvent>
-  <bpmn:task id="a" name="检测文本框" guji:stage="detect"><bpmndi:OMNDIOSExtension/></bpmn:task>
+  <bpmn:task id="a" name="检测版框" guji:stage="detect"><bpmndi:OMNDIOSExtension/></bpmn:task>
   <bpmn:task id="b" name="PDF排版" guji:stage="print"><bpmndi:OMNDIOSExtension/></bpmn:task>
   <bpmn:sequenceFlow id="f1" sourceRef="s" targetRef="a"/>
   <bpmn:sequenceFlow id="f2" sourceRef="a" targetRef="b"/>

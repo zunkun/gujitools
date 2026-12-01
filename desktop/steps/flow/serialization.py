@@ -101,7 +101,7 @@ class FlowSerializationPart:
         for stage in self.stages:
             # ⚠️ 走 ports.stage_label 而不是 spec.stage_name()：后者对
             #    ``detect_submit`` 会回落到 ``detect`` 的名字，流程图上就出现
-            #    **两个「检测文本框」**节点，用户分不清哪个是提交定稿。
+            #    **两个「检测版框」**节点，用户分不清哪个是提交定稿。
             name = ports.stage_label(stage)
             task = ET.SubElement(
                 process, _q(BPMN_NS, "task"),

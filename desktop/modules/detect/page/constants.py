@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""检测文本框独立页的常量与步骤元数据（从原 ``page.py`` 拆出）。"""
+"""检测版框独立页的常量与步骤元数据（从原 ``page.py`` 拆出）。"""
 
 from __future__ import annotations
 

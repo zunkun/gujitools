@@ -1,8 +1,8 @@
 """
 File: functions/crop.py
-裁剪功能：基于 YOLO 检测定位文本框并裁剪原图像素。
+裁剪功能：基于 YOLO 检测定位版框并裁剪原图像素。
 
-与 cropremove 共享「检测文本框 → 逐框裁剪」规则（继承 TextRegionProcessor），
+与 cropremove 共享「检测版框 → 逐框裁剪」规则（继承 TextRegionProcessor），
 但不做 Otsu 去底色，仅裁剪原始图像像素。
 """
 

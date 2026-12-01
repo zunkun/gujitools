@@ -66,7 +66,7 @@ QT_QPA_PLATFORM=offscreen python tests/gui_selftest.py
   [gui-ui-system.md](gui-ui-system.md)。
 - **左侧导航与独立模块**：主窗口中央是 `desktop/shell.py` 的壳层
   （导航栏默认折叠，点左上角菜单按钮展开）。导航条目 = 「任务管理」+ 独立任务页
-  （**5 个**：PDF/DjVu提取 / 检测文本框 / 图片去底色 / PDF排版 / 图片拼版）。
+  （**5 个**：PDF/DjVu提取 / 检测版框 / 图片去底色 / PDF排版 / 图片拼版）。
   ⚠️ 独立页注册表 `MODULES` **不是一份独立清单**：它由
   `desktop/steps/spec.py::SPECS` 里 `nav=True` 的条目经 `NAV_STEPS` 派生
   （标题/图标/顺序全部来自 spec）——新增一个模块 = 写一个包 + 加一条 spec，
@@ -92,7 +92,7 @@ QT_QPA_PLATFORM=offscreen python tests/gui_selftest.py
   `collect_result_images()` 兜底（同名只收一份、顶层优先，不删产物）。
   造 job 一律走 `kernel.job_for(spec)`，别自己拼 `command_job`。
 - **阶段**：`extract`（PDF → 图片，直接输出 `stages/extract`）、`detect`（只检测
-  文本框坐标，**不生成文件**——坐标经事件通道交给界面画框，与命令行
+  版框坐标，**不生成文件**——坐标经事件通道交给界面画框，与命令行
   `detect --save` 的落盘语义不同）、`rembg`（整页去底色）、`print`（合成 PDF）。
 - **area/border**：属于第三步 rembg，决定预览与裁剪区域；规则与 CLI
   `crop`/`cropremove` 完全一致（见 technical-spec）。

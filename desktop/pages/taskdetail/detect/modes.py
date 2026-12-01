@@ -60,7 +60,7 @@ class DetectModesMixin(DetectHost):
         return str(self._detect_arg("mode", "auto")) == "manual"
 
     def _reuse_prev_on(self) -> bool:
-        """「自动使用上一个文本框标注」是否勾选（默认勾选）。"""
+        """「自动使用上一个版框标注」是否勾选（默认勾选）。"""
         return bool(self._detect_arg("reuse_prev", True))
 
     def _on_detect_mode_changed(self, mode: str) -> None:
@@ -73,7 +73,7 @@ class DetectModesMixin(DetectHost):
             saver = getattr(self.store, "save_detect_mode", None)
             if callable(saver):
                 saver(self.task_id, mode if mode in ("auto", "manual") else "auto")
-        # 底部「检测文本框」显不显示由视图层按 mode 决定（它才知道那颗按钮）
+        # 底部「检测版框」显不显示由视图层按 mode 决定（它才知道那颗按钮）
         sync = getattr(self, "_sync_detect_mode_ui", None)
         if callable(sync):
             sync()
@@ -85,7 +85,7 @@ class DetectModesMixin(DetectHost):
             updater(getattr(self, "running_stage", None) is not None)
 
     def _on_reuse_prev_changed(self, value: bool) -> None:
-        """「自动使用上一个文本框标注」被切换 → 记住（任务级），无需重绘。"""
+        """「自动使用上一个版框标注」被切换 → 记住（任务级），无需重绘。"""
         if not self.task_id or self._panel_is_applying():
             return
         saver = getattr(self.store, "save_detect_reuse_prev", None)
@@ -97,7 +97,7 @@ class DetectModesMixin(DetectHost):
 
         三条门槛缺一不可（用户 2026-11-16）：
 
-        1. 当前是**人工标注**且「自动使用上一个文本框标注」勾着；
+        1. 当前是**人工标注**且「自动使用上一个版框标注」勾着；
         2. **上一页有标注**（至少一个真框）；
         3. **本页没有任何标注**——用户原话「不影响已经标注过的页面」，所以
            只要本页有一条框就整页跳过，**不做合并**（合并会让"删掉的框"自动
@@ -132,7 +132,7 @@ class DetectModesMixin(DetectHost):
         # 自动结果、也不该参与「整幅→半幅」的自动修正。
         self._store_slots(key, list(source), "manual")
         self.log_view.append(
-            f"人工标注：本页没有标注，已沿用上一页（{Path(prev).stem}）的文本框"
+            f"人工标注：本页没有标注，已沿用上一页（{Path(prev).stem}）的版框"
         )
         return True
     def _unlabeled_pages(self) -> list[Path]:

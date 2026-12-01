@@ -199,7 +199,7 @@ def slot_names_colors(slots, page_width=None, single_column: bool = False):
     这是"槽位 → 标注外观"的**唯一实现**，三处调用方共用：
 
     - ``functions.detect`` 的 ``--save`` 标注图；
-    - 独立「检测文本框」模块页的「导出标注图」；
+    - 独立「检测版框」模块页的「导出标注图」；
     - GUI 预览的标签由 ``image_view.styles`` 按同一套常量给出。
 
     ⚠️ 规则按**槽位**给，不按"过滤掉空项后的第几个框"：槽数就是形态

@@ -108,7 +108,7 @@ def run(ctx) -> None:
     # 也出现一次，用 find 会拿总览句的位置当顺序（标题写反也测不出来）。
     heads = [ln for ln in guide.splitlines() if ln.startswith("## ")]
     positions = []
-    for label in ("提取图片", "检测文本框", "图片去底色", "PDF排版"):
+    for label in ("提取图片", "检测版框", "图片去底色", "PDF排版"):
         found = [i for i, head in enumerate(heads) if label in head]
         positions.append(found[0] if found else -1)
     ok("指南里四个步骤的叙述顺序正确",

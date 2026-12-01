@@ -15,7 +15,7 @@
    而不是**当负样本；
 4. **落点与命名**：``<导出目录>/<名称>/{images,labels}/<名称>-<页序>.…``，
    图片按页序复制过去、非法字符被洗掉；
-5. **两个宿主页**：独立「检测文本框」右栏底部与任务流程第二步右栏底部都有
+5. **两个宿主页**：独立「检测版框」右栏底部与任务流程第二步右栏底部都有
    「导出YOLO标注」，且只在"YOLO 开关"打开时出现。
 
 ⚠️ 配置项一律**直接改 ``item.value``**（不落盘）；只有"点开关能不能写回配置项"
@@ -265,7 +265,7 @@ def _check_dialog_defaults(ok) -> None:
        str(panel2.values()))
 
 
-# ---------------------------------------------------- ④ 独立「检测文本框」模块页
+# ---------------------------------------------------- ④ 独立「检测版框」模块页
 def _check_module_page(ctx, cfg, tmp: Path, ok) -> None:
     from desktop.modules.detect.page import DetectModulePage
     from tests.selftests._context import wait_until
@@ -462,7 +462,7 @@ def _check_detail_page(ctx, cfg, tmp: Path, ok) -> None:
         return
     bar = d.bar_index_of_step("detect")
     if bar is None:
-        print("    （跳过：本任务的流程里没有「检测文本框」这一步）")
+        print("    （跳过：本任务的流程里没有「检测版框」这一步）")
         return
 
     ok("「名称」默认值 = b + 任务号（如 b0020，用户 2026-10-16）",

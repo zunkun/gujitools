@@ -176,7 +176,7 @@ class HistoryMixin:
         self._apply_task_scoped_params(panel, stage)
 
     def _apply_task_scoped_params(self, panel, stage: str) -> None:
-        """用**任务级**参数覆盖表单（目前是「识别文本框」的两个参数）。
+        """用**任务级**参数覆盖表单（目前是「识别版框」的两个参数）。
 
         用户 2026-11-12 / 2026-11-16：「参数是任务级别的，不是整个系统一个参数，
         任务 A 的设置不影响任务 B。任务要记住这个参数。」

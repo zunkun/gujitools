@@ -55,7 +55,7 @@ def subs_map(parser) -> dict:
 def _extract_section(text: str, cmd: str):
     """截取 docs/guide/cli.md 里 `### <cmd> — ...` 到下一个 `### ` 之间的内容。
 
-    找不到小节时返回 None。小节标题形如 `### detect — 检测文本框（非必要）`。
+    找不到小节时返回 None。小节标题形如 `### detect — 检测版框（非必要）`。
     """
     import re
 

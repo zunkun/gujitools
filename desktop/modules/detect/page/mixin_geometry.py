@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""检测文本框独立页的尺寸、整本书判定与画框（从原 ``page.py`` 拆出）。"""
+"""检测版框独立页的尺寸、整本书判定与画框（从原 ``page.py`` 拆出）。"""
 
 from __future__ import annotations
 
@@ -155,7 +155,7 @@ class GeometryMixin:
             shown, size, full, self.viewer.single_column(), side
         )
         if not shown:
-            info = "未检测到文本框"
+            info = "未检测到版框"
         else:
             info = "  ｜  ".join(
                 f"{names[i]}({b[0]},{b[1]},{b[2]},{b[3]})"

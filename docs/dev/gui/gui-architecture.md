@@ -40,7 +40,7 @@ desktop/
                          #     + StepModulePage（普通步骤页的共用外设，见 2.3）
     thumb_source.py     #   ThumbSourceMixin：左栏「缩略图条 + 大图」统一接线
     extract/page.py     #   PDF/DjVu提取
-    detect/page.py      #   检测文本框（含导出标注图 / 导出坐标 JSON）
+    detect/page.py      #   检测版框（含导出标注图 / 导出坐标 JSON）
     rembg/page.py       #   图片去底色
     print/page.py       #   PDF排版
     imposition/page.py  #   图片拼版（有意不继承 StepModulePage，见 2.3）

@@ -104,7 +104,7 @@ def run(st: Any) -> None:
     ok(
         "派生[detect]：只剩检测之后的注释（上传/提取两条没了）",
         notes_detect
-        == {"检测古籍文本框", "古籍图片拼版", "古籍图片去底色", "图片排版生成PDF页面"},
+        == {"检测古籍版框", "古籍图片拼版", "古籍图片去底色", "图片排版生成PDF页面"},
         str(notes_detect),
     )
     diagram_detect = derive_aggregate_diagram("detect")

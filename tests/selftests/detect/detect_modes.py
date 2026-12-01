@@ -1,14 +1,14 @@
 # -*- coding: utf-8 -*-
-"""「识别文本框」两种方式（自动识别 / 人工标注）的自测（用户 2026-11-16）。
+"""「识别版框」两种方式（自动识别 / 人工标注）的自测（用户 2026-11-16）。
 
 用户原话：
 
-> 二. 改成「识别文本框」：自动识别 / 人工标注 两种模式
-> 1. 自动识别：底部显示「检测文本框」按钮……自动识别是是否通过调用 yolo 来自动
->    识别文本框
-> 2. 人工标注模式的时候不显示「检测文本框」按钮，只显示「提交本次任务」按钮；
+> 二. 改成「识别版框」：自动识别 / 人工标注 两种模式
+> 1. 自动识别：底部显示「检测版框」按钮……自动识别是是否通过调用 yolo 来自动
+>    识别版框
+> 2. 人工标注模式的时候不显示「检测版框」按钮，只显示「提交本次任务」按钮；
 >    需要用户自己在每一页画框
-> 3. 人工标注模式的时候……「自动使用上一个文本框标注」默认勾选，勾选后切换一个
+> 3. 人工标注模式的时候……「自动使用上一个版框标注」默认勾选，勾选后切换一个
 >    新的页面的时候，默认将上一个页面所画的标注带到新的页面（只有在上一页有标注，
 >    同时新页面没有任何标注数据的时候生效），不影响已经标注过的页面
 > 4. 点击「提交本次任务」的时候检查哪些页面没有进行标注……弹窗二次确认，确认按钮
@@ -27,7 +27,7 @@ from desktop.pages.taskdetail.detect import DetectMixin
 
 NAME = "detect_modes"
 DEPENDS: list[str] = []
-TITLE = "识别文本框：自动识别 / 人工标注"
+TITLE = "识别版框：自动识别 / 人工标注"
 
 #: 造数据用的页尺寸（只参与"页面大小"这类纯几何，不进本模块的断言）
 W, H = 1000, 1400
@@ -124,7 +124,7 @@ def run(ctx) -> None:
     from tests.selftests._context import ok
     from tests.common.tmpdir import temp_dir
 
-    from desktop.components.panels.detect_panel import REUSE_ROW_HEIGHT, DetectPanel
+    from desktop.components.panels.detect_panel import DetectPanel
     from desktop.components.panels.params_spec import DEFAULTS
     from desktop.pages.taskdetail import submit as submit_mod
     from desktop.pages.taskdetail.submit import SubmitMixin
@@ -172,19 +172,17 @@ def run(ctx) -> None:
            == T.danger_button_qss(padding="6px 12px 7px 12px"),
            panel.delete_box.styleSheet()[:80])
 
-        # 用户 2026-11-16 第 4 条：没选中框也能看到分组标题「识别文本框模式」
+        # 用户 2026-11-16 第 4 条：没选中框也能看到分组标题「识别版框模式」
         titles = [w.text() for w in panel.findChildren(SectionTitle)]
-        ok("分组标题改叫「识别文本框模式」",
-           "识别文本框模式" in titles, str(titles))
+        ok("分组标题改叫「识别版框模式」",
+           "识别版框模式" in titles, str(titles))
 
-        #: 两种方式下表单总高必须一模一样（固定行高的壳给隐藏的那行留了空白）
+        # 用户 2026-12-01：两段之间改**自动排版**——自动识别下沿用开关整行
+        # 收起（不留空行），人工标注下才出现；分组间距（section_gap）照旧。
         auto_height = form.sizeHint().height()
-        ok("自动识别：勾选框藏起来（行高留着，见下一个断言）",
-           panel.reuse_prev.isHidden(), "沿用开关仍可见")
-        ok("自动识别也留着「自动使用上一个文本框标注」那一行的高度",
-           panel.reuse_prev_slot.minimumHeight() == REUSE_ROW_HEIGHT
-           and row_visible(panel.reuse_prev_slot),
-           f"slot={panel.reuse_prev_slot.minimumHeight()}")
+        ok("自动识别：勾选框藏起来（整行收起，不留空行）",
+           panel.reuse_prev.isHidden()
+           and not row_visible(panel.reuse_prev), "沿用开关那行仍占位")
 
         seen: list[str] = []
         reuse_seen: list[bool] = []
@@ -199,14 +197,15 @@ def run(ctx) -> None:
         ok("点「人工标注」→ 参数变 manual，并通知宿主",
            panel.get_args()["mode"] == "manual" and seen == ["manual"],
            f"{panel.get_args()} / {seen}")
-        ok("人工标注：「自动使用上一个文本框标注」出现在下面",
-           not panel.reuse_prev.isHidden(), "沿用开关不可见")
+        ok("人工标注：「自动使用上一个版框标注」出现在下面",
+           not panel.reuse_prev.isHidden()
+           and row_visible(panel.reuse_prev), "沿用开关不可见")
+        manual_height = form.sizeHint().height()
         ok("人工标注：说明行也换口径",
            "不调 YOLO" in panel.mode_hint.text(), panel.mode_hint.text())
-        ok("切换识别方式时两段的距离不变（整张表单等高，不会坍塌）",
-           form.sizeHint().height() == auto_height
-           and row_visible(panel.section_gap),
-           f"auto={auto_height} manual={form.sizeHint().height()}")
+        ok("人工标注下表单更高（沿用开关整行真实排出来，自动识别不占位）",
+           manual_height > auto_height,
+           f"auto={auto_height} manual={manual_height}")
 
         panel.reuse_prev.setChecked(False)
         panel.reuse_prev.setChecked(True)
@@ -219,7 +218,7 @@ def run(ctx) -> None:
             Qt.KeyboardModifier.NoModifier,
             QPoint(8, panel.mode.height() // 2),
         )
-        ok("点回「自动识别」→ 勾选框藏起、表单高度不变",
+        ok("点回「自动识别」→ 勾选框整行收起、表单高度回落",
            panel.get_args()["mode"] == "auto"
            and panel.reuse_prev.isHidden()
            and form.sizeHint().height() == auto_height,
@@ -247,7 +246,7 @@ def run(ctx) -> None:
 
         def __init__(self, *, stage: str = "detect", manual: bool = False,
                      task_id: str | None = "0001") -> None:
-            self.run_button = PrimaryPushButton("检测文本框")
+            self.run_button = PrimaryPushButton("检测版框")
             self.task_id = task_id
             self._stage = stage
             self._manual = manual
@@ -260,12 +259,12 @@ def run(ctx) -> None:
 
     manual_host = _ViewHost(manual=True)
     DetailViewMixin._sync_detect_mode_ui(manual_host)
-    ok("人工标注：底部「检测文本框」不显示（只剩「提交本次任务」）",
+    ok("人工标注：底部「检测版框」不显示（只剩「提交本次任务」）",
        manual_host.run_button.isHidden(), "主按钮仍然可见")
 
     auto_host = _ViewHost(manual=False)
     DetailViewMixin._sync_detect_mode_ui(auto_host)
-    ok("自动识别：底部「检测文本框」照常显示",
+    ok("自动识别：底部「检测版框」照常显示",
        not auto_host.run_button.isHidden(), "主按钮被误藏")
 
     other = _ViewHost(stage="rembg", manual=True)

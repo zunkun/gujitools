@@ -19,7 +19,7 @@ _CUSTOM_WIRING = """\
   <bpmn:process id="guji_custom" isExecutable="false">
     <bpmn:startEvent id="start" name="源 PDF"/>
     <bpmn:task id="extract" name="提取图片"/>
-    <bpmn:task id="detect" name="检测文本框"/>
+    <bpmn:task id="detect" name="检测版框"/>
     <bpmn:task id="print" name="生成 PDF"/>
     <bpmn:endEvent id="end" name="完成"/>
     <bpmn:sequenceFlow id="f0" sourceRef="start" targetRef="extract"/>

@@ -127,8 +127,8 @@ def run(st: Any) -> None:
             # 再造一个"新名已存在"的场景，验证不会被覆盖
             (base / "detect").mkdir(parents=True)
             (base / "detect" / "keep.jpg").write_bytes(b"keep")
-            (base / "检测文本框").mkdir(parents=True)
-            (base / "检测文本框" / "old.jpg").write_bytes(b"old")
+            (base / "检测版框").mkdir(parents=True)
+            (base / "检测版框" / "old.jpg").write_bytes(b"old")
 
             moved = F.migrate_legacy_singletask_dirs()
             ok(
@@ -150,7 +150,7 @@ def run(st: Any) -> None:
             ok(
                 "新目录已存在时旧目录原样保留（绝不覆盖用户数据）",
                 (base / "detect" / "keep.jpg").read_bytes() == b"keep"
-                and (base / "检测文本框" / "old.jpg").read_bytes() == b"old",
+                and (base / "检测版框" / "old.jpg").read_bytes() == b"old",
             )
             # 幂等：再跑一遍什么都不该发生
             again = F.migrate_legacy_singletask_dirs()

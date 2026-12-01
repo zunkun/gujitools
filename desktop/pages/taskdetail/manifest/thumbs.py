@@ -87,7 +87,7 @@ class ManifestThumbsMixin:
         allowed = {
             self.store.extract_output_dir(self.task_id),
             self.store.rembg_output_dir(self.task_id),
-            # ⚠️ 入口图片目录也要算：自定义流程里第一个节点可能是「检测文本框」
+            # ⚠️ 入口图片目录也要算：自定义流程里第一个节点可能是「检测版框」
             # （用户2026-10-06），它的图就在这儿。不加的话这些图走"回退真图"
             #    ——功能正常，但左侧缩略图条会明显慢一截。
             self.store.task_input_dir(self.task_id),
@@ -316,7 +316,7 @@ class ManifestThumbsMixin:
     def _warm_entry_thumbs(self, files) -> None:
         """给落在入口输入目录的图**后台生成缩略图缓存**（用户 2026-10-17）。
 
-        用户口径：「检测文本框 / 图片去底色 / 图片拼版 / PDF排版」作为流程第一个
+        用户口径：「检测版框 / 图片去底色 / 图片拼版 / PDF排版」作为流程第一个
         节点时，它的输入是用户**引入的文件图片或文件夹**；此时左栏此前只能现解码
         原图（几千像素的扫描件）。所以**从引入那一刻起**就把缩略图生成到
         ``thumbnails/input/``，左栏直接读小图（:meth:`_page_thumb_for` /

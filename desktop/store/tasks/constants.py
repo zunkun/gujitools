@@ -25,7 +25,7 @@ STAGES = FLOW_STAGES
 #: （多带 ``detect_submit``：它不是独立步骤，却是真实的运行阶段，worker 会跑
 #: 它、进度与日志都要有名字）。别在这里另写一句中文
 #: ——BPMN 流程图上的节点名走的是同一个函数，两边不一致就会出现"图上两个
-#: 『检测文本框』"。
+#: 『检测版框』"。
 STAGE_LABELS = {key: ports.stage_label(key) for key in STAGES}
 STAGE_LABELS["detect_submit"] = ports.stage_label("detect_submit")
 

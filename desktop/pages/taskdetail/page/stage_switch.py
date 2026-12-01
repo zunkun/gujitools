@@ -256,11 +256,11 @@ class StageSwitchMixin:
         self.preview_stack.setCurrentIndex(page)
         # 真实步骤：执行按钮组恢复可见（拼版详情页整组藏掉，见
         # _select_imposition_detail；两种状态互斥、切换时都要还原）
-        # ⚠️ 恢复的是**整行** action_row（「检测文本框 + 分割图片」并排），
+        # ⚠️ 恢复的是**整行** action_row（「检测版框 + 分割图片」并排），
         #    只恢复 run_button 的话行本身仍带着上一步的隐藏标记。
         self.action_row.setVisible(True)
         # 按钮文案与区块显隐**全查 spec**（不再 `if stage == ...`）：
-        # 第二步是「检测文本框」+「分割图片」，第三步是「图片去底色」，
+        # 第二步是「检测版框」+「分割图片」，第三步是「图片去底色」，
         # 第四步是「生成PDF」，其余是「提取文档图片」——文案与"跑完会发生什么"
         # 绑定，所以放 spec 而不是散在页面里（加一步 / BPM 换顺序都不必改这里）。
         # ⚠️ 走 ``ports.spec_for_stage``：伪步骤（拼版）取不到 spec 时用默认值。
@@ -315,6 +315,11 @@ class StageSwitchMixin:
         #    理解入参），不是格序——自定义流程里两者不等。
         self._refresh_preview(self.stack_index_of(index), force=bool(updated))
         self._restore_stage_params(index)
+        # 取样倍率锁定态跟随任务/节点（用户 2026-12-01 口径）：上游「提取
+        # 图片」zoom >= 2 时第三步的取样倍率固定为 1、面板不可再设置。
+        # ⚠️ 在 _restore_stage_params **之后**刷：锁定显示要盖过历史回填。
+        if step == "rembg":
+            self._refresh_rembg_sample_lock()
         self._refresh_history_options()
         # 流程条上的「图片拼版」节点跟随流程图（切步骤后统一补一次）
         self._refresh_imposition_node()

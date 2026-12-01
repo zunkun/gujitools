@@ -4,7 +4,7 @@ The worker emits JSON Lines on stdout so the GUI remains independent from
 heavy libraries. 阶段执行器按职责拆分在 desktop/stages/ 包：
 
 - desktop.stages.events        事件输出 + print 拦截/进度解析
-- desktop.stages.detect_stage  detect（YOLO 检测文本框）+ detect_submit（裁图）
+- desktop.stages.detect_stage  detect（YOLO 检测版框）+ detect_submit（裁图）
 - desktop.stages.generic_stage 通用 CLI 阶段 + extract 渲染
 - desktop.stages.print_stage   print（效果图合成 + 生成 PDF）
 - desktop.stages.rembg_stage   rembg（整图去底色，直接落透明底成品）

@@ -128,3 +128,89 @@ class TaskSchedulerMixin(TaskMixinBase):
         # 「查看其是否有 boxes.json 数据」：最近节点还没跑过/没落盘时不要拿
         # 不存在的路径去当提交计划，调用方据此回落逐图计算。
         return path if path.is_file() else None
+
+    # ------- 上游「提取图片」的提取倍数（去底色取样倍率的锁定判据） -------
+    def upstream_extract_zoom(self, task_id: str, node_id: str | None,
+                              imposition_active: bool = False) -> float | None:
+        """当前节点沿 ``pages`` 供给链**往前**找最近的「提取图片」节点，返回
+        它的提取倍数（zoom）；找不到返回 ``None``。
+
+        用户 2026-12-01 口径：**取样倍率是相对原图说的**——上游「提取图片」
+        zoom >= 2 时图已经放大过，等于提取时**隐式指定了取样倍率 1**，此时
+        去底色的取样倍率锁定为 1、面板不可再设置。zoom < 2 或流程里没有
+        extract（入口图片直连）时返回 ``None``，取样倍率由面板自由控制。
+
+        走法与 :meth:`nearest_boxes_path` 同理：``pages`` 的供给方沿图回溯
+        （detect → extract 也算，提取的图经过检测裁图仍是 zoom 产出的）；
+        ``node_supplier`` 的静态兜底会返回**阶段名**而不是节点 id，也要认。
+        """
+        if not node_id:
+            return None
+        from desktop.steps import ports
+
+        current: str | None = node_id
+        seen: set[str] = set()
+        while current and current not in seen:
+            seen.add(current)
+            ref = self.node_supplier(task_id, current, "pages", imposition_active)
+            # 哨兵（任务源/入口目录）或没有上游 ⇒ 流程里没有提供图片的 extract
+            if not ref or ref.startswith("<"):
+                return None
+            stage = self.node_stage_of(task_id, ref)
+            if stage is None:
+                # 静态兜底返回的是**阶段名**：折回它的主节点继续走
+                if ref not in ports.STAGE_STEPS:
+                    return None
+                stage = ref
+                try:
+                    ref = self.task_diagram(task_id).primary_of(
+                        ports.STAGE_STEPS.get(stage, stage)
+                    )
+                except Exception:  # noqa: BLE001 - 图坏了按"没找到"降级
+                    ref = None
+            if stage == "extract":
+                return self._extract_zoom_of(task_id, ref)
+            current = ref
+        return None
+
+    def _extract_zoom_of(self, task_id: str, node_id: str | None) -> float | None:
+        """某个「提取图片」节点（或阶段）的提取倍数。
+
+        口径：最近一次**成功**执行用的 zoom 最可信；没有成功记录时取最近
+        一次带 zoom 的记录；连执行记录都没有（提取还没跑过）就读暂存参数
+        （用户改过还没执行的 zoom）；都没有返回 ``None``（按"没放大过"处理）。
+        """
+        records = (
+            self.list_node_runs(task_id, node_id, "extract")
+            if node_id
+            else self.list_stage_runs(task_id, "extract")
+        )
+        fallback: float | None = None
+        for record in records:
+            raw = (record.get("parameters") or {}).get("zoom")
+            if raw is None:
+                continue
+            try:
+                zoom = float(raw)
+            except (TypeError, ValueError):
+                continue
+            if record.get("status") == "success":
+                return zoom
+            if fallback is None:
+                fallback = zoom
+        if fallback is not None:
+            return fallback
+        if node_id:
+            try:
+                draft = self.load_draft(
+                    task_id, "extract", node_id,
+                    self.node_primary_of(task_id, node_id),
+                )
+            except Exception:  # noqa: BLE001 - 读不到暂存按"没有"处理
+                draft = None
+            if isinstance(draft, dict):
+                try:
+                    return float(draft.get("zoom"))
+                except (TypeError, ValueError):
+                    return None
+        return None

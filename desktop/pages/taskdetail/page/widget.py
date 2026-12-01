@@ -172,7 +172,7 @@ class TaskDetailPage(TaskSwitchMixin, NodeIndexMixin, EditMenuMixin, StageSwitch
         #: 的 _apply_pending_source_defaults）
         self._pending_source_stem: str | None = None
         #: 当前格对应的**节点实例 id**（B 方案，2026-10-17）：同一步骤可以有多个
-        #: 节点（图片拼版 / 检测文本框 / 图片去底色 / PDF排版…），它们共用同一
+        #: 节点（图片拼版 / 检测版框 / 图片去底色 / PDF排版…），它们共用同一
         #: 页面板，靠这个字段把数据（产物目录 / 参数暂存 / 状态）**按节点**重定向。
         #: ``None`` = 当前格没有对应节点（构造期 / 未接入的灰节点）。
         self._current_node_id: str | None = None

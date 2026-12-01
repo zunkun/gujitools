@@ -50,7 +50,7 @@ def _check_stack_pages_use_static_table(ok) -> None:
         return FlowDiagram(nodes=tuple(nodes), flows=tuple(flows))
 
     # ① 少了「图片去底色」的图（曾把 print 的页号算成 2）
-    short = chain("提取图片", "检测文本框", "PDF排版").stage_slots()
+    short = chain("提取图片", "检测版框", "PDF排版").stage_slots()
     by_step = {slot.step: slot for slot in short}
     ok("少一步时 print 的栈页号仍是静态页号（不是被数出来的 2）",
        by_step["print"].stack_index == static_page["print"],
@@ -59,7 +59,7 @@ def _check_stack_pages_use_static_table(ok) -> None:
        by_step["print"].bar_index == 2, str(by_step["print"].bar_index))
 
     # ② 全都有（含可选拼版）——页号必须与旧的硬编码口径一致
-    full = chain("提取图片", "检测文本框", "图片去底色",
+    full = chain("提取图片", "检测版框", "图片去底色",
                  "图片拼版", "PDF排版").stage_slots()
     pages = {slot.step: slot.stack_index for slot in full}
     ok("全流程下页号与旧口径逐值相等"
@@ -97,7 +97,7 @@ def _check_unmapped_nodes(ok) -> None:
         return DiagramNode(node_id, KIND_TASK, name, stage=stage_of_name(name))
 
     diagram = FlowDiagram(
-        nodes=(node("n0", "提取图片"), node("n1", "检测文本框"),
+        nodes=(node("n0", "提取图片"), node("n1", "检测版框"),
                node("n2", "OCR 识别"), node("n3", "图片去底色"),
                node("n4", "图片拼版"), node("n5", "PDF排版")),
         flows=(DiagramFlow("f1", "n0", "n1"), DiagramFlow("f2", "n1", "n2"),
@@ -175,7 +175,7 @@ def _check_list_chips_follow_diagram(ctx, ok) -> None:
 
     # ② 图里删掉「图片去底色」→ 胶囊跟着少一枚（不再显示"去底"）
     short = FlowDiagram(
-        nodes=(node("s0", "提取图片"), node("s1", "检测文本框"),
+        nodes=(node("s0", "提取图片"), node("s1", "检测版框"),
                node("s2", "PDF排版")),
         flows=(DiagramFlow("g1", "s0", "s1"), DiagramFlow("g2", "s1", "s2")),
     )
@@ -251,10 +251,10 @@ def _check_list_chips_follow_diagram(ctx, ok) -> None:
 def _check_chips_status_by_node(ctx, ok) -> None:
     """列表胶囊的**颜色**按"节点"取，不按"阶段"取（2026-11-17 用户报 0011）。
 
-    现象：某任务的「检测文本框」胶囊一直是灰色「未执行」，可它的裁图产物明明
+    现象：某任务的「检测版框」胶囊一直是灰色「未执行」，可它的裁图产物明明
     已经产出、下游去底/拼版/PDF 全跑完了（用户截图 0011 一行）。
 
-    根因：「检测文本框」这一格在 ``runs.json`` 里对应**两个动作**——
+    根因：「检测版框」这一格在 ``runs.json`` 里对应**两个动作**——
     ``detect``（YOLO 出框）与 ``detect_submit``（提交裁图）。沿用上一页 /
     全部手工标注时不跑 ``detect``，``runs["detect"]`` 压根没有记录；
     按``stage``取 ``stage_states()`` 就只会读到"没有记录 ⇒ pending"。
@@ -330,8 +330,8 @@ def _check_chips_status_by_node(ctx, ok) -> None:
             nodes=(
                 DiagramNode("s0", KIND_START, "源PDF"),
                 DiagramNode("e1", KIND_TASK, "提取图片", stage="extract"),
-                DiagramNode("d1", KIND_TASK, "检测文本框", stage="detect"),
-                DiagramNode("d2", KIND_TASK, "检测文本框2", stage="detect"),
+                DiagramNode("d1", KIND_TASK, "检测版框", stage="detect"),
+                DiagramNode("d2", KIND_TASK, "检测版框2", stage="detect"),
                 DiagramNode("p1", KIND_TASK, "PDF排版", stage="print"),
                 DiagramNode("s9", KIND_END, "完成"),
             ),

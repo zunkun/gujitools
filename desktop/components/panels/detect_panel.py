@@ -1,33 +1,33 @@
 # -*- coding: utf-8 -*-
-"""检测文本框（detect）阶段面板：识别方式 + 人工干预，**没有 area 参数**。
+"""检测版框（detect）阶段面板：识别方式 + 人工干预，**没有 area 参数**。
 
 2026-11-16 口径（用户）：
 
 > 一. 「保留框外空白」功能去除
-> 二. 改成「识别文本框模式」：自动识别 / 人工标注 两种模式
-> 三. 「检测本页」这个功能去除（检测只走底部「检测文本框」/ 主按钮那条批处理）
+> 二. 改成「识别版框模式」：自动识别 / 人工标注 两种模式
+> 三. 「检测本页」这个功能去除（检测只走底部「检测版框」/ 主按钮那条批处理）
 
 两种模式的分岔**只有一件事：调不调 YOLO**。
 
-- **自动识别**（``mode="auto"``，默认）：主按钮「检测文本框」照旧跑 YOLO 出框；
+- **自动识别**（``mode="auto"``，默认）：主按钮「检测版框」照旧跑 YOLO 出框；
   预览区仍然可以手动画框/拖框改结果；
 - **人工标注**（``mode="manual"``）：**完全不调 YOLO**——底部不显示「检测文本
   框」，用户自己在每一页画框；
-  另外提供「自动使用上一个文本框标注」（默认勾选）：切到一个**还没有任何标注**
+  另外提供「自动使用上一个版框标注」（默认勾选）：切到一个**还没有任何标注**
   的页面时，把上一个页面的框带过来（已经标注过的页不受影响）。
 
 两种模式共用同一个收尾动作「提交本次任务」（把框裁成图交给下一步）；人工标注
 点它时会先检查有没有漏标注的页（见 ``pages/taskdetail/submit.py``）。
 
-⚠️ 两段之间的**距离是固定的**（用户 2026-11-16 第 4 条）：自动识别没有「自动
-使用上一个文本框标注」这一行，但那一行的**高度照样空着**，所以切换模式时
-「识别文本框模式 / 本页参数」不会坍塌到一起（见 ``REUSE_ROW_HEIGHT``）。
+两段之间是**自动排版**（用户 2026-12-01）：「自动使用上一个版框标注」只在
+人工标注下出现，自动识别下整行收起、不留空行——两段距离随内容走，不再
+固定占位（自动识别下中间不再有大片空白）。
 """
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QFormLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtCore import Signal
+from PySide6.QtWidgets import QFormLayout, QLabel, QSizePolicy, QWidget
 
 from qfluentwidgets import CheckBox, PushButton
 
@@ -60,17 +60,9 @@ MODE_HINTS = {
 #: 两个分组之间的空白高度（px）。
 #:
 #: 用户 2026-11-16：原来那条 2px 深灰横线"太深了或者太宽了"，改成"把两部分分
-#: 一些距离"。加上表单行距（``SPACE_XS``×2）后，两段之间约 24px 纯白——既分得
-#: 开，也不至于把窄面板撑高（1366×768 上表单可视区只有约 246px）。
+#: 一些距离"。这是分组间距（分组信号，不画线）；两段的**总距离**随内容走
+#: （用户 2026-12-01：沿用开关整行自动收起，不再固定占位）。
 SECTION_GAP = T.SPACE_LG
-
-#: 「自动使用上一个文本框标注」那一行的**固定行高**（px）。
-#:
-#: 用户 2026-11-16 第 4 条：「……虽然自动识别没有『自动使用上一个文本框标注』
-#: 这一行高度，但是也要给我留着空白高度」——自动识别时只把勾选框**藏起来**，
-#: 这一行的高度照旧占着，两段的距离于是与人工标注下**完全一致**，切换模式时
-#: 面板不会坍塌（用 ``setRowVisible`` 藏整行会连高度一起收掉，那样就会跳）。
-REUSE_ROW_HEIGHT = CONTROL_HEIGHT
 
 
 def _param_label(text: str) -> QLabel:
@@ -93,7 +85,7 @@ def _spacer(height: int) -> QWidget:
 
 
 class DetectPanel(StagePanel):
-    """检测文本框阶段面板：识别方式 + 人工修正框。
+    """检测版框阶段面板：识别方式 + 人工修正框。
 
     **人工干预**（用户 2026-09-29 定）：框的类型是**框自己的属性**，不随
     "还剩几个框"变化——
@@ -104,15 +96,15 @@ class DetectPanel(StagePanel):
     """
 
     stage = "detect"
-    # ⚠️ 标题仍是「检测文本框」：它是**这一步**的名字（步骤条、流程图、运行记录
+    # ⚠️ 标题仍是「检测版框」：它是**这一步**的名字（步骤条、流程图、运行记录
     #    都用 ``ports.stage_label`` 的那一份）。用户 2026-11-16 说的"改成
-    #    『识别文本框』"指的是**这组参数**——即下面那个分组标题。
-    title = "检测文本框"
+    #    『识别版框』"指的是**这组参数**——即下面那个分组标题。
+    title = "检测版框"
     description = (
         "自动识别：调 YOLO 检测每页的内容框（半幅左右两栏 / 整幅整页），"
         "出框后可在预览里手绘、拖动修正；人工标注：完全不调 YOLO，"
-        "每页自己画框（可勾选「自动使用上一个文本框标注」把上一页的框带过来）。"
-        "两种方式都用「分割图片」把每个文本框裁出来交给下一步——"
+        "每页自己画框（可勾选「自动使用上一个版框标注」把上一页的框带过来）。"
+        "两种方式都用「分割图片」把每个版框裁出来交给下一步——"
         "**提交了这一步才算完成**。"
     )
 
@@ -121,9 +113,9 @@ class DetectPanel(StagePanel):
     #: 用户点了「删除选中框」
     delete_box_requested = Signal()
     #: 识别方式被切换（**本任务参数**，值为 ``"auto"`` / ``"manual"``）：
-    #: 宿主据此显示/隐藏「检测文本框」主按钮、决定提交前要不要查漏标注的页
+    #: 宿主据此显示/隐藏「检测版框」主按钮、决定提交前要不要查漏标注的页
     mode_changed = Signal(str)
-    #: 「自动使用上一个文本框标注」被切换（**本任务参数**，仅人工标注模式有意义）
+    #: 「自动使用上一个版框标注」被切换（**本任务参数**，仅人工标注模式有意义）
     reuse_prev_changed = Signal(bool)
 
     def _build_form(self, form: QFormLayout) -> None:
@@ -138,11 +130,11 @@ class DetectPanel(StagePanel):
         #: 记下表单（自测要拿它量行/行高）
         self._form = form
 
-        # ---- ① 识别文本框模式（本任务级：两种方式） ----
+        # ---- ① 识别版框模式（本任务级：两种方式） ----
         #
         # ⚠️ 这一组取代了 2026-11-16 之前的「保留框外空白」（那个功能已整体
-        #    移除）。用户原话：「改成『识别文本框模式』：自动识别 / 人工标注」。
-        form.addRow(SectionTitle("识别文本框模式"))
+        #    移除）。用户原话：「改成『识别版框模式』：自动识别 / 人工标注」。
+        form.addRow(SectionTitle("识别版框模式"))
 
         self.mode = SegmentedToggle(MODE_ITEMS)
         self.mode.set_current(str(DEFAULTS[self.stage].get("mode") or "auto"))
@@ -151,9 +143,9 @@ class DetectPanel(StagePanel):
         )
         self.mode.setToolTip(
             "本任务参数：对本任务的所有页面生效，**不影响其他任务**。\n"
-            "· 自动识别：调 YOLO 检测文本框（底部「检测文本框」），"
+            "· 自动识别：调 YOLO 检测版框（底部「检测版框」），"
             "出框后仍可在预览里手绘、拖动、改类型；\n"
-            "· 人工标注：**完全不调 YOLO**，底部不显示「检测文本框」，"
+            "· 人工标注：**完全不调 YOLO**，底部不显示「检测版框」，"
             "每页由你自己画框。"
         )
         self.mode.current_changed.connect(self._on_mode_changed)
@@ -166,8 +158,9 @@ class DetectPanel(StagePanel):
         apply_to(self.mode_hint, T.SIZE_CAPTION, color=T.INK_SOFT)
         form.addRow(self.mode_hint)
 
-        # 人工标注专属选项（自动识别模式下**只把勾选框藏起来，行高留着**）
-        self.reuse_prev = CheckBox("自动使用上一个文本框标注")
+        # 人工标注专属选项（用户 2026-12-01：**自动排版**——自动识别下整行
+        # 收起，不留空行；不再像 2026-11-16 那样用固定行高的壳占位）。
+        self.reuse_prev = CheckBox("自动使用上一个版框标注")
         self.reuse_prev.setChecked(bool(DEFAULTS[self.stage].get("reuse_prev", True)))
         self.reuse_prev.setToolTip(
             "仅「人工标注」有效，默认勾选。\n"
@@ -175,22 +168,12 @@ class DetectPanel(StagePanel):
             "已经标注过的页面不受影响（不会被覆盖）。"
         )
         self.reuse_prev.toggled.connect(self.reuse_prev_changed.emit)
-        # ⚠️ 用**固定高度的壳**装它，而不是 ``setRowVisible`` 藏整行（用户
-        #    2026-11-16 第 4 条）：自动识别下这一行要空出同样的高度，两段的
-        #    距离才与人工标注一致，切换模式时不坍塌。
-        self.reuse_prev_slot = QWidget()
-        self.reuse_prev_slot.setFixedHeight(REUSE_ROW_HEIGHT)
-        slot = QVBoxLayout(self.reuse_prev_slot)
-        slot.setContentsMargins(0, 0, 0, 0)
-        slot.addWidget(self.reuse_prev, 0, Qt.AlignmentFlag.AlignLeft
-                       | Qt.AlignmentFlag.AlignVCenter)
-        form.addRow(self.reuse_prev_slot)
+        form.addRow(self.reuse_prev)
 
         # 两段之间**只留空白，不画线**（用户 2026-11-16：那条 2px 深灰横线
         # "太深了或者太宽了"）。空白本身就是分组信号，比一条线轻，也不会在
-        # 白底上显得像表格边框。
-        # ⚠️ 高度**固定**：配合上面那个固定行高的壳，两段距离在任何模式下都一样。
-        #    自测（``detect_modes``）钉住这一点。
+        # 白底上显得像表格边框。间距固定、两段总距离随内容走（自动识别下
+        # 沿用开关整行收起，用户 2026-12-01）。
         self.section_gap = _spacer(SECTION_GAP)
         form.addRow(self.section_gap)
 
@@ -212,7 +195,7 @@ class DetectPanel(StagePanel):
             "它不是左页也不是右页——所以不标左框/右框；\n"
             "· 整幅是整页唯一内容区，选过之后不随位置/大小改变；\n"
             "· 整幅与左右半幅互斥，且整幅一页只能有一个框。\n"
-            "「分割图片」把每个文本框裁出来。\n"
+            "「分割图片」把每个版框裁出来。\n"
             "没有选中框时，点这几项＝选中该类型的框。"
         )
         self.box_kind.current_changed.connect(self.box_kind_changed.emit)
@@ -228,7 +211,7 @@ class DetectPanel(StagePanel):
         )
         # 与面板里其它行同高（qfluent 按钮本身只有 27px 上下，窄面板会更矮）
         self.delete_box.setFixedHeight(CONTROL_HEIGHT)
-        self.delete_box.setToolTip("删除当前选中的文本框（也可以用 Delete 键）")
+        self.delete_box.setToolTip("删除当前选中的版框（也可以用 Delete 键）")
         self.delete_box.clicked.connect(self.delete_box_requested.emit)
         form.addRow(self.delete_box)
         self.set_box_selection(-1, "")
@@ -259,7 +242,7 @@ class DetectPanel(StagePanel):
             bool(default_for(parameters, DEFAULTS[self.stage], "reuse_prev"))
         )
         self._sync_mode_ui()
-        # ⚠️ 程序化回填也要通知宿主：识别方式决定底部「检测文本框」显不显示，
+        # ⚠️ 程序化回填也要通知宿主：识别方式决定底部「检测版框」显不显示，
         #    回填后不刷一次，用户就会看到"面板写着人工标注、底部还挂着检测按钮"。
         #    （``set_current`` 本身不发信号，所以这里显式补一发。）
         self.mode_changed.emit(self.mode.current())
@@ -280,14 +263,11 @@ class DetectPanel(StagePanel):
         self.mode_changed.emit(key if key in ("auto", "manual") else "auto")
 
     def _sync_mode_ui(self) -> None:
-        """按当前识别方式藏/显**控件本身**（行高不变，两段距离才固定）。
+        """按当前识别方式藏/显**控件本身**（自动排版，行随内容收放）。
 
-        - 自动识别：「自动使用上一个文本框标注」这个勾选框藏起来（**行高留着**，
-          见 ``REUSE_ROW_HEIGHT``）；
-        - 人工标注：勾选框出现。
-
-        面板里没有「检测本页」（用户 2026-11-16 第 1 条把它整个去掉了），所以
-        切换模式只是这一个勾选框在不在，行数、行高都不变——不会坍塌。
+        - 自动识别：「自动使用上一个版框标注」**整行收起**（用户 2026-12-01：
+          不再固定占一行高，中间不会留大片空白）；
+        - 人工标注：勾选框出现，表单自然多一行。
         """
         manual = self.mode.current() == "manual"
         self.mode_hint.setText(MODE_HINTS["manual" if manual else "auto"])

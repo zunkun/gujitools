@@ -289,7 +289,7 @@ class _JobWorker(QObject):
 
         ⚠️ 「其余」必须透传，不能只认 progress/log——检测这一步**不写文件**，
         框坐标只经 ``page_boxes`` 事件回来（``functions.detect`` 的
-        ``_report_boxes``）；内核把它们丢掉的话，独立「检测文本框」模块页就
+        ``_report_boxes``）；内核把它们丢掉的话，独立「检测版框」模块页就
         永远显示不出框（改造前就是这个症状）。
         """
         if name == EVENT_PROGRESS:

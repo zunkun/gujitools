@@ -88,8 +88,8 @@ guji -v                  # 显示版本
 | ---------------------- | ----------------- |
 | `guji help overview`   | 功能模块概览      |
 | `guji help extract`    | PDF 提取手册      |
-| `guji help detect`     | 检测文本框手册    |
-| `guji help crop`       | 文本框裁剪手册    |
+| `guji help detect`     | 检测版框手册    |
+| `guji help crop`       | 版框裁剪手册    |
 | `guji help rembg`      | 去底色手册        |
 | `guji help cropremove` | 复合流程手册      |
 | `guji help print`      | 图片生成 PDF 手册 |
@@ -157,7 +157,7 @@ crop=`crop`、rembg=`rembg`、cropremove=`rembg`
 | `--batch-size` | 4      | 每批次处理的页数                                   |
 | `--clean`      | False  | 清空输出目录                                       |
 
-### detect — 检测文本框（非必要）
+### detect — 检测版框（非必要）
 
 检测整页图片中的内容框（半幅左右 / 整幅整页），并把标注图（左框绿色、右框蓝色、整幅靛蓝色 + 坐标文字）
 落地。**命令行下 `--save` 必须给**，否则命令被直接拒绝：
@@ -192,7 +192,7 @@ guji detect -i ./images --save -o ./detect-out --ext png
 
 详见 [functions/detect.md](../functions/detect.md)。
 
-### crop — 文本框裁剪
+### crop — 版框裁剪
 
 基于 YOLO 检测内容框并**把每个框各自裁剪**输出原图像素（与 cropremove 共享规则，但不做 Otsu 去底色）。
 
@@ -200,7 +200,7 @@ guji detect -i ./images --save -o ./detect-out --ext png
 | ---------- | ------ | ----------------------------------- |
 | `--border` | None   | 边框控制（mm），CSS 风格 1~4 值写法 |
 
-> **没有 `--area` 参数**：检测出几个文本框就裁几张图。半幅页输出 `-l`/`-r`
+> **没有 `--area` 参数**：检测出几个版框就裁几张图。半幅页输出 `-l`/`-r`
 > 两张，整幅页用页名输出一张，无框页原样输出。
 
 **--border 边框控制**（mm→px 按 300 DPI 换算）：
@@ -257,7 +257,7 @@ YAML 示例见 [print.md](../functions/print.md)。
 | ---------- | ------ | ----------------------------------- |
 | `--border` | None   | 边框控制（mm），CSS 风格 1~4 值写法 |
 
-> **没有 `--area` 参数**：检测出几个文本框就裁几张图并各自去底色。
+> **没有 `--area` 参数**：检测出几个版框就裁几张图并各自去底色。
 
 **--border 边框控制**（mm→px 按 300 DPI 换算）：
 
@@ -397,7 +397,7 @@ cli.py                  入口：注册 SIGINT，委托 cli_main()
           ├─ base.py           FunctionBase 基类（并发引擎、路径解析）
           ├─ text_region.py    TextRegionProcessor 中间基类（YOLO 检测 + area/border 规则）
           ├─ extract.py        PDF 提取
-          ├─ crop.py           文本框裁剪（继承 TextRegionProcessor）
+          ├─ crop.py           版框裁剪（继承 TextRegionProcessor）
           ├─ rembg.py          去底色
           ├─ crop_remove.py    复合流程（继承 TextRegionProcessor）
           └─ print.py          图片生成 PDF

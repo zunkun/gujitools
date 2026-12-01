@@ -220,13 +220,18 @@ class StageFinishMixin:
         if status == "success" and stage in ("detect", "detect_submit"):
             version = self._submit_version_state("detect")
             if stage == "detect":
+                # 检测跑完 → 统计手风琴自动展开显示结果（用户 2026-12-01：
+                # 默认收起，出结果才展开；每次检测成功都展开一次）。
+                stats = getattr(self, "detect_stats", None)
+                if stats is not None:
+                    stats.expand()
                 # 只检测完 = **这一步还没完成**（2026-10-22：提交才算完成），
                 # 提示用户去提交，别让人以为可以直接进下一步。
                 if version == "new_version":
                     override_toast = (
                         "info",
                         "检测完成",
-                        "请核对检测框；确认后点「分割图片」把文本框内容裁出来，"
+                        "请核对检测框；确认后点「分割图片」把版框内容裁出来，"
                         "下一步才能用",
                     )
             else:  # detect_submit
@@ -236,7 +241,7 @@ class StageFinishMixin:
                     override_toast = (
                         "success",
                         "提交完成",
-                        "图片已按文本框裁好，可前往下一步「图片去底色」",
+                        "图片已按版框裁好，可前往下一步「图片去底色」",
                     )
         if status == "failed":
             reason = failure or "退出码 " + str(exit_code)

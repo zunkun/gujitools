@@ -85,7 +85,7 @@ def _check_wiring(ok) -> None:
 
     ok("extract 没有上游阶段（源 PDF 由任务供给）",
        ports.supplier_of("extract", "pdf") == ports.SUPPLY_TASK_SOURCE)
-    ok("rembg 的页面图来自「检测文本框」的提交（裁好的图）",
+    ok("rembg 的页面图来自「检测版框」的提交（裁好的图）",
        ports.supplier_of("rembg", "pages") == "detect_submit",
        str(ports.supplier_of("rembg", "pages")))
     ok("rembg 不再有 boxes 连线（去底色=整图去底色）",

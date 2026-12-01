@@ -6,12 +6,12 @@ crop 和 cropremove 共享相同的检测与裁剪规则，唯一区别是 ROI �
 - crop：裁剪原图像素
 - cropremove：Otsu 去底色
 
-2026-10-22 起**不再有 area 参数**：检测出几个文本框就各自裁成一张图
+2026-10-22 起**不再有 area 参数**：检测出几个版框就各自裁成一张图
 （半幅页带 ``-l``/``-r`` 后缀，整幅页用页名）；无框的页原样透传。
 
 本基类将公共流程模板化，子类只需实现差异方法：
 - `_on_boxes_detected(img_bgr, boxes)`：检测到框后预处理，返回上下文 ctx
-- `_process_roi(img_bgr, box, ctx)`：处理单个文本框区域
+- `_process_roi(img_bgr, box, ctx)`：处理单个版框区域
 - `_handle_no_boxes(img_bgr, image_path)`：无检测框时的处理
 - `_save_output(arr, out_path)`：保存输出图片
 
@@ -209,7 +209,7 @@ class TextRegionProcessor(FunctionBase):
         return None
 
     def _process_roi(self, img_bgr, box, ctx):
-        """处理单个文本框区域，返回像素数组。"""
+        """处理单个版框区域，返回像素数组。"""
         raise NotImplementedError
 
     def _handle_no_boxes(self, img_bgr, image_path):

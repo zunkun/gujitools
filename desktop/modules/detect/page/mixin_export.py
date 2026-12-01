@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""检测文本框独立页的导出线（坐标 JSON / 标注图 / YOLO，从原 ``page.py`` 拆出）。"""
+"""检测版框独立页的导出线（坐标 JSON / 标注图 / YOLO，从原 ``page.py`` 拆出）。"""
 
 from __future__ import annotations
 

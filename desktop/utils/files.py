@@ -426,6 +426,7 @@ def pending_install_file() -> Path:
 #: **以新目录为准**（旧目录留着不删，用户确认没用了自己清）。
 _LEGACY_SINGLETASK_DIRS: dict[str, str] = {
     "图片提取": "extract",
+    # ⚠️ 键是**旧文案**（2026-12-01 更名「版框」前的目录名），不改。
     "检测文本框": "detect",
     "去底色": "rembg",
     "拼图": "imposition",

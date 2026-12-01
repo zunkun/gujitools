@@ -43,7 +43,7 @@ def run(ctx) -> None:
     # ---- 1b. 检测框的**槽位约定**只有一份实现（2026-10-02 收敛）----
     # 半幅恒 2 槽、整幅恒 1 槽是共享契约：下游 rembg / 布局靠槽数分辨形态。
     # 规则本体在 utils.box_geometry.page_box_slots，两个调用方（任务流程第二步
-    # 的 page_boxes 事件、独立「检测文本框」模块页）都走它。
+    # 的 page_boxes 事件、独立「检测版框」模块页）都走它。
     from utils.box_geometry import page_box_slots, page_box_slots_from_event
     from functions.detect import PageBoxes
 
@@ -179,7 +179,7 @@ def run(ctx) -> None:
        detect_stage.SUBMIT_WORKERS <= 8, str(detect_stage.SUBMIT_WORKERS))
 
     # ---- 8. 人工干预的槽位运算（用户 2026-10-03：模块页也要手绘 + 标类型）----
-    # 独立「检测文本框」模块页新增了手绘/改类型/删框，规则必须与任务流程
+    # 独立「检测版框」模块页新增了手绘/改类型/删框，规则必须与任务流程
     # 第二步**同一份**——所以两边都调这里，测试也就钉在这里。
     from utils.box_draw import slot_names_colors
     from utils.box_geometry import (

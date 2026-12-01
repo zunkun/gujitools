@@ -160,7 +160,7 @@ class ImageViewerWidget(
         layout.addLayout(left)
         right = QVBoxLayout()
         # 画布**顶部**的红框提示（用户 2026-11-12）：默认隐藏，谁需要谁给文案
-        # （目前只有「检测文本框」：提示可以手绘框、改框类型）。藏着的控件在
+        # （目前只有「检测版框」：提示可以手绘框、改框类型）。藏着的控件在
         # 布局里不占位，所以其它步骤的预览区高度一点不变。
         self.hint_banner = HintBanner()
         right.addWidget(self.hint_banner)
@@ -244,7 +244,7 @@ class ImageViewerWidget(
     def set_hint_banner(self, text: str) -> None:
         """换画布顶部那条**红框提示**（空串＝收起）。
 
-        只有「检测文本框」用它（用户 2026-11-12：提示用户可以在图上手动调整
+        只有「检测版框」用它（用户 2026-11-12：提示用户可以在图上手动调整
         框类型与手绘框）。文案由业务层现算（``box_kinds.manual_hint_text``），
         控件只负责显示；用户点过 × 之后这里怎么调都不会再弹（见 HintBanner）。
         """

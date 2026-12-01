@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """画布顶部「能手动改框」红框提示的自测（用户 2026-11-12）。
 
-需求原话："检测文本框区域，可以红线提示用户可以手动调整框类型和画框，
+需求原话："检测版框区域，可以红线提示用户可以手动调整框类型和画框，
 可以放在中间图片顶部"。
 
 守三件事：
@@ -24,7 +24,7 @@ from desktop.pages.taskdetail.detect import DetectMixin
 
 NAME = "detect_hint"
 DEPENDS: list[str] = []
-TITLE = "检测文本框：画布顶部可手动改框提示"
+TITLE = "检测版框：画布顶部可手动改框提示"
 
 #: 各分支必须出现的关键词（用户最需要被告知的动作）
 WANT_BOX_KINDS = "框类型"
@@ -82,13 +82,13 @@ def run(ctx) -> None:  # noqa: ARG001 - 本模块自带夹具，不用共享 ctx
                len(manual_empty))))
     ok("无框：先告诉用户**能直接手画**（模型检不出时最快的出路）",
        WANT_DRAW in without, without)
-    ok("无框：也给出底部「检测文本框」这条批量路径",
-       "检测文本框" in without, without)
+    ok("无框：也给出底部「检测版框」这条批量路径",
+       "检测版框" in without, without)
     ok("有框时两种方式共用同一句（框的操作没差别）",
        manual_boxes == with_boxes, manual_boxes)
-    ok("人工标注 + 无框：点名当前方式，且**不提**「检测文本框」"
+    ok("人工标注 + 无框：点名当前方式，且**不提**「检测版框」"
        "（该方式下那个按钮压根不显示）",
-       WANT_MANUAL in manual_empty and "检测文本框" not in manual_empty,
+       WANT_MANUAL in manual_empty and "检测版框" not in manual_empty,
        manual_empty)
     ok("人工标注 + 无框：仍然告诉用户怎么画", WANT_DRAW in manual_empty, manual_empty)
 

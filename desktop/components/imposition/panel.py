@@ -98,6 +98,7 @@ class ImpositionPanel(Card):
         whole_head = QHBoxLayout()
         whole_head.setSpacing(T.SPACE_SM)
         self.whole_caption = CaptionLabel("整体旋转（绕两图公共中心）")
+        self.whole_caption.setWordWrap(True)  # 提示文案自动换行，不把面板撑宽
         apply_to(self.whole_caption, T.SIZE_CAPTION, color=T.INK_FAINT)
         whole_head.addWidget(self.whole_caption, 1)
         self.whole_spin = self._build_angle_spin()

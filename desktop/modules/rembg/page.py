@@ -12,7 +12,7 @@
 **单张图片**，结果用原图/结果对比控件（``RembgPreviewWidget``）看。
 
 ⚠️ 2026-10-22 起，**任务流程里的去底色也是整图去底色了**（area/border 已从
-这一步移除，按框裁图归「检测文本框」的提交）。所以本独立页与任务流程第三步
+这一步移除，按框裁图归「检测版框」的提交）。所以本独立页与任务流程第三步
 现在是**同一件事**：拖图 → 调去底参数 → 出整图去底结果，没有任何裁剪分支。
 """
 
@@ -103,7 +103,7 @@ class RembgModulePage(
 
         ⚠️ ``StepKernel`` 把非 progress/log 事件原样透传上来（见
         ``desktop.steps.kernel``），去底色的每页产物一落盘就有
-        ``page_done``——本页据此边跑边刷新（与「检测文本框」页同一个通道）。
+        ``page_done``——本页据此边跑边刷新（与「检测版框」页同一个通道）。
         """
         card = super()._build_control()
         self.control.event.connect(  # type: ignore[reportAttributeAccessIssue]  # ``event`` 与 QObject.event 同名，运行时是 Signal

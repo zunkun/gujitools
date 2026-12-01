@@ -9,7 +9,7 @@
       <bpmn:outgoing>Flow_1mi4ycz</bpmn:outgoing>
     </bpmn:task>
     <bpmn:sequenceFlow id="Flow_1lrh9wv" sourceRef="Event_0uho7pd" targetRef="Activity_05a13ao" />
-    <bpmn:task id="Activity_1cifgja" name="检测文本框">
+    <bpmn:task id="Activity_1cifgja" name="检测版框">
       <bpmn:incoming>Flow_1mi4ycz</bpmn:incoming>
       <bpmn:outgoing>Flow_0a9tl1b</bpmn:outgoing>
     </bpmn:task>
@@ -42,7 +42,7 @@
     <bpmn:sequenceFlow id="Flow_1aw3rfu" sourceRef="Activity_10rwnxz" targetRef="Activity_0bi2ey4" />
     <bpmn:sequenceFlow id="Flow_1bkcif6" sourceRef="Activity_0bi2ey4" targetRef="Event_1ff35lh" />
     <bpmn:textAnnotation id="TextAnnotation_08kvy43">
-      <bpmn:text>检测古籍文本框</bpmn:text>
+      <bpmn:text>检测古籍版框</bpmn:text>
     </bpmn:textAnnotation>
     <bpmn:association id="Association_1yjzl27" associationDirection="None" sourceRef="Activity_1cifgja" targetRef="TextAnnotation_08kvy43" />
     <bpmn:textAnnotation id="TextAnnotation_1wbus4s">

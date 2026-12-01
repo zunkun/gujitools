@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""独立「检测文本框」模块页自测（用户 2026-10-03 提的三件事）。
+"""独立「检测版框」模块页自测（用户 2026-10-03 提的三件事）。
 
 不跑 YOLO、不起子进程——全部是控件接线与纯函数断言，所以本机缺
 ``ultralytics``/权重时也能跑（`detect` / `detect_shared` 那两个用例才需要）。
@@ -230,7 +230,7 @@ def _check_drawing(page, tmp: Path, ok) -> None:
 
 
 def _check_mode_and_reuse(page, tmp: Path, ok, ctx) -> None:
-    """② 识别方式与「自动使用上一个文本框标注」（与任务流程第二步同口径）。
+    """② 识别方式与「自动使用上一个版框标注」（与任务流程第二步同口径）。
 
     人工标注 = **不调 YOLO** ⇒ 执行按钮隐藏（详情页 ``_sync_detect_mode_ui``
     的单机版）；沿用上一页标注 = 上一页有真框 + 本页零框才整份带过来。
@@ -257,7 +257,7 @@ def _check_mode_and_reuse(page, tmp: Path, ok, ctx) -> None:
     page.control.panel._on_mode_changed("manual")
     ok("人工标注下执行按钮隐藏（完全不调 YOLO，同详情页口径）",
        page.control.run_button.isHidden(), "")
-    ok("人工标注下「自动使用上一个文本框标注」勾选框出现",
+    ok("人工标注下「自动使用上一个版框标注」勾选框出现",
        not page.control.panel.reuse_prev.isHidden(), "")
     ok("人工标注下中断按钮仍可用显隐（只是不执行检测）",
        not page.control.cancel_button.isHidden(), "")

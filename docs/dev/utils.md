@@ -10,7 +10,7 @@
 
 | 模块              | 职责                           | 主要函数 / 常量                                                                                                                 |
 | ----------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
-| `box_geometry.py` | 文本框几何规则（GUI/CLI 共用） | `parse_border_mm`, `compute_final_boxes`                                                                                        |
+| `box_geometry.py` | 版框几何规则（GUI/CLI 共用） | `parse_border_mm`, `compute_final_boxes`                                                                                        |
 | `box_draw.py`     | 检测框标注绘制（GUI/CLI 共用） | `draw_boxes`, `box_color`, `box_name`, `find_cjk_font`                                                                          |
 | `image_utils.py`  | 图像处理核心算法               | `calculate_auto_threshold`, `extract_red_seal`, `apply_otsu_to_region`, `apply_otsu_whole`, `rembg_page`, `parse_border`, `parse_border_mm` |
 | `rembg_algorithms.py` | 去底色阈值算法族（7 种，统一入口/出口） | `RembgAlgorithm`, `get_algorithm`, `text_mask`, `ALGORITHMS`, `ALGORITHM_KEYS` |
@@ -29,7 +29,7 @@
 
 ---
 
-## box_geometry.py — 文本框几何规则（GUI/CLI 共用）
+## box_geometry.py — 版框几何规则（GUI/CLI 共用）
 
 本模块**不导入 cv2/numpy**，因此可以被 GUI 主进程、desktop worker 与 CLI
 `functions/` 同时复用——这保证了 detect 阶段预览里画出的"最终大框"与 `crop`
@@ -141,7 +141,7 @@ GUI 的预览控件也要画同样的框。配色与命名必须一致，否则�
 
 ### `apply_otsu_whole(img_rgb, gray, threshold, red_mask, seal_color, img_type=1) -> np.ndarray`
 
-**整图去底色**：与 `apply_otsu_to_region` 逻辑一致，但作用于整图。用于未检测到文本框时的 fallback 路径。
+**整图去底色**：与 `apply_otsu_to_region` 逻辑一致，但作用于整图。用于未检测到版框时的 fallback 路径。
 
 ### `parse_border(border_value) -> [top, right, bottom, left] or None`
 

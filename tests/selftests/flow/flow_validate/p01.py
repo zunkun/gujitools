@@ -54,8 +54,8 @@ def _check_legal_combos(ok) -> None:
 
     diagram = FlowDiagram(
         nodes=(DiagramNode("s", KIND_START, "源PDF"),
-               DiagramNode("a", KIND_TASK, "检测文本框",
-                           stage=stage_of_name("检测文本框")),
+               DiagramNode("a", KIND_TASK, "检测版框",
+                           stage=stage_of_name("检测版框")),
                DiagramNode("b", KIND_TASK, "提交检测结果",
                            stage="detect_submit"),
                DiagramNode("c", KIND_TASK, "PDF排版",

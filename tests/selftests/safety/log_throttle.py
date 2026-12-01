@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """日志攒批器（``desktop/ui/log_throttle.py``）自测。
 
-背景（2026-10-20 用户报「检测文本框执行过程中页面卡顿」）
+背景（2026-10-20 用户报「检测版框执行过程中页面卡顿」）
     detect/extract 逐页打日志，原先每来一行就 ``append`` 一次 —— 一次
     QTextDocument 布局 + 一次状态条刷新，几百上千行下来主线程被拖住。
     ``LogCoalescer`` 把它们攒成**低频的一次 append**。

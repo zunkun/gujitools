@@ -239,7 +239,7 @@ def _validate_crop(args) -> None:
 
 def _validate_rembg(args) -> None:
     # ⚠️ 2026-10-22 起 rembg **不再有 area / border**：去底色就是整张图去底色，
-    #    按检测框裁图挪到了「检测文本框」的「提交本次任务」（见 detect/submit）。
+    #    按检测框裁图挪到了「检测版框」的「提交本次任务」（见 detect/submit）。
     _check_choice(args.get("type"), REMBG_TYPES, "type")
     _check_choice(args.get("algorithm"), REMBG_ALGORITHMS, "algorithm")
     if args.get("sealarea") < 1:
@@ -614,7 +614,7 @@ COMMAND_SPECS: Dict[str, CommandSpec] = {
         },
         # ⚠️ 2026-10-22 用户口径：**去掉 area / border**——「去底色直接输入图片
         #    是怎样的，直接整个图片去底色」。按框裁图不再是这一步的事，而是
-        #    「检测文本框」的「提交本次任务」（area 参数随之搬到 detect）。
+        #    「检测版框」的「提交本次任务」（area 参数随之搬到 detect）。
         #    留在这里等于留两个"界面能填、函数不读"的假参数。
         # 注意：这里**没有** ext。rembg 的输出格式固定为 PNG
         # （type=2 的 1bit 单色位图只有 PNG 能无损承载），

@@ -6,7 +6,7 @@
 
 ⚠️ 2026-11-04 语义再定（用户口径，取代 2026-10-22 那版）：
 1. 上一步执行，下一步才有数据；
-2. 检测文本框要「检测 + 提交」两步都执行，下游才有数据；
+2. 检测版框要「检测 + 提交」两步都执行，下游才有数据；
 3. 去底色只是切缩略图/改参数时算出的图**只属于这一步的预览**——落
    ``tasks/<任务号>/preview/rembg[~节点]/``（见 ``store.rembg_preview_dir``），
    **绝不写进 ``stages/rembg``**。用户没点「执行去底色」之前，拼版 / 第四步
@@ -91,6 +91,11 @@ class RembgLiveMixin:
         self._offset_pending: tuple | None = None
         #: 待落盘的逐张算法：(task_id, stem, algorithm, node_id, primary_id)
         self._algorithm_pending: tuple | None = None
+        #: 取样倍率**锁定**态（用户 2026-12-01 口径）：上游「提取图片」
+        #: zoom >= 2 时图已放大过，取样倍率固定为 1、面板不可再设置。
+        #: 判据唯一来源 ``store.upstream_extract_zoom``，见
+        #: :meth:`_refresh_rembg_sample_lock`。
+        self._rembg_sample_locked = False
 
         # ⚠️ Mixin 本体是普通类，类型检查器看不到宿主是 QObject，故收窄后当
         #    QTimer 的 parent 用（运行时是恒等）。
@@ -119,19 +124,57 @@ class RembgLiveMixin:
         rembg_host = self.panel_host_of_step("rembg")
         if rembg_host is not None:
             add_hook = getattr(rembg_host, "add_created_hook", None)
+
+            def _on_rembg_panel_created(panel) -> None:
+                panel.param_edited.connect(self._on_live_trigger)
+                panel.algorithm_edited.connect(self._on_algorithm_edited)
+                # 面板是惰性建的：构造完成那一刻按当前任务的上游倍率定锁定态
+                panel.set_sample_locked(self._rembg_sample_locked)
+
             if callable(add_hook):
-                add_hook(
-                    lambda panel: (
-                        panel.param_edited.connect(self._on_live_trigger),
-                        panel.algorithm_edited.connect(self._on_algorithm_edited),
-                    )
-                )
+                add_hook(_on_rembg_panel_created)
             else:
                 rembg_host.param_edited.connect(self._on_live_trigger)
                 rembg_host.algorithm_edited.connect(self._on_algorithm_edited)
         self.rembg_viewer.current_changed.connect(self._on_image_changed)
 
     # ---------------------------------------------------------------- 触发
+    def _rembg_sample_locked_now(self) -> bool:
+        """按当前任务/节点算取样倍率是否**锁定**（上游提取 zoom >= 2）。"""
+        task_id = self.task_id
+        if not task_id:
+            return False
+        try:
+            zoom = self.store.upstream_extract_zoom(
+                task_id, self.node_of_stage("rembg"),
+                self.imposition_effective(),
+            )
+        except Exception:  # noqa: BLE001 - 判不出按"没放大过"处理
+            return False
+        return zoom is not None and float(zoom) >= 2.0
+
+    def _refresh_rembg_sample_lock(self) -> None:
+        """刷新面板的取样倍率锁定态（切任务 / 切到第三步时调）。
+
+        只负责**显示**；正式执行（``stage_exec``）与预览派发还会按 store
+        各自兜底覆盖一次 ``sample=1``，面板刷新滞后也不会让产物跑错。
+        面板还没建时先挂住状态：创建钩子（``_init_rembg_live``）会按它初始化。
+        """
+        locked = self._rembg_sample_locked_now()
+        if locked == self._rembg_sample_locked:
+            return
+        self._rembg_sample_locked = locked
+        host = self.panel_host_of_step("rembg")
+        if host is None:
+            return
+        peek = getattr(host, "peek", None)
+        inner = peek() if callable(peek) else None
+        if inner is not None:
+            try:
+                inner.set_sample_locked(locked)
+            except Exception:  # noqa: BLE001 - 刷新失败不拖垮切页
+                pass
+
     def _on_live_trigger(self, *_args) -> None:
         """用户改了面板参数 → 记录该图 offset 并起实时计算防抖。"""
         if self.current_stage() != "rembg":
@@ -322,6 +365,8 @@ class RembgLiveMixin:
         """防抖到期：当前页的预览结果与面板参数不一致才重算。"""
         if self.current_stage() != "rembg" or not self.task_id:
             return
+        # 取样倍率锁定态先刷新一次（流程/上游提取倍数可能在停留期间变了）
+        self._refresh_rembg_sample_lock()
         # 上一单还在算：等它结束再按最新参数补算，避免多单叠着抢 CPU。
         if self._live_busy:
             # ⚠️ 2026-11-30（用户报「多点几次羽化就卡死」）：忙标记如果**没有**

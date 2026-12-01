@@ -63,10 +63,10 @@ SPECS: tuple[StepSpec, ...] = (
         key="detect",
         role="stage",
         command="detect",
-        title="检测文本框",
+        title="检测版框",
         short="检测",
         nav=True,
-        nav_title="检测文本框",
+        nav_title="检测版框",
         nav_tooltip="检测每页的内容框并导出坐标",
         # ⚠️ 别用 SEARCH：放大镜会被读成"查找"。这步是"框出页面内容"，
         #    内置图标没有这个图形，用自绘的取景框 + 文本行（``svg:`` 前缀 →
@@ -79,7 +79,7 @@ SPECS: tuple[StepSpec, ...] = (
         file_filter=IMAGE_FILTER,
         output_suffix="_检测",
         # ⚠️ **两个动作**（用户 2026-10-22）：
-        #    · 「检测文本框」= 只检测、只出框（``boxes.json``），供预览标注与人工修正；
+        #    · 「检测版框」= 只检测、只出框（``boxes.json``），供预览标注与人工修正；
         #    · 「分割图片」（原「提交本次任务」，用户 2026-11-17 改名）= 把**每个
         #      检测框**各自裁成一张图，落 ``stages/detect``（``pages`` 端口）。
         #    所以这一格既是 ``boxes`` 的产出方，也是 ``pages`` 的产出方——
@@ -91,7 +91,7 @@ SPECS: tuple[StepSpec, ...] = (
         # detect 无表单参数、历史回填没用武之地，右栏改显「检测结果统计」。
         panel_extra="detect_stats",
         # 按钮文案：用户 2026-10-22 定（不再用通用的默认文案，那个说不清这一步干什么）
-        run_button_text="检测文本框",
+        run_button_text="检测版框",
         has_submit=True,
         drop_icon="PHOTO",
     ),
@@ -117,7 +117,7 @@ SPECS: tuple[StepSpec, ...] = (
         file_filter=IMAGE_FILTER,
         output_suffix="_去底",
         # ⚠️ 2026-10-22 用户口径：**去底色直接整个图片去底色**。
-        #    这一步没有 area/border，按检测框裁图改由「检测文本框」的
+        #    这一步没有 area/border，按检测框裁图改由「检测版框」的
         #    「分割图片」完成（见 detect 那条的说明）。因此这里只吃
         #    上游的图片——默认流程里就是 detect 提交后的裁图。
         #    事实依据：``functions/rembg.py`` 从来只按整张图算阈值。

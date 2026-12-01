@@ -27,7 +27,7 @@
 - 步骤 key 是 :data:`~desktop.steps.spec.STEP_KEYS` 里的 ``extract`` /
   ``detect`` / ``rembg`` / ``print`` / ``imposition``，描述"这是什么功能"；
 - **运行阶段**多一个（2026-10-22 起）：
-  ``detect_submit``——第二步「检测文本框」右上「提交本次任务」按钮触发的
+  ``detect_submit``——第二步「检测版框」右上「提交本次任务」按钮触发的
   **同一步骤的第二个动作**（先检测出框到 ``boxes.json``，提交时才逐框裁图
   把页面图裁到 ``stages/detect``）。端口系统必须认得它，否则这一步的产物
   没有落点、下一步也没有输入。

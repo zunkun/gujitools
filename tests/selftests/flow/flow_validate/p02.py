@@ -35,7 +35,7 @@ def _check_structure(ok) -> None:
     # 两段图：主链从开始节点出发，另有一小段 b→e 接不上主链
     detached = FlowDiagram(
         nodes=(DiagramNode("s", KIND_START, "源PDF"),
-               DiagramNode("a", KIND_TASK, "检测文本框", stage="detect"),
+               DiagramNode("a", KIND_TASK, "检测版框", stage="detect"),
                DiagramNode("b", KIND_TASK, "图片去底色", stage="rembg"),
                DiagramNode("e", KIND_END, "生成PDF")),
         flows=(DiagramFlow("f1", "s", "a"),
@@ -49,7 +49,7 @@ def _check_structure(ok) -> None:
     # 环形回路：rembg → detect 回流
     loop = FlowDiagram(
         nodes=(DiagramNode("s", KIND_START, "源PDF"),
-               DiagramNode("a", KIND_TASK, "检测文本框", stage="detect"),
+               DiagramNode("a", KIND_TASK, "检测版框", stage="detect"),
                DiagramNode("b", KIND_TASK, "图片去底色", stage="rembg")),
         flows=(DiagramFlow("f1", "s", "a"),
                DiagramFlow("f2", "a", "b"),
@@ -57,14 +57,14 @@ def _check_structure(ok) -> None:
     )
     result = validate_flow(loop)
     ok("环形回路 ⇒ 拒绝保存且点名回路",
-       not result.ok and any("环形回路" in e and "检测文本框" in e
+       not result.ok and any("环形回路" in e and "检测版框" in e
                              for e in result.errors),
        f"errors={result.errors}")
 
     # 普通节点两条输出（不借 XOR）
     fork = FlowDiagram(
         nodes=(DiagramNode("s", KIND_START, "源PDF"),
-               DiagramNode("a", KIND_TASK, "检测文本框", stage="detect"),
+               DiagramNode("a", KIND_TASK, "检测版框", stage="detect"),
                DiagramNode("b", KIND_TASK, "图片去底色", stage="rembg"),
                DiagramNode("c", KIND_TASK, "图片去底色2", stage="rembg")),
         flows=(DiagramFlow("f1", "s", "a"),
@@ -73,14 +73,14 @@ def _check_structure(ok) -> None:
     )
     result = validate_flow(fork)
     ok("普通节点两条输出 ⇒ 拒绝保存（只有 XOR 网关能分支）",
-       not result.ok and any("输出连线" in e and "检测文本框" in e
+       not result.ok and any("输出连线" in e and "检测版框" in e
                              for e in result.errors),
        f"errors={result.errors}")
 
     # XOR 网关两条输出 ⇒ 合法（默认流程「是否拼版」就靠它）
     xor = FlowDiagram(
         nodes=(DiagramNode("s", KIND_START, "源PDF"),
-               DiagramNode("a", KIND_TASK, "检测文本框", stage="detect"),
+               DiagramNode("a", KIND_TASK, "检测版框", stage="detect"),
                DiagramNode("g", KIND_EXCLUSIVE, "是否拼版"),
                DiagramNode("b", KIND_TASK, "图片拼版", stage="imposition"),
                DiagramNode("c", KIND_TASK, "图片去底色", stage="rembg")),
@@ -96,7 +96,7 @@ def _check_structure(ok) -> None:
     # 非 XOR 网关两条输出 ⇒ 拒绝（运行语义没有并行/包容网关）
     parallel = FlowDiagram(
         nodes=(DiagramNode("s", KIND_START, "源PDF"),
-               DiagramNode("a", KIND_TASK, "检测文本框", stage="detect"),
+               DiagramNode("a", KIND_TASK, "检测版框", stage="detect"),
                DiagramNode("g", KIND_PARALLEL, "并行"),
                DiagramNode("b", KIND_TASK, "图片去底色", stage="rembg"),
                DiagramNode("c", KIND_TASK, "图片去底色2", stage="rembg")),
@@ -114,7 +114,7 @@ def _check_structure(ok) -> None:
     two_starts = FlowDiagram(
         nodes=(DiagramNode("s1", KIND_START, "源PDF"),
                DiagramNode("s2", KIND_START, "另一个开始"),
-               DiagramNode("a", KIND_TASK, "检测文本框", stage="detect")),
+               DiagramNode("a", KIND_TASK, "检测版框", stage="detect")),
         flows=(DiagramFlow("f1", "s1", "a"),
                DiagramFlow("f2", "s2", "a")),
     )
@@ -161,7 +161,7 @@ def _check_warnings(ok) -> None:
     #    是硬错误（见 _check_illegal_combos 的同一条用例）。
 
     # 同一阶段两个节点（两个「PDF排版」）——**B 方案后这是合法且零警告的**：
-    # 图片拼版/检测文本框/图片去底色/PDF排版都可以有多个节点，它们彼此独立
+    # 图片拼版/检测版框/图片去底色/PDF排版都可以有多个节点，它们彼此独立
     # （各自参数、各自产物落点 ``stages/<阶段>~<节点>``），所以不能把用户明确
     # 要的能力说成"有问题"（旧警告已于 2026-10-17 删除）。
     from desktop.steps.bpmn_diagram import (
@@ -186,8 +186,8 @@ def _check_warnings(ok) -> None:
     # 未接入运行的节点（随手画的「OCR 识别」，但**连着**主流程）
     diagram = FlowDiagram(
         nodes=(DiagramNode("s", KIND_START, "源PDF"),
-               DiagramNode("a", KIND_TASK, "检测文本框",
-                           stage=stage_of_name("检测文本框")),
+               DiagramNode("a", KIND_TASK, "检测版框",
+                           stage=stage_of_name("检测版框")),
                DiagramNode("b", KIND_TASK, "OCR 识别")),
         flows=(DiagramFlow("f0", "s", "a"),
                DiagramFlow("f1", "a", "b")),

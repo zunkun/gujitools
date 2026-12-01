@@ -80,7 +80,7 @@ def run(st: Any) -> None:
     ok(
         "步骤条四个名字逐字未变（用户手册配图依赖它）",
         [STAGE_LABELS[k] for k in STAGES]
-        == ["提取图片", "检测文本框", "图片去底色", "PDF排版"],
+        == ["提取图片", "检测版框", "图片去底色", "PDF排版"],
         str([STAGE_LABELS[k] for k in STAGES]),
     )
     ok(
@@ -139,7 +139,7 @@ def run(st: Any) -> None:
     ok(
         "导航文案与顺序逐字来自 spec（PDF排版 排最后）",
         [m.title for m in MODULES]
-        == ["PDF/DjVu提取", "检测文本框", "图片去底色", "图片拼版", "PDF排版"],
+        == ["PDF/DjVu提取", "检测版框", "图片去底色", "图片拼版", "PDF排版"],
         str([m.title for m in MODULES]),
     )
     # 护栏：调导航顺序**不许**动流程主链。FLOW_STAGES 从 SPECS 派生，若有人为了
@@ -229,7 +229,7 @@ def run(st: Any) -> None:
     )
     ok("进度事件按序送达", got["progress"] == [(1, 2), (2, 2)], str(got["progress"]))
     ok("日志事件送达", got["logs"] == ["干活中"], str(got["logs"]))
-    # ⚠️ 这条是「检测文本框」独立模块页能不能显示框的前提：detect 默认不落盘，
+    # ⚠️ 这条是「检测版框」独立模块页能不能显示框的前提：detect 默认不落盘，
     #    坐标只经 page_boxes 事件回来；内核只认 progress/log 的话它就永远空着。
     ok(
         "步骤私有事件经内核透传（page_boxes 到得了上层）",

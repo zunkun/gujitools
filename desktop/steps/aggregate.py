@@ -248,7 +248,7 @@ def derive_aggregate_diagram(start_stage: str) -> FlowDiagram:
     # ``DiagramNote.attached_to`` 上——那是 ``load()`` 从没填过的空字段（解析
     # 时只记了 ``note_links``）。按 ``attached_to`` 判断会一律判成"没挂"，
     # 于是被丢弃节点的注释全部留在图上（用户 2026-11-17 实测：起始节点选
-    # 「图片拼版」后，「检测古籍文本框」「从文件提取图片」「用户上传PDF/DjVu
+    # 「图片拼版」后，「检测古籍版框」「从文件提取图片」「用户上传PDF/DjVu
     # 文件」「古籍图片去底色」四条注释还挂在开始事件下面）。
     # 没在 ``note_links`` 里的（用户自己画的孤立注释）保持——它们不属于任何
     # 节点，丢掉就等于删了作者的话。

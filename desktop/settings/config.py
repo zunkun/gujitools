@@ -54,7 +54,7 @@ class AppConfig(QConfig):
     )
     # ⚠️ 落盘组名保留 "Developer" 是**历史遗留**（2026-11-17 删除开发者模式时
     #    顺手改组名会把用户已打开的 YOLO 标注开关重置回默认关，故不动）。
-    #: YOLO 标注：「检测文本框」右栏底部露出「导出YOLO标注」按钮。
+    #: YOLO 标注：「检测版框」右栏底部露出「导出YOLO标注」按钮。
     yoloAnnotation = ConfigItem(
         "Developer", "YoloAnnotation", False, BoolValidator()
     )

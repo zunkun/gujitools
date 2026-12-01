@@ -172,7 +172,7 @@ python tools/check_yolo_dataset.py C:/Users/liuzu/Documents/b8
 # 切片是老版本导的（没有 data.json）→ 显式给任务号
 python tools/check_yolo_dataset.py D:/ds/bookcontent/b1 --task 0020
 
-# 独立「检测文本框」导出的切片不属任何任务 → 自己给页序与基准
+# 独立「检测版框」导出的切片不属任何任务 → 自己给页序与基准
 python tools/check_yolo_dataset.py D:/ds/bookcontent/b1 \
     --pages 某批图/ --boxes 输出目录/boxes.json
 ```

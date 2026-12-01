@@ -179,7 +179,7 @@ def main() -> int:
             r.returncode == 0,
             (r.stderr or "")[-400:],
         )
-        # 检测不到文本框时不产出文件也属正常，因此只报告数量、不做断言——
+        # 检测不到版框时不产出文件也属正常，因此只报告数量、不做断言——
         # 「crop 正常退出」已经覆盖了 torch + YOLO 可用性
         outs = list(cropped.rglob("*.jpg")) + list(cropped.rglob("*.png")) if cropped.exists() else []
         print(f"       （crop 输出 {len(outs)} 个文件；无检测框时为 0 属正常）")

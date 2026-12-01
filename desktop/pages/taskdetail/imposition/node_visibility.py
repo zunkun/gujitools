@@ -37,7 +37,7 @@ class NodeVisibilityMixin(ImpositionBaseHost):
     def _imposition_switch_state(self) -> tuple[bool, str]:
         """「在流程中启用图片拼版」开关的**可用性与原因**。
 
-        2026-10-22 起只有一条判据：**图里有没有「图片拼版」**。检测文本框
+        2026-10-22 起只有一条判据：**图里有没有「图片拼版」**。检测版框
         永远逐框裁图，半幅页天然成对（``-l``/``-r``），不再依赖 area。
 
         ⚠️ 处置是**置灰 + 说明**，不是隐藏：用户要看得见"流程里有这一步，

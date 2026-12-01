@@ -34,8 +34,8 @@ guji detect -i ./images --save     # 落地标注图（命令行必须带 --save
 | `base.py`        | `FunctionBase`        | —            | —     | 基类：输入/输出路径解析、并发执行引擎、日志与重试                                           |
 | `text_region.py` | `TextRegionProcessor` | —            | —     | 中间基类：YOLO 检测 + 逐框裁剪 + 输出构建（crop/cropremove 共享）                             |
 | `extract.py`     | `ExtractFunction`     | `extract`    | `-e`  | 从 PDF 批量提取页面为图片                                                                   |
-| `detect.py`      | `DetectFunction`      | `detect`     | —     | 检测左右文本框坐标（默认不落盘，`--save` 输出标注图；crop/cropremove/GUI 的检测均复用此处） |
-| `crop.py`        | `CropFunction`        | `crop`       | —     | 基于 YOLO 检测裁剪文本框，逐框输出原图像素                                                  |
+| `detect.py`      | `DetectFunction`      | `detect`     | —     | 检测左右版框坐标（默认不落盘，`--save` 输出标注图；crop/cropremove/GUI 的检测均复用此处） |
+| `crop.py`        | `CropFunction`        | `crop`       | —     | 基于 YOLO 检测裁剪版框，逐框输出原图像素                                                  |
 | `rembg.py`       | `RembgFunction`       | `rembg`      | `-r`  | 整图阈值去底色（11 种算法，含 6 种试验，默认 Otsu）/二值化/印章保留                          |
 | `crop_remove.py` | `CropRemoveFunction`  | `cropremove` | `-cr` | 复合流程：YOLO 逐框裁剪 + 区域 Otsu 去底色                                                  |
 | `print.py`       | `PrintFunction`       | `print`      | —     | 将图片目录按规则生成为 PDF                                                                  |
@@ -46,13 +46,13 @@ guji detect -i ./images --save     # 落地标注图（命令行必须带 --save
 extract   ── PDF → 图片（前置步骤）
    │
    ▼
-detect    ── 检测左右文本框坐标（唯一实现；默认不落盘，--save 输出标注图）
+detect    ── 检测左右版框坐标（唯一实现；默认不落盘，--save 输出标注图）
    │
-   ├──────────► crop      ── detect + 逐框裁剪文本框原图像素（border 控制留白，不去底色）
+   ├──────────► crop      ── detect + 逐框裁剪版框原图像素（border 控制留白，不去底色）
    │
    └──────────► cropremove ── detect + 逐框裁剪 + 去底色（一步完成）
 
-rembg     ── 整图去底色（无检测文本框）
+rembg     ── 整图去底色（无检测版框）
    │
    ▼
 print     ── 图片目录 → PDF（支持 A3/A4/A5/B5、标题和页码）
@@ -62,7 +62,7 @@ print     ── 图片目录 → PDF（支持 A3/A4/A5/B5、标题和页码）
   `functions.detect.detect_page_content` 取框，GUI 的 detect 阶段复用同一函数。
   把「检测」与「裁剪」拆开后，`crop = detect + 裁剪` 这一关系在代码里是字面成立的；
 - `crop` 与 `cropremove` 共享相同的逐框裁剪规则（继承 `TextRegionProcessor`），区别仅是 crop 不做 Otsu 去底色；
-- `rembg` 对整图去底，不依赖检测文本框；
+- `rembg` 对整图去底，不依赖检测版框；
 - `cropremove` 结合 crop 与 rembg：**检测出几个框就裁几张图**，`--border` 控制裁剪与外扩边距。
 - `print` 从 YAML 配置读取参数生成 PDF，支持标题节点和页码左右交替标注；页序优先取 `files:` 清单（桌面端列表顺序），清单为空时才按文件名排序。
 
@@ -112,8 +112,8 @@ rembg=`rembg`、cropremove=`rembg`、print=`pdf`。
 ## 各功能详细文档
 
 - [extract.md](extract.md) — PDF 提取：页码解析、缩放计算、渲染模式
-- [detect.md](detect.md) — 检测文本框：YOLO 推理、左右分割、坐标上报
-- [crop.md](crop.md) — 文本框裁剪：YOLO 检测、左右分割算法
+- [detect.md](detect.md) — 检测版框：YOLO 推理、左右分割、坐标上报
+- [crop.md](crop.md) — 版框裁剪：YOLO 检测、左右分割算法
 - [rembg.md](rembg.md) — 去底色：7 种阈值算法（默认 Otsu）、HSV 印章提取、形态学去噪
 - [cropremove.md](cropremove.md) — 复合流程：逐框裁剪 + 去底色
 - [print.md](print.md) — 图片生成 PDF：纸张、排序、标题和页码

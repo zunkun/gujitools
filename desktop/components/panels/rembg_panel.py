@@ -2,7 +2,7 @@
 """图片去底色（rembg）阶段面板：只有去底色自己的参数。
 
 ⚠️ 2026-10-22 用户口径：**去底色直接整个图片去底色**——这里没有 ``border``，
-项目里也已没有 ``area``。按检测框裁图挪到了第二步「检测文本框」的
+项目里也已没有 ``area``。按检测框裁图挪到了第二步「检测版框」的
 「提交本次任务」（参数与落地都在那边，见 ``detect_panel`` 与
 ``stages/detect_stage.run_detect_submit_stage``）。
 
@@ -68,6 +68,17 @@ FEATHER_DEFAULT_VALUE = 2
 SAMPLE_MAX = 4
 #: 勾选「取样倍数」时的默认倍数（用户 2026-12-01 口径：勾选了默认是 2 倍）。
 SAMPLE_DEFAULT_VALUE = 2
+#: 取样倍数勾选框的常规提示。
+SAMPLE_CHECK_TIP = (
+    "整页先按 N 倍插值放大再做阈值判定、最后缩回原尺寸（超采样）："
+    "边缘细节保留更多、锯齿更少（1bit 输出存盘会重新二值化，"
+    "抗锯齿会被抹掉）"
+)
+#: 上游「提取图片」zoom >= 2 时的锁定提示（取样倍率相对原图：提取已放大过）。
+SAMPLE_LOCKED_TIP = (
+    "上游「提取图片」的倍数 ≥2，图片已经放大过（提取时等于隐式指定了"
+    "取样倍率 1）：取样倍率自动为 1，不可再设置"
+)
 #: 预处理/后处理两行勾选框的固定宽度：勾选框文字长短不同，固定宽度才能让
 #: 右侧滑块与数值框上下对齐。
 PREPROCESS_CHECK_WIDTH = 92
@@ -207,8 +218,38 @@ class RembgPanel(StagePanel):
     description = (
         "整图自动去底色/二值化/灰度化，可保留印章。"
         "去底色直接处理输入图片（整张图），不再按检测框裁剪——"
-        "按框裁图是第二步「检测文本框」的「分割图片」做的事。"
+        "按框裁图是第二步「检测版框」的「分割图片」做的事。"
     )
+
+    #: 取样倍率**锁定**态（宿主按上游「提取图片」的倍数设置，见
+    #: :meth:`set_sample_locked`）：锁定 = 取样倍率固定为 1，控件禁用。
+    #: ⚠️ 类属性兜底：宿主还没调过 setter 时（独立功能页没有上游概念）解锁。
+    _sample_locked: bool = False
+
+    def set_sample_locked(self, locked: bool) -> None:
+        """锁定/解锁取样倍率（用户 2026-12-01 口径）。
+
+        **取样倍率是相对原图说的**：上游「提取图片」zoom >= 2 时图已经放大过，
+        等于提取时隐式指定了取样倍率 1——此时勾选框与倍数下拉都禁用，
+        :meth:`get_args` 恒输出 1，用户不可再设置；解锁恢复自由控制。
+        状态变化补发 ``param_edited``：预览/暂存按新口径立即重算。
+
+        ⚠️ 这是面板的**参数化入口**（同 ``ImpositionPanel(enable_switch=…)`` 的
+        范式）：面板不感知"任务流程"，锁定与否由宿主页面按 store 判定后传入。
+        """
+        locked = bool(locked)
+        if locked == self._sample_locked:
+            return
+        self._sample_locked = locked
+        if locked:
+            # 锁定即视为未勾选：倍率由上游提取倍数决定，用户不可再设置
+            self.sample_check.setChecked(False)
+        self.sample_check.setEnabled(not locked)
+        self.sample_check.setToolTip(
+            SAMPLE_LOCKED_TIP if locked else SAMPLE_CHECK_TIP
+        )
+        self._sync_sample_controls()
+        self.mark_params_edited()
 
     def _build_form(self, form: QFormLayout) -> None:
         d = DEFAULTS[self.stage]
@@ -399,11 +440,7 @@ class RembgPanel(StagePanel):
         # 原尺寸（超采样抗锯齿）；未勾选 = 1（不取样），勾选时默认 2 倍。
         self.sample_check = CheckBox("取样倍数")
         self.sample_check.setFixedWidth(PREPROCESS_CHECK_WIDTH)
-        self.sample_check.setToolTip(
-            "整页先按 N 倍插值放大再做阈值判定、最后缩回原尺寸（超采样）："
-            "边缘细节保留更多、锯齿更少（1bit 输出存盘会重新二值化，"
-            "抗锯齿会被抹掉）"
-        )
+        self.sample_check.setToolTip(SAMPLE_CHECK_TIP)
         # 下拉四档（用户 2026-12-01 口径：只有 1/2/3/4），勾选时默认 2。
         self.sample_combo = combo_box([str(n) for n in range(1, SAMPLE_MAX + 1)])
         self.sample_combo.setCurrentText(str(SAMPLE_DEFAULT_VALUE))
@@ -413,9 +450,14 @@ class RembgPanel(StagePanel):
         )
         self.preprocess_section.add_row(sample_row)
         # 提示（用户口径：选项后面带一句代价说明）。
+        # ⚠️ 必须开 wordWrap（用户 2026-12-01：控制面板**所有**提示文案都要
+        #    自动换行，不许撑宽面板）。字号不变时这 26 字在 364px 卡片内
+        #    单行放得下、高度与不开换行一致，「滚动量 = 自然高度 − 可视区」
+        #    的窗口压缩守卫（tests/selftests/task/detail_structure.py）不受影响；
+        #    高分屏字体放大或卡片变窄时折成两行，而不是把面板挤宽。
         sample_hint = QLabel("倍数越大，抗锯齿能力越强，速度越慢，生成图片体积越大")
-        sample_hint.setFont(ui_font(T.SIZE_CAPTION))
         sample_hint.setWordWrap(True)
+        sample_hint.setFont(ui_font(T.SIZE_CAPTION))
         hint_palette = sample_hint.palette()
         hint_palette.setColor(QPalette.ColorRole.WindowText, QColor(T.NEUTRAL))
         sample_hint.setPalette(hint_palette)
@@ -592,8 +634,10 @@ class RembgPanel(StagePanel):
         return min(max(value, 1), SAMPLE_MAX)
 
     def _sync_sample_controls(self, *_args) -> None:
-        """取样倍数开关变化时，决定倍数下拉是否可调。"""
-        enabled = self.sample_check.isChecked()
+        """取样倍数开关变化时，决定倍数下拉是否可调（锁定态整体禁用）。"""
+        enabled = (
+            self.sample_check.isChecked() and not self._sample_locked
+        )
         self.sample_combo.setEnabled(enabled)
         self._sample_effect.setOpacity(1.0 if enabled else 0.36)
         self._update_preprocess_summary()
@@ -611,7 +655,9 @@ class RembgPanel(StagePanel):
         parts = []
         if self.blur_check.isChecked():
             parts.append(f"模糊 {self.blur_slider.value()}px")
-        if self.sample_check.isChecked():
+        if self._sample_locked:
+            parts.append("取样 1×（提取已放大）")
+        elif self.sample_check.isChecked():
             parts.append(f"取样 {self._sample_value()}×")
         self.preprocess_section.set_summary(" · ".join(parts))
 
@@ -871,11 +917,16 @@ class RembgPanel(StagePanel):
                 if advanced and self.blur_check.isChecked()
                 else 0
             ),
-            # 取样倍数：未勾选 = 1（不取样，历史行为）；勾选后取输入框的
-            # 合法档位（1/2/3/4）。同样受「高级去底色」开关约束。
+            # 取样倍数：未勾选 = 1（不取样，历史行为）；勾选后取下拉的
+            # 合法档位（1/2/3/4）。锁定态（上游提取 zoom>=2）恒为 1；
+            # 同样受「高级去底色」开关约束。
             "sample": (
                 self._sample_value()
-                if advanced and self.sample_check.isChecked()
+                if (
+                    advanced
+                    and self.sample_check.isChecked()
+                    and not self._sample_locked
+                )
                 else 1
             ),
             # 羽化作用于最终结果，与输出类型/印章设置无关。
@@ -930,9 +981,13 @@ class RembgPanel(StagePanel):
         self.blur_input.setText(str(self.blur_slider.value()))
         self._sync_preprocess_controls()
         # 取样倍数：老任务没有这个键 ⇒ 默认 1（不勾选、不取样）。
+        # ⚠️ 锁定态（上游提取 zoom>=2）下历史参数里的 sample 不参与回填——
+        #    倍率由上游决定，面板必须保持"未勾选 + 1"的锁定显示。
         sample = min(
             max(int(default_for(parameters, d, "sample") or 1), 1), SAMPLE_MAX
         )
+        if self._sample_locked:
+            sample = 1
         self.sample_check.setChecked(sample > 1)
         self.sample_combo.setCurrentText(
             str(sample if sample > 1 else SAMPLE_DEFAULT_VALUE)

@@ -31,7 +31,7 @@ _FLOW_WITHOUT_EXTRACT = """<?xml version="1.0" encoding="UTF-8"?>
  id="Defs_1" targetNamespace="http://bpmn.io/schema/bpmn">
  <bpmn:process id="Process_1" isExecutable="false">
   <bpmn:startEvent id="start"><bpmndi:OMNDIOSExtension/></bpmn:startEvent>
-  <bpmn:task id="t_detect" name="检测文本框" guji:stage="detect"><bpmndi:OMNDIOSExtension/></bpmn:task>
+  <bpmn:task id="t_detect" name="检测版框" guji:stage="detect"><bpmndi:OMNDIOSExtension/></bpmn:task>
   <bpmn:task id="t_rembg" name="图片去底色" guji:stage="rembg"><bpmndi:OMNDIOSExtension/></bpmn:task>
   <bpmn:task id="t_print" name="生成PDF" guji:stage="print"><bpmndi:OMNDIOSExtension/></bpmn:task>
   <bpmn:sequenceFlow id="f1" sourceRef="start" targetRef="t_detect"/>
@@ -44,7 +44,7 @@ _FLOW_WITHOUT_EXTRACT = """<?xml version="1.0" encoding="UTF-8"?>
 
 
 #: 一条**去底色打头**的自定义流程（用户 2026-10-06 的报障现场）：没有
-#: 「检测文本框」，所以 ``rembg`` 的 ``boxes`` 在这张图上**没有供给方**。
+#: 「检测版框」，所以 ``rembg`` 的 ``boxes`` 在这张图上**没有供给方**。
 _FLOW_REMBG_FIRST = """<?xml version="1.0" encoding="UTF-8"?>
 <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
   xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"

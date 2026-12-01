@@ -239,20 +239,17 @@ def run(st: Any) -> None:
 
     widget = DetectStatsWidget()
     try:
-        # 无结论 → 提示隐藏，标题保持原样（不能悄悄换文案，否则像 bug）
+        # 无结论 → 标题保持原样（不能悄悄换文案，否则像 bug）
         widget.set_results(10, {}, book_note="")
-        ok("无全书结论时提示隐藏、标题保持原样",
-           widget.book_note.isHidden()
-           and widget.title.text() == "检测结果统计",
-           f"hidden={widget.book_note.isHidden()} title={widget.title.text()}")
-        # 有结论 → 常驻显示（不是 Toast），标题点明「全书判读」
+        ok("无全书结论时标题保持原样",
+           widget.title.text() == "检测结果统计", widget.title.text())
+        # 有结论 → 标题点明「全书判读」；说明段落已整体去掉（用户 2026-12-01：
+        # "不需要下面这段文字"），判读行为本身不变
         note = single_column_summary(st.single_book)
         widget.set_results(10, {}, book_note=note)
-        ok("单栏书结论在统计面板上常驻显示",
-           not widget.book_note.isHidden() and widget.book_note.text() == note,
-           f"hidden={widget.book_note.isHidden()} text={widget.book_note.text()[:40]}")
-        ok("有全书结论时标题点明是全书的判读",
-           "全书判读" in widget.title.text(), widget.title.text())
+        ok("有全书结论时标题点明是全书的判读（说明段落不再展示）",
+           "全书判读" in widget.title.text()
+           and not hasattr(widget, "book_note"), widget.title.text())
         # 可疑警告优先：两条都有时警告排前面（前者要人动手，后者只是告知）
         from desktop.pages.taskdetail.detect import DetectMixin
 

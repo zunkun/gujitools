@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """**同类型多节点**自测（B 方案，2026-10-17）。
 
-用户口径：图片拼版 / 检测文本框 / 图片去底色 / PDF排版 这几个节点在流程里
+用户口径：图片拼版 / 检测版框 / 图片去底色 / PDF排版 这几个节点在流程里
 **可以有多个**，它们彼此独立、可以互相连接（输入输出接口已定义好），并且
 **任务详情要体现这种流程**。
 
@@ -48,7 +48,7 @@ def _two_chain_diagram():
         nodes += [
             DiagramNode(f"ex{suffix}", KIND_TASK, f"提取图片{name}",
                         stage="extract"),
-            DiagramNode(f"de{suffix}", KIND_TASK, f"检测文本框{name}",
+            DiagramNode(f"de{suffix}", KIND_TASK, f"检测版框{name}",
                         stage="detect"),
             DiagramNode(f"rb{suffix}", KIND_TASK, f"图片去底色{name}",
                         stage="rembg"),
@@ -312,7 +312,7 @@ def run(ctx) -> None:
         ok("多节点样本任务已清理", repo.get_task(tid) is None)
 
     # ------------------------------- ③ 用户实测流程图（2026-10-17 两条报障）
-    #  图片拼版(入口) → 检测文本框 → 图片去底色 → 是否拼版 →(是) 图片拼版 → PDF排版
+    #  图片拼版(入口) → 检测版框 → 图片去底色 → 是否拼版 →(是) 图片拼版 → PDF排版
     #
     #  用户报的两条：
     #  ① 第二个「图片拼版」在任务详情里**不显示**（流程条只画了一个可选节点）；
@@ -339,7 +339,7 @@ def _check_entry_optional_flow(ctx, repo) -> None:
         nodes=(
             DiagramNode("imp2", KIND_TASK, "图片拼版", stage="imposition"),
             DiagramNode("imp1", KIND_TASK, "图片拼版", stage="imposition"),
-            DiagramNode("det", KIND_TASK, "检测文本框", stage="detect"),
+            DiagramNode("det", KIND_TASK, "检测版框", stage="detect"),
             DiagramNode("rb", KIND_TASK, "图片去底色", stage="rembg"),
             DiagramNode("gw", KIND_EXCLUSIVE, "是否拼版"),
             DiagramNode("pr", KIND_TASK, "PDF排版", stage="print"),
@@ -551,14 +551,14 @@ def _check_entry_optional_flow(ctx, repo) -> None:
            f"imp2={_node2.is_selected()}/{_node2.badge._status}")
 
         # ---- 「上一个节点的输出 = 下一个节点的输入」（用户 2026-10-17 第 3 条）----
-        # 检测文本框的上游是拼版 ⇒ 它的输入目录必须是**拼版成品目录**；页清单
+        # 检测版框的上游是拼版 ⇒ 它的输入目录必须是**拼版成品目录**；页清单
         # 也必须跟着这份产物走（不是入口图片、也不是提取的 pages.json）。
         composed = repo.node_or_stage_output(uid, "imp1", "imposition")
         composed.mkdir(parents=True, exist_ok=True)
         shot = QImage(120, 180, QImage.Format.Format_RGB32)
         shot.fill(0xFFFFFF)
         shot.save(str(composed / "0001.png"))
-        ok("检测文本框的 pages 输入 = 拼版成品目录（图上是这么连的）",
+        ok("检测版框的 pages 输入 = 拼版成品目录（图上是这么连的）",
            repo.node_input(uid, "det", "pages") == composed,
            f"{repo.node_input(uid, 'det', 'pages')} != {composed}")
 

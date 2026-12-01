@@ -27,7 +27,7 @@ class DetectBoxesMixin(DetectHost):
     def _valid_boxes(boxes) -> list:
         """过滤存储中的 null 框（左右身份占位）。
 
-        等价于 :func:`utils.box_geometry.present_boxes`——独立「检测文本框」
+        等价于 :func:`utils.box_geometry.present_boxes`——独立「检测版框」
         模块页直接用那个纯函数，这里保留这个名字是因为本文件里到处都是它。
         """
         return present_boxes(boxes)
@@ -322,7 +322,7 @@ class DetectBoxesMixin(DetectHost):
     def _detect_image_selected(self, index: int, path_text: str) -> None:
         """选中图片：只展示已有标注，绝不自动执行检测（重负载操作需用户触发）。
 
-        **人工标注 + 「自动使用上一个文本框标注」**（用户 2026-11-16）在这里
+        **人工标注 + 「自动使用上一个版框标注」**（用户 2026-11-16）在这里
         补一件事：本页还没有任何标注、而**上一个停留的页面**画过框时，把上一页
         的框带到本页（规则见 :meth:`_inherit_boxes_from_prev`）。
         """
@@ -369,9 +369,9 @@ class DetectBoxesMixin(DetectHost):
             self._refresh_reference_boxes()
             return
         self.detect_viewer.info_label.setText(
-            "尚未检测：点底部「检测文本框」批量检测，或直接在这页手画框"
+            "尚未检测：点底部「检测版框」批量检测，或直接在这页手画框"
             if not self._detect_manual()
-            else "人工标注：在图上拖一下画出这一页的文本框"
+            else "人工标注：在图上拖一下画出这一页的版框"
         )
         self._sync_box_hint(self._raw_boxes_for(key))
     def _set_box_editable(self, editable: bool) -> None:
@@ -406,7 +406,7 @@ class DetectBoxesMixin(DetectHost):
     def _show_boxes_info(self, boxes, origin: str | None = None, names=None,
                          extra: str = "") -> None:
         if boxes is None:
-            self.detect_viewer.info_label.setText("正在检测文本框位置...")
+            self.detect_viewer.info_label.setText("正在检测版框位置...")
             return
         suffix = ORIGIN_SUFFIX.get(origin or "", "")
         self.detect_viewer.info_label.setText(
@@ -420,7 +420,7 @@ class DetectBoxesMixin(DetectHost):
         names 缺失时回退到「左框/右框」（旧的按序号命名）。
         """
         if not boxes:
-            return "未检测到文本框"
+            return "未检测到版框"
         labels = list(names) if names else []
         return "  ｜  ".join(
             f"{(labels[i] if i < len(labels) else ('左框', '右框')[i % 2])}" f"({b[0]},{b[1]},{b[2]},{b[3]})"

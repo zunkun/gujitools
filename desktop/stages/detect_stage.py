@@ -316,7 +316,7 @@ def run_detect_submit_stage(config: dict) -> int:
 
     用户 2026-10-22 口径：
 
-    > 检测文本框流程，提交时把检测到的文本框里面的内容裁剪出来。
+    > 检测版框流程，提交时把检测到的版框里面的内容裁剪出来。
     > 提交任务，本步骤才算是执行完毕，才能转入下一阶段。
 
     也就是说这一步是"CLI crop 的两步版"：检测出一组框（人工可改）→
@@ -447,12 +447,12 @@ def run_detect_submit_stage(config: dict) -> int:
         emit({"type": "progress", **context, "done": total, "total": total})
         emit(
             {"type": "log", **context,
-             "message": f"检测结果已提交（按文本框裁图 {saved} 张）：{out_dir}"}
+             "message": f"检测结果已提交（按版框裁图 {saved} 张）：{out_dir}"}
         )
         if not saved:
             emit(
                 {"type": "error", **context,
-                 "message": "没有生成任何图片，请先执行「检测文本框」。"}
+                 "message": "没有生成任何图片，请先执行「检测版框」。"}
             )
             return 1
         emit(

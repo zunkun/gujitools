@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""文本框几何规则：border 解析、最终裁剪框计算与输出画布布局。
+"""版框几何规则：border 解析、最终裁剪框计算与输出画布布局。
 
 本模块无重依赖（不导入 cv2/numpy/Qt），供 CLI functions、desktop worker 与
 GUI 主进程共用，保证 detect 预览画出的"最终大框"与 crop 实际切割区域
@@ -53,7 +53,7 @@ def box_has_area(box) -> bool:
 #: 至少 1200×1187。
 #:
 #: ⚠️ 这是**用户明确指定的规则**（第二稿；第一稿"面积 0.15%"被推翻）：竖排
-#: 窄列（150×2000 这种）也会被拦——用户的文本框语义是"半栏/整栏的大块"，
+#: 窄列（150×2000 这种）也会被拦——用户的版框语义是"半栏/整栏的大块"，
 #: 不含单列正文，所以宁严勿松。
 MIN_BOX_SIDE_RATIO = 0.20
 MIN_BOX_SIDE_PX = 100
@@ -79,7 +79,7 @@ def size_wh(image_size) -> Tuple[int, int]:
 
 
 def min_box_sides(image_size) -> Tuple[int, int]:
-    """本页允许的最小文本框 ``(最小宽, 最小高)``（像素）。
+    """本页允许的最小版框 ``(最小宽, 最小高)``（像素）。
 
     各边合格线 = ``max(页宽(高) × MIN_BOX_SIDE_RATIO, MIN_BOX_SIDE_PX)``。
     图幅尺寸缺失（或不合法）时给 ``(0, 0)``＝"没有下限"——拿不到尺寸就没有
@@ -191,7 +191,7 @@ def page_box_slots_from_event(payload) -> List[Optional[list]]:
          "right": [...] | None, "full": [...] | None}
 
     （见 ``functions.detect.DetectFunction._report_boxes``）。任务流程第二步与
-    独立「检测文本框」模块页都从这里还原形态，不再各写一遍槽位拼装。
+    独立「检测版框」模块页都从这里还原形态，不再各写一遍槽位拼装。
 
     ⚠️ 本模块（utils）**不 import functions**——分层是单向的
     ``utils ← core ← {cli, functions, desktop}``，反过来引用会被
@@ -219,7 +219,7 @@ PAGE_CLASS_HARFCONTENT = "harfcontent"   # 半幅：左右两栏齐全
 PAGE_CLASS_HARFCONTENT_LEFT = "harfcontent-left"    # 半幅：只检出左栏
 PAGE_CLASS_HARFCONTENT_RIGHT = "harfcontent-right"  # 半幅：只检出右栏
 PAGE_CLASS_SINGLE = "single"             # 单独页：半幅只检出一栏（左或右）
-PAGE_CLASS_EMPTY = "empty"               # 无文本框
+PAGE_CLASS_EMPTY = "empty"               # 无版框
 
 #: **YOLO 训练数据集**的类别顺序（用户 2026-10-16 给定，与训练侧
 #: ``data.yaml`` 的 ``names: ["harfcontent", "fullcontent"]`` 一字不差）。
@@ -243,7 +243,7 @@ def classify_page_slots(slots) -> str:
     """页的**槽位**表示 → 页形态分类键（四类见 `PAGE_CLASS_*` 常量）。
 
     分类依据是槽位形态（与 `is_full_content` 同一条约定）：
-    - 无任何框 → 无文本框；
+    - 无任何框 → 无版框；
     - 单槽且非空 → 整幅(fullcontent)；
     - 双槽全有 → 半幅(harfcontent)；双槽缺一侧 → 单独页（半幅单栏）。
 
@@ -390,7 +390,7 @@ def compute_final_boxes(
     """按 border 规则计算最终切割框（原始图片坐标）。
 
     **每个检测框各自外扩 border → 各自输出一张图**。2026-10-22 起不再有
-    area 参数：检测出几个文本框就裁几张图（无框时不裁剪，由调用方透传原图）。
+    area 参数：检测出几个版框就裁几张图（无框时不裁剪，由调用方透传原图）。
 
     参数 boxes 为检测框列表（[左框, 右框]，缺失的已剔除）。
     """
@@ -497,7 +497,7 @@ def build_output_layout(
 #
 # 「把某个框改成左框/右框/整幅」「删掉某个框」的结果计算。**纯函数**（不碰
 # Qt、不碰存储），所以任务流程第二步（`desktop/pages/taskdetail/detect.py`）
-# 与独立「检测文本框」模块页（`desktop/modules/detect/page.py`）走**同一条**
+# 与独立「检测版框」模块页（`desktop/modules/detect/page.py`）走**同一条**
 # 规则，不会各写一遍慢慢漂移。
 #
 # ⚠️ 三条不变式（用户 2026-09-29 定的 6 条规则里最要紧的三条）：

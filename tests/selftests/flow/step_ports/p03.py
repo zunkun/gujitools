@@ -21,7 +21,7 @@ def _check_entry_stage_input(ctx, ok) -> None:
 
     > 如果某个节点作为第一个节点，一定要可以有输入可用。
 
-    此前"图片输入"只有一条来路= 上游的 ``pages`` 端口，于是把「检测文本框」
+    此前"图片输入"只有一条来路= 上游的 ``pages`` 端口，于是把「检测版框」
     放在流程第一位时：取图回溯不到供给方 → 落成 ``None`` → 点执行弹"输入未接好"；
     预览永远"暂无图片，请先完成提取"；左下角插图又只往 extract 目录写。
     本节钉住回落的三条边界：
@@ -79,7 +79,7 @@ def _check_entry_stage_input(ctx, ok) -> None:
        repo.stage_input(tid, "rembg", "pages")
        == repo.task_dir(tid) / "stages" / "detect",
        f"{repo.stage_input(tid, 'rembg', 'pages')}")
-    # ⚠️ 2026-10-22：去底色的输入由「检测文本框**提交**」供给（裁好的图），
+    # ⚠️ 2026-10-22：去底色的输入由「检测版框**提交**」供给（裁好的图），
     #    不再是"原始页 + boxes"。这条流程里有 detect 节点 ⇒ rembg 吃它的 pages
     #    产物（``stages/detect``），没提交就是空的——正是"提交才算本步完成"。
     ok("rembg 的图片输入来自检测提交的裁图目录",
@@ -104,7 +104,7 @@ def _check_blocking_inputs(ctx, ok) -> None:
 
     用户现场：自定义流程把「图片去底色」放**第一个**节点、导了图片目录，
     点执行却弹"这一步的输入还没就位——先把它的上游步骤执行完"。可那条
-    流程压根**没有**「检测文本框」，``boxes`` 没有任何供给方，那一步完全
+    流程压根**没有**「检测版框」，``boxes`` 没有任何供给方，那一步完全
     能跑（按 area 处理整张图）。
 
     同一处判据还锁死了另一条路：``extract`` 的 ``pdf`` 由**任务自己**供给
@@ -160,7 +160,7 @@ def _check_blocking_inputs(ctx, ok) -> None:
     # ⚠️ 此前这条连线写的是 ``"extract"``，而页面侧又写死读 ``stages/rembg``，
     #    **一处错、一处掩盖**：默认流程下用户看到的候选池一直是对的，直到页面
     #    按连线取图（正确的做法）才暴露出连线是错的。
-    # 判据（业务事实）：``-l``/``-r`` 成对半页图由「检测文本框」的提交产出，
+    # 判据（业务事实）：``-l``/``-r`` 成对半页图由「检测版框」的提交产出，
     #    且 ``task_default.bpmn`` 里「图片拼版」排在「图片去底色」**之后**。
     ok("拼版的 pages 由去底色供给（不是提取原图）",
        ports.supplier_of("imposition", "pages") == "rembg",
@@ -181,7 +181,7 @@ def _check_blocking_inputs(ctx, ok) -> None:
        str(ports.STAGE_STEPS))
 
     # ---- 9c'. flow_crops_pages：这批图会不会被第二步按 area 裁过 ----
-    # ⚠️ 2026-10-22：area 从去底色搬到「检测文本框」，它决定"提交时怎么裁图"。
+    # ⚠️ 2026-10-22：area 从去底色搬到「检测版框」，它决定"提交时怎么裁图"。
     # 拼版要不要成对 ``-l``/``-r`` 全靠这条判据（没有检测步骤 ⇒ 图是整页的 ⇒
     # 拼版吃整图照样拼，area 前提不适用）。
     ok("默认流程里有检测步骤 ⇒ 图会被按 area 裁",
@@ -205,7 +205,7 @@ def _check_blocking_inputs(ctx, ok) -> None:
     #   B: extract→detect→rembg（支线）+ extract→print（用户明确要跳过检测/去底色）
     # 旧规则下 B 的 print 也读 stages/rembg——**用户画的线被静默丢弃**。
     _STAGE_NODES = {
-        "extract": "提取图片", "detect": "检测文本框",
+        "extract": "提取图片", "detect": "检测版框",
         "rembg": "图片去底色", "print": "PDF排版",
     }
 

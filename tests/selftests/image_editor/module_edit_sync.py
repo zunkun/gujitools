@@ -67,7 +67,7 @@ def _display_pixel(viewer) -> str:
     """查看器**大图**上某点的颜色；没有图返回空串。
 
     不用 ``info_label`` 的文案判"上屏"：检测页的 info 行会被检测框说明覆盖
-    （``未检测到文本框``），那是它的正常行为，与"图换没换"无关。
+    （``未检测到版框``），那是它的正常行为，与"图换没换"无关。
     """
     view = getattr(viewer, "view", None)
     pixmap = getattr(view, "_pixmap", None)

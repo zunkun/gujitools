@@ -10,7 +10,7 @@ worker 子进程 stdout 每行一个 JSON 对象，均含 `type` 与 `task_id/st
 | `progress` | 进度（GUI 更新 runs.json + 进度条） | done, total |
 | ~~`progress_total`~~ | **不作为独立事件类型**：被两个 reporter 归一化成 `done=0` 的 `progress`（判定用 `core.reporter.PROGRESS_TOTAL_EVENT`） | — |
 | `log` | 日志行（进日志视图） | message |
-| `page_boxes` | detect 阶段逐页文本框坐标（入 boxes.json） | image(stem), left, right |
+| `page_boxes` | detect 阶段逐页版框坐标（入 boxes.json） | image(stem), left, right |
 | `page_size` | extract 阶段逐页图片原始尺寸（入 sizes.json） | image(stem), width, height |
 | `finished` | 步骤子进程完成 | output, result |
 | `error` | 失败（原因进日志） | message |
@@ -105,7 +105,7 @@ GUI（QImage 渲染）共同消费同一份 `OutputLayout`，不得各自推导
 
 | 场景 | 输出 |
 | --- | --- |
-| area=1 | 每个文本框各一张：框 + border（border 缺省为 0），文件名 `-l`/`-r` |
+| area=1 | 每个版框各一张：框 + border（border 缺省为 0），文件名 `-l`/`-r` |
 | area=2 双框 | 一张：并集画布 + border，两框内容按原位置粘贴，**框间内容丢弃（留白）** |
 | area=3 双框 | 一张：并集区域**整块**作为 ROI（框间内容保留）+ border |
 | area=2/3 单框 + border | 对称画布：宽 = 左 + 框宽×2 + 10mm 间隔 + 右，内容在一侧 |

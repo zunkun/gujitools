@@ -69,7 +69,7 @@ class SourcesMixin(ImpositionBaseHost):
 
     # ------------------------------------------------- 提交计划（产物角色）
     def _upstream_detect_node(self) -> str | None:
-        """沿流程**往前**找喂给拼版的「检测文本框」节点。
+        """沿流程**往前**找喂给拼版的「检测版框」节点。
 
         拼版的输入链是 ``imposition ← rembg ← detect_submit（同一节点的第二个
         动作）``；``node_supplier`` 把 ``detect_submit`` 折回 ``detect`` 节点。

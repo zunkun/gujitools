@@ -230,7 +230,7 @@ class EntriesMixin(RembgViewerHost):
             except Exception as exc:  # 参数计算失败时退化为整图显示
                 return None, None, False, f"区域计算失败：{exc}"
         if entry.get("box") is not None:
-            # 单框条目：显示"该文本框 + border"区域。
+            # 单框条目：显示"该版框 + border"区域。
             effect = {"boxes": [entry["box"]], "border": border}
         result_img = self._result_full_image(entry)
         show_result = self._mode == "result" and result_img is not None

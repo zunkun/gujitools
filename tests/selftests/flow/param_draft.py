@@ -114,7 +114,7 @@ def run(ctx) -> None:
         page.set_task(tid)
         page._select_stage(stage_index("print"))
         pump(app, times=6)
-        # 用 get_args() 比语义：文本框里是简写形式（四值相同会写成 "5"）
+        # 用 get_args() 比语义：版框里是简写形式（四值相同会写成 "5"）
         ok("没有暂存时回填最近一次执行参数",
            print_panel.get_args()["page_margins"] == [5.0, 5.0, 5.0, 5.0],
            str(print_panel.get_args()["page_margins"]))

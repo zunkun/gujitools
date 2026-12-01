@@ -6,7 +6,7 @@
     {"last_stage": "rembg",                     # 上次在这个任务里停留的步骤 key
      "yolo_export_name": "b1",                  # 「导出YOLO标注」上次填的名称/前缀
      "yolo_export_dir": "D:/…/bookcontent",     # 同上，上次选的导出目录
-     "detect_mode": "manual",                   # 「识别文本框」方式（任务级参数）
+     "detect_mode": "manual",                   # 「识别版框」方式（任务级参数）
      "detect_reuse_prev": true}                 # 人工标注：自动沿用上一页标注
 
 **为什么记 key 而不是下标**：流程里的步骤会增减（「图片拼版」虚线节点就是
@@ -42,16 +42,16 @@ from desktop.store.json_io import read_json, write_json
 YOLO_EXPORT_DIR_KEY = "yolo_export_dir"
 YOLO_EXPORT_NAME_KEY = "yolo_export_name"
 
-#: **任务级**参数：「识别文本框」的方式（用户 2026-11-16）——
+#: **任务级**参数：「识别版框」的方式（用户 2026-11-16）——
 #: ``"auto"``＝自动识别（可调 YOLO 检测），``"manual"``＝人工标注（完全不调
 #: YOLO，用户自己在每页画框）。
 #:
 #: ⚠️ 不放进 ``drafts/<阶段>.json``：暂存是**按节点**分的（``<阶段>~<节点>``），
-#: 而这个开关语义上是整个任务共用一份（同任务里几个「检测文本框」节点应该
+#: 而这个开关语义上是整个任务共用一份（同任务里几个「检测版框」节点应该
 #: 一致）。放这里 ⇒ 天然任务级隔离，删任务即随之清掉。
 DETECT_MODE_KEY = "detect_mode"
 
-#: **任务级**参数：人工标注模式下「自动使用上一个文本框标注」是否勾选
+#: **任务级**参数：人工标注模式下「自动使用上一个版框标注」是否勾选
 #: （用户 2026-11-16，默认勾选）。与 :data:`DETECT_MODE_KEY` 同放
 #: ``tasks/<任务号>/ui.json``，理由同上。
 DETECT_REUSE_PREV_KEY = "detect_reuse_prev"
@@ -211,9 +211,9 @@ class UIStateMixin:
         write_json(path, doc)
         return True
 
-    # ---------- 任务级：「识别文本框」方式与「自动沿用上一页标注」 ----------
+    # ---------- 任务级：「识别版框」方式与「自动沿用上一页标注」 ----------
     def load_detect_mode(self, task_id: str) -> str | None:
-        """本任务「识别文本框」方式（``"auto"`` / ``"manual"``）；**没设过**返回 ``None``。
+        """本任务「识别版框」方式（``"auto"`` / ``"manual"``）；**没设过**返回 ``None``。
 
         ``None`` 与 ``"auto"`` 必须分开：``"auto"`` 是"用户明确选了自动识别"，
         ``None`` 是"这个任务还没设过"——后者交给暂存/历史/内置默认去决定，
@@ -226,13 +226,13 @@ class UIStateMixin:
         return value if value in DETECT_MODES else None
 
     def save_detect_mode(self, task_id: str, mode: str) -> bool:
-        """记住本任务「识别文本框」方式，返回是否真的写了。"""
+        """记住本任务「识别版框」方式，返回是否真的写了。"""
         if mode not in DETECT_MODES:
             raise ValueError(f"未知的识别方式：{mode!r}")
         return self._save_ui_key(task_id, DETECT_MODE_KEY, str(mode))
 
     def load_detect_reuse_prev(self, task_id: str) -> bool | None:
-        """本任务「自动使用上一个文本框标注」的上次选择；**没设过**返回 ``None``。"""
+        """本任务「自动使用上一个版框标注」的上次选择；**没设过**返回 ``None``。"""
         data = read_json(self.ui_state_path(task_id), None)
         if not isinstance(data, dict):
             return None
@@ -240,7 +240,7 @@ class UIStateMixin:
         return value if isinstance(value, bool) else None
 
     def save_detect_reuse_prev(self, task_id: str, value: bool) -> bool:
-        """记住本任务「自动使用上一个文本框标注」的选择，返回是否真的写了。"""
+        """记住本任务「自动使用上一个版框标注」的选择，返回是否真的写了。"""
         return self._save_ui_key(task_id, DETECT_REUSE_PREV_KEY, bool(value))
 
     def _save_ui_key(self, task_id: str, key: str, value) -> bool:

@@ -598,7 +598,7 @@ def main() -> int:
     #    （``ctx.w``）的，放 __init__ 会让每个用例都偷偷发一次真实请求，还会污染那些
     #    把 ``update_worker.fetch_latest_release`` 换成替身的用例。
     if not os.environ.get("GUJI_GUI_SELFTEST"):
-        # YOLO 模型**空闲预热**：不必先进入「检测文本框」步骤，但不能打扰用户操作。
+        # YOLO 模型**空闲预热**：不必先进入「检测版框」步骤，但不能打扰用户操作。
         # request_prewarm 只有在 GUI 前台连续 30 秒无输入时才启动加载；实际 torch
         # 导入/载权重在服务子进程中，Linux 预热限核，GUI 主进程绝不加载模型。
         # 这里仅排程检查，真正预热不会与下面的网络更新检查同时启动。

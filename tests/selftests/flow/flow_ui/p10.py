@@ -91,7 +91,7 @@ def _check_source_pdf_pairing() -> None:
         ok("藏 PDF 图标不影响插图按钮（那才是这一步的输入入口）",
            not page.insert_button.isHidden())
         # ---- ②b 检测打头 ⇒ 图片 + 目录两个入口一起显示（规则②）----
-        ok("「检测文本框」打头 ⇒ 页头只显示图片输入和文件输入（规则②）",
+        ok("「检测版框」打头 ⇒ 页头只显示图片输入和文件输入（规则②）",
            not page.insert_dir_button.isHidden())
         ok("检测打头 ⇒ 检测页左下角「＋/📁」显示（入口要图片，规则③）",
            (_btn_img := _viewer_entry_button(
@@ -128,7 +128,7 @@ def _check_source_pdf_pairing() -> None:
         ok("删「提取图片」⇒「源PDF」**跟着一起没了**（成对）",
            "源PDF" not in left, str(left))
         ok("  其余步骤**不受影响**（只删这一对）",
-           "检测文本框" in left, str(left))
+           "检测版框" in left, str(left))
 
         left = names_after_deleting(with_pdf, "pdf")  # 删源 PDF
         ok("删「源PDF」⇒「提取图片」**跟着一起没了**（反向成对）",

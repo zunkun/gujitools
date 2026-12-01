@@ -12,7 +12,8 @@
 （``configItem=…``）——勾选即落盘，本页不自己存值。
 
 用户 2026-11-17：「启用YOLO标注」不再挂在开发者模式下——**开发者分类整个
-删除**（连同「启用开发者模式」开关），YOLO 标注挪进「功能」分组，常显。
+删除**（连同「启用开发者模式」开关），YOLO 标注挪进「功能」分组，常显；
+2026-12-01 该分组改名「实验功能」，YOLO 说明文字移到选项正下方并精简。
 """
 
 from __future__ import annotations
@@ -32,6 +33,7 @@ from PySide6.QtWidgets import (
 )
 from qfluentwidgets import (
     CaptionLabel,
+    CardWidget,
     FluentIcon as FIF,
     MessageBox,
     PushSettingCard,
@@ -62,7 +64,50 @@ from desktop.utils.files import (
     project_root,
     set_guji_data_dir,
 )
-from utils.box_geometry import YOLO_CLASS_NAMES
+
+
+class _HintCard(CardWidget):
+    """装**折行说明文字**的说明卡：高度随宽度自动算。
+
+    ⚠️ ``SettingCardGroup`` 的 ``ExpandLayout`` 摆位只用 ``widget.height()``
+    （卡片当前高度），**不会**按内容算高——普通设置卡全是固定高度所以没暴露，
+    而说明卡里是折行的 ``CaptionLabel``，初始高度装不下文字（用户 2026-12-01：
+    "这行文字显示不全，外框高度不够"）。于是卡在自己的 ``resizeEvent`` 里按
+    标签的 ``heightForWidth`` 重算高度：宽度变了（窗口缩放）高度跟着变，
+    高度变化又会触发 ``ExpandLayout`` 的事件过滤器去调分组总高。
+    """
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._label: CaptionLabel | None = None
+        self._lay: QVBoxLayout | None = None
+
+    def set_hint(self, label: CaptionLabel) -> None:
+        """装进说明标签并按当前宽度先估一次高。"""
+        self._label = label
+        self._lay = QVBoxLayout(self)
+        self._lay.setContentsMargins(16, 10, 16, 10)
+        label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+        self._lay.addWidget(label)
+        self._update_height()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 (Qt 命名)
+        super().resizeEvent(event)
+        self._update_height()
+
+    def _update_height(self) -> None:
+        if self._label is None or self._lay is None:
+            return
+        m = self._lay.contentsMargins()
+        text_width = self.width() - m.left() - m.right()
+        if text_width <= 0:
+            return
+        text_height = self._label.heightForWidth(text_width)
+        if text_height <= 0:  # 标签还没算出折行高度时退回 sizeHint
+            text_height = self._label.sizeHint().height()
+        height = text_height + m.top() + m.bottom()
+        if self.height() != height:
+            self.setFixedHeight(height)
 
 
 class SettingsPage(QWidget):
@@ -137,11 +182,11 @@ class SettingsPage(QWidget):
         self.update_group.addSettingCards([self.auto_app_card, self.auto_data_card])
         column.addWidget(self.update_group)
 
-        # ---- 功能：界面行为类的常规开关（用户 2026-11-16）----
+        # ---- 实验功能：界面行为类的开关（用户 2026-11-16；2026-12-01 改名）----
         # 「显示执行记录」默认**关**：各步骤右栏默认不再露出历史配置下拉框，
         # 需要「照上次参数再跑一遍」时到这里打开。
         # 「启用YOLO标注」也在这里（用户 2026-11-17：删除开发者分类，挪进来）。
-        self.feature_group = SettingCardGroup("功能", container)
+        self.feature_group = SettingCardGroup("实验功能", container)
         self.history_card = SwitchSettingCard(
             FIF.HISTORY,
             "显示执行记录",
@@ -152,10 +197,28 @@ class SettingsPage(QWidget):
         self.yolo_card = SwitchSettingCard(
             FIF.TAG,
             "启用YOLO标注",
-            "在「检测文本框」的右栏底部显示「导出YOLO标注」按钮",
+            "在「检测版框」的右栏底部显示「导出YOLO标注」按钮",
             configItem=self.cfg.yoloAnnotation,
             parent=self.feature_group,
         )
+        # YOLO 说明**放在「启用YOLO标注」正下方**（用户 2026-12-01，文字精简）。
+        # qfluentwidgets 的 ExpandLayout 只有 addWidget 没有插入位，所以做成
+        # 一张说明卡、按顺序一起 addSettingCards——比塞进私有列表稳。
+        # 说明卡高度按文字折行自动算（见 ``_HintCard``），不然 ExpandLayout
+        # 只照初始高度摆位、折行文字会被裁掉。
+        self.yolo_hint_card = _HintCard(self.feature_group)
+        self.yolo_hint = CaptionLabel(
+            "打开后，「检测版框」右栏底部会显示「导出YOLO标注」：点它填名称并选"
+            "导出目录，即导出 <目录>/<名称>/"
+            + YOLO_IMAGES_DIRNAME
+            + "/ 与 "
+            + YOLO_LABELS_DIRNAME
+            + "/。",
+            self.yolo_hint_card,
+        )
+        self.yolo_hint.setWordWrap(True)
+        apply_to(self.yolo_hint, T.SIZE_CAPTION, color=T.INK_FAINT)
+        self.yolo_hint_card.set_hint(self.yolo_hint)
         # 「高级去底色」默认**关**：关闭时「图片去底色」面板只有常规参数，
         # 打开后才显示「预处理」「后处理」两个可选分区（2026-11-30）。
         self.advanced_rembg_card = SwitchSettingCard(
@@ -167,25 +230,10 @@ class SettingsPage(QWidget):
             parent=self.feature_group,
         )
         self.feature_group.addSettingCards(
-            [self.history_card, self.yolo_card, self.advanced_rembg_card]
+            [self.history_card, self.yolo_card, self.yolo_hint_card,
+             self.advanced_rembg_card]
         )
         column.addWidget(self.feature_group)
-
-        # 文案里的目录与类别顺序都取自**唯一来源**（不在这里重抄字符串）
-        self.yolo_hint = CaptionLabel(
-            "打开「启用YOLO标注」后，「检测文本框」右栏底部会多出「导出YOLO标注」："
-            "点它弹窗填名称（b1 → b1-1.jpg / b1-1.txt，序号按页序）并选导出目录，"
-            "导出到 <导出目录>/<名称>/"
-            + YOLO_IMAGES_DIRNAME
-            + "/ 与 "
-            + YOLO_LABELS_DIRNAME
-            + "/；类别顺序为 "
-            + "、".join(YOLO_CLASS_NAMES)
-            + "（左框与右框都算半幅）；没有框的页面写空标签当负样本。"
-        )
-        self.yolo_hint.setWordWrap(True)
-        apply_to(self.yolo_hint, T.SIZE_CAPTION, color=T.INK_FAINT)
-        column.addWidget(self.yolo_hint)
         column.addStretch(1)
 
         scroll.setWidget(container)

@@ -151,7 +151,7 @@ def run(ctx) -> None:
             nodes=tuple(
                 DiagramNode(f"s{i}", KIND_TASK, name)
                 for i, name in enumerate(
-                    ("提取图片", "检测文本框", "图片去底色", "PDF排版"))
+                    ("提取图片", "检测版框", "图片去底色", "PDF排版"))
             ),
             flows=tuple(DiagramFlow(f"sf{i}", f"s{i - 1}", f"s{i}")
                         for i in range(1, 4)),

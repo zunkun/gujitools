@@ -229,7 +229,7 @@ def run(st: Any) -> None:
             nodes=tuple(
                 DiagramNode(f"q{i}", KIND_TASK, name)
                 for i, name in enumerate(
-                    ("提取图片", "检测文本框", "图片去底色", "PDF排版")
+                    ("提取图片", "检测版框", "图片去底色", "PDF排版")
                 )
             ),
             flows=tuple(
@@ -278,7 +278,7 @@ def run(st: Any) -> None:
             nodes=tuple(
                 DiagramNode(f"o{i}", KIND_TASK, name)
                 for i, name in enumerate(
-                    ("提取图片", "检测文本框", "图片拼版", "图片去底色", "PDF排版")
+                    ("提取图片", "检测版框", "图片拼版", "图片去底色", "PDF排版")
                 )
             ),
             flows=tuple(

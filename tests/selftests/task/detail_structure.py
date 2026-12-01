@@ -350,7 +350,7 @@ def run(ctx) -> None:
     from desktop.store import TaskStore as _TS
 
     probe_store = _TS(ctx.tmp / "unmapped_probe")
-    names = ["提取图片", "检测文本框", "OCR 识别", "图片去底色", "PDF排版"]
+    names = ["提取图片", "检测版框", "OCR 识别", "图片去底色", "PDF排版"]
     nodes, flows, boxes = [], [], []
     for index, name in enumerate(names):
         w, h = default_size(KIND_TASK)

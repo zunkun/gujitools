@@ -74,7 +74,7 @@ class TaskDiagramMixin(TaskMixinBase):
                 reason = (
                     f"{path.name} 里的步骤一个都认不出来"
                     "（节点名对不上任何已有步骤——阶段是按**节点名**接回的，"
-                    "改名后要改回「提取图片 / 检测文本框 / 图片去底色 / "
+                    "改名后要改回「提取图片 / 检测版框 / 图片去底色 / "
                     "图片拼版 / PDF排版」这类名字）"
                 )
             except (ValueError, OSError) as exc:

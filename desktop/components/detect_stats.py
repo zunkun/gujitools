@@ -3,18 +3,22 @@
 
 数据由宿主（`DetectMixin._refresh_detect_stats`）计算后经 `set_results`
 灌入：分类规则唯一实现在 `utils.box_geometry.classify_page_slots`（槽位
-形态 → fullcontent / harfcontent / 单独页 / 无文本框），本组件只管展示。
+形态 → fullcontent / harfcontent / 单独页 / 无版框），本组件只管展示。
 
-交互：默认显示**总览**（四类的页数，点击某一类）；明细页列出该类每页的
-页码，点页码发 `page_clicked(row)` 由宿主跳转预览，另有「返回总览」。
+形态（用户 2026-12-01）：**手风琴**——标题行常驻，内容默认收起；点标题或
+右侧箭头切换；宿主在「检测版框」跑完后调 :meth:`expand` 自动展开显示结果。
+
+分类按钮**两列排布**省行数：1 项独占整行；2 项一行各半；3 项＝两 + 一
+（落单的独占整行）；4 项＝两行各两项。
 """
 
 from __future__ import annotations
 
-from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QSize, Qt, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QListWidget,
     QListWidgetItem,
@@ -40,7 +44,7 @@ CLASS_LABELS: tuple[tuple[str, str], ...] = (
     (PAGE_CLASS_FULLCONTENT, "整幅一栏"),
     (PAGE_CLASS_HARFCONTENT, "左右双栏"),
     (PAGE_CLASS_SINGLE, "左右单栏"),
-    (PAGE_CLASS_EMPTY, "无文本框"),
+    (PAGE_CLASS_EMPTY, "无版框"),
 )
 
 #: 明细页码列表的最大高度（px）：再多的页码靠内部滚动，不挤压右侧面板
@@ -62,6 +66,10 @@ class DetectStatsWidget(QWidget):
         header = QHBoxLayout()
         header.setSpacing(T.SPACE_XS)
         self.title = SectionTitle("检测结果统计")
+        # 手风琴：点标题也能展开/收起（用户 2026-12-01）
+        self.title.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.title.setToolTip("点击展开 / 收起检测结果统计")
+        self.title.installEventFilter(self)
         header.addWidget(self.title)
         header.addStretch(1)
         # 明细页才显示的「返回总览」
@@ -71,23 +79,54 @@ class DetectStatsWidget(QWidget):
         self.back_button.clicked.connect(self.show_overview)
         self.back_button.hide()
         header.addWidget(self.back_button)
+        # 手风琴箭头：收起朝下、展开朝上（用户 2026-12-01）
+        self.expand_button = ToolButton(FIF.ARROW_DOWN)
+        self.expand_button.setToolTip("展开 / 收起检测结果统计")
+        self.expand_button.setFixedSize(28, 28)
+        self.expand_button.clicked.connect(self.toggle)
+        header.addWidget(self.expand_button)
         root.addLayout(header)
 
-        #: 全书级结论（单栏书 / 整幅书里的可疑半幅）。默认隐藏，有内容才出现。
-        #: ⚠️ 用 ``CaptionLabel`` 而不是 Toast：这类判读结论必须在**看统计的
-        #:    那一刻**就在眼前，弹一下就消失等于没提示（用户 2026-10-17）。
-        self.book_note = CaptionLabel("")
-        self.book_note.setWordWrap(True)
-        apply_to(self.book_note, T.SIZE_CAPTION, color=T.INK_SOFT)
-        self.book_note.setVisible(False)
-        root.addWidget(self.book_note)
-
+        # 全书判读的**说明段落已去掉**（用户 2026-12-01：不需要那段文字）。
+        # 判读本身照旧生效（整幅→半幅改写、提交命名、预览「半幅」标注都不变），
+        # 只是统计面板不再展示那段人读解释；标题后缀「· 全书判读」保留，
+        # 让用户知道这本书被全书判据处理过。
         self.stack = QStackedWidget()
         root.addWidget(self.stack)
         self.stack.addWidget(self._build_overview())
         self.stack.addWidget(self._build_detail())
         self._classes: dict[str, list[tuple[int, str]]] = {}
         self._current_class: str | None = None
+        # 手风琴**默认收起**（用户 2026-12-01）；宿主在「检测版框」跑完后调
+        # :meth:`expand` 自动展开。
+        self._expanded = False
+        self.stack.setVisible(False)
+
+    # -------------------------------------------------------------- 手风琴
+    def eventFilter(self, obj, event) -> bool:  # noqa: N802 (Qt 命名)
+        """点标题文字＝点箭头：切换展开/收起。"""
+        if obj is self.title and event.type() == QEvent.Type.MouseButtonPress:
+            self.toggle()
+            return True
+        return super().eventFilter(obj, event)
+
+    def set_expanded(self, expanded: bool) -> None:
+        """展开 / 收起统计内容；收起时顺手退回总览（下次展开不是停在明细）。"""
+        self._expanded = bool(expanded)
+        self.stack.setVisible(self._expanded)
+        self.expand_button.setIcon(
+            FIF.UP if self._expanded else FIF.ARROW_DOWN
+        )
+        if not self._expanded:
+            self.show_overview()
+
+    def toggle(self) -> None:
+        """在展开 / 收起之间切换（标题与箭头共用）。"""
+        self.set_expanded(not self._expanded)
+
+    def expand(self) -> None:
+        """自动展开：宿主在「检测版框」跑完后调用（用户 2026-12-01）。"""
+        self.set_expanded(True)
 
     # ------------------------------------------------------------------ 总览
     def _build_overview(self) -> QWidget:
@@ -98,16 +137,47 @@ class DetectStatsWidget(QWidget):
         self.summary_caption = CaptionLabel("尚未检测")
         apply_to(self.summary_caption, T.SIZE_CAPTION, color=T.INK_FAINT)
         layout.addWidget(self.summary_caption)
+        # 分类按钮**两列网格**（用户 2026-12-01：省行数）——排布规则见
+        # :meth:`_relayout_class_buttons`；set_results 每次按可见数重排。
+        self.class_grid = QGridLayout()
+        self.class_grid.setContentsMargins(0, 0, 0, 0)
+        self.class_grid.setHorizontalSpacing(T.SPACE_XS)
+        self.class_grid.setVerticalSpacing(T.SPACE_XS)
+        self.class_grid.setColumnStretch(0, 1)
+        self.class_grid.setColumnStretch(1, 1)
+        layout.addLayout(self.class_grid)
         self.class_buttons: dict[str, PushButton] = {}
-        for key, label in CLASS_LABELS:
+        for row, (key, label) in enumerate(CLASS_LABELS):
             button = PushButton(label)
             button.setFixedHeight(30)
             button.setToolTip(f"查看「{label}」包含的页码明细")
             button.clicked.connect(lambda _=False, k=key: self.show_detail(k))
-            layout.addWidget(button)
+            self.class_grid.addWidget(button, row // 2, row % 2)
             self.class_buttons[key] = button
         layout.addStretch(1)
         return page
+
+    def _relayout_class_buttons(self) -> None:
+        """按**当前可见**的分类数重排按钮（两列网格；用户 2026-12-01）。
+
+        - 1 项：独占整行；
+        - 2 项：一行各占一半（列拉伸相等，间距由网格 spacing 给）；
+        - 3 项：两项一行，最后一项独占整行；
+        - 4 项：两行各两项。
+        """
+        visible = [
+            key for key, _ in CLASS_LABELS
+            if len(self._classes.get(key, [])) > 0
+        ]
+        while self.class_grid.count():
+            self.class_grid.takeAt(0)
+        for index, key in enumerate(visible):
+            row, col = divmod(index, 2)
+            alone = col == 0 and index == len(visible) - 1
+            self.class_grid.addWidget(
+                self.class_buttons[key], row,
+                0 if alone else col, 1, 2 if alone else 1,
+            )
 
     # ------------------------------------------------------------------ 明细
     def _build_detail(self) -> QWidget:
@@ -150,8 +220,9 @@ class DetectStatsWidget(QWidget):
         """灌入统计结果：``total`` 总页数；``classes`` 分类键 → [(行号, 页码)]。
 
         ``book_note`` 是**全书级**结论（``utils.book_layout`` 判出来的单栏书
-        提示，或整幅书里冒出半幅的可疑提示）——它不属于任何单一分类，却决定
-        了这些页接下来**怎么被命名**，必须在这一屏显眼处说清，不能只进日志。
+        提示，或整幅书里冒出半幅的可疑提示）。⚠️ 它**不再展示成段落**
+        （用户 2026-12-01：说明文字去掉），只用来决定标题要不要带上
+        「· 全书判读」后缀。
         """
         self._classes = {key: list(values) for key, values in (classes or {}).items()}
         detected = sum(
@@ -168,8 +239,6 @@ class DetectStatsWidget(QWidget):
         #    没结论时**保持原措辞不变**：这两条文案都是判断依据，悄悄换掉会让
         #    "以前没提示、现在提示了"看起来像 bug。
         self.title.setText("检测结果统计" if not book_note else "检测结果统计 · 全书判读")
-        self.book_note.setText(book_note)
-        self.book_note.setVisible(bool(book_note))
         for key, label in CLASS_LABELS:
             count = len(self._classes.get(key, []))
             button = self.class_buttons[key]
@@ -177,6 +246,8 @@ class DetectStatsWidget(QWidget):
             # 页数为 0 的分类不显示（用户 2026-09-29：左右双栏/左右单栏为
             # 0 时不占位），总览里只留真正有内容的分类
             button.setVisible(count > 0)
+        # 两列重排省行数（用户 2026-12-01；规则见 _relayout_class_buttons）
+        self._relayout_class_buttons()
         # 明细若是当前打开的分类，同步刷新它的页码列表；
         # 该分类刚好清零（页被删/框被清）则明细已无内容，退回总览
         if self._current_class is not None:

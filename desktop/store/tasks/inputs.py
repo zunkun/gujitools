@@ -50,7 +50,7 @@ class TaskInputMixin(TaskMixinBase):
         """**流程入口图片**目录（``stages/input/``）。
 
         供"没有上游的步骤"当输入：用户往这里放图/从界面插图，第一个节点
-        （例如自定义流程里的「检测文本框」）就拿它当pages 输入。落点由
+        （例如自定义流程里的「检测版框」）就拿它当pages 输入。落点由
         :data:`desktop.steps.ports.TASK_INPUT_LOCATION` 唯一声明。
         """
         return ports.task_input_dir(self.task_dir(task_id))
@@ -61,7 +61,7 @@ class TaskInputMixin(TaskMixinBase):
 
         规则只在 :func:`desktop.steps.ports.stage_blocking_inputs` 一份（那里
         解释了为什么"声明的端口"不能直接当就绪判据：``pdf`` 由任务供给、
-        ``boxes`` 在没有「检测文本框」的流程里压根没人产出）。
+        ``boxes`` 在没有「检测版框」的流程里压根没人产出）。
 
         :param imposition_active: 拼版开关的运行态（调用方传 effective）。
         """
@@ -90,7 +90,7 @@ class TaskInputMixin(TaskMixinBase):
 
         ⚠️ **"在流程里"要按"界面格子"判，不能按节点判**：
         ``detect_submit``（提交检测结果）是第二步内的**第二个动作**，用户画图
-        时通常不会给它单独开一个节点（界面槽位也把它折回「检测文本框」那一格）。
+        时通常不会给它单独开一个节点（界面槽位也把它折回「检测版框」那一格）。
         若按"图里有没有这个节点"判，就会认为它不在流程里，于是 ``rembg.pages``
         回退到 ``detect`` ——而 ``detect`` 只出坐标、没有裁好的图。
         所以判据是"它所属的**界面格**在不在流程里"（:data:`ports.STAGE_STEPS`
@@ -234,7 +234,7 @@ class TaskInputMixin(TaskMixinBase):
         if port not in ports.stage_inputs(stage):
             return declared
         # ⚠️ **图上的入口节点（一条入边都没有）就是不接上游**，别退回静态声明
-        #    （B 方案，2026-10-17 用户报障）：用户画的"图片拼版 → 检测文本框 →…"
+        #    （B 方案，2026-10-17 用户报障）：用户画的"图片拼版 → 检测版框 →…"
         #    里第一个「图片拼版」没有任何上游，本该回落到入口图片目录
         #    （``stages/input/``）；按静态声明兜底会给出 ``stages/rembg``
         #    ——那是**下游**才有的目录，结果第一步"看着有输入、跑起来找不到图"。

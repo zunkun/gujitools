@@ -108,7 +108,7 @@ def run(st: Any) -> None:
        _stage_of(_real_node) == "rembg",
        str(_stage_of(_real_node)))
     # 改成另一个已知阶段名 ⇒ 换绑（"改名切换步骤类型"，有意保留）
-    editor.rename_node(_real_node, "检测文本框")
+    editor.rename_node(_real_node, "检测版框")
     ok("改成已知阶段名 ⇒ 换绑到那个阶段",
        _stage_of(_real_node) == "detect",
        str(_stage_of(_real_node)))

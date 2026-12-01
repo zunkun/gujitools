@@ -105,7 +105,7 @@ class PageBoxes(NamedTuple):
         半幅优先于整幅：万一两类同时存在（消解失灵 / 手工构造），按半幅处理——
         保证「harfcontent 逻辑与原来完全一致」，整幅不会把已检出的半幅挤掉。
 
-        ⚠️ 规则本体在 ``utils.box_geometry.page_box_slots``——独立「检测文本框」
+        ⚠️ 规则本体在 ``utils.box_geometry.page_box_slots``——独立「检测版框」
         模块页与任务流程第二步都要按同一条约定还原事件里的框，规则只留一份，
         这里只是它的对象侧入口。
         """
@@ -432,7 +432,7 @@ class DetectFunction(FunctionBase):
         整幅页的框标为「整幅」并配专用色，不会被误读成左/右栏。
 
         ⚠️ 名字/配色由 :func:`utils.box_draw.draw_slots` 按**槽位**给（不
-        在这里手写 ``[左,右,整幅]`` + 颜色表）——独立「检测文本框」模块页的
+        在这里手写 ``[左,右,整幅]`` + 颜色表）——独立「检测版框」模块页的
         「导出标注图」走同一个函数，两边不可能漂移。
         """
         annotated = utils.draw_slots(img_bgr, page.slots())

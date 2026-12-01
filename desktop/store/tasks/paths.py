@@ -241,7 +241,7 @@ class TaskLayoutMixin(TaskMixinBase):
         """
         # detect 只检测不落盘，它的产物是坐标文件；若有参考缩略图放
         # thumbnails/detect（那是界面缓存，不是端口产物，故不在 ports 表里）。
-        # ⚠️ 按**节点**取（B 方案）：同一步骤的多个「检测文本框」节点各自一份
+        # ⚠️ 按**节点**取（B 方案）：同一步骤的多个「检测版框」节点各自一份
         #    标注图目录，互不覆盖（用户 2026-10-17：缩略图目录也按节点隔离）。
         if stage == "detect":
             return self.thumbnails_dir(task_id, "detect", node_id)
@@ -278,7 +278,7 @@ class TaskLayoutMixin(TaskMixinBase):
     def input_thumbnails_dir(self, task_id: str) -> Path:
         """**入口图片**的缩略图缓存：``thumbnails/input/``。
 
-        用户 2026-10-17：流程第一个节点是「检测文本框 / 图片去底色 / 图片拼版 /
+        用户 2026-10-17：流程第一个节点是「检测版框 / 图片去底色 / 图片拼版 /
         PDF排版」时，它的输入是用户直接放进 ``stages/input/`` 的那批图——此前
         左栏只能现解码原图（几千像素的扫描图）。现在**导入即按图键生成**到这份
         缓存里，左栏直接读小图。

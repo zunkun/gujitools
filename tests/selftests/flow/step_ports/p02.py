@@ -118,10 +118,10 @@ def _check_detail_metadata(ctx, ok) -> None:
     ok("print 按钮是「生成PDF」且无提交按钮",
        _spec_for("print").run_button_text == "生成PDF"
        and _spec_for("print").has_submit is False)
-    # ⚠️ 2026-10-22：第二步「检测文本框」是两步式（检测 → 提交裁图），
+    # ⚠️ 2026-10-22：第二步「检测版框」是两步式（检测 → 提交裁图），
     #    第三步去底色只有一步。所以声明 has_submit 的步骤只有 detect。
-    ok("detect 按钮是「检测文本框」且有提交按钮",
-       _spec_for("detect").run_button_text == "检测文本框"
+    ok("detect 按钮是「检测版框」且有提交按钮",
+       _spec_for("detect").run_button_text == "检测版框"
        and _spec_for("detect").has_submit is True,
        f"{_spec_for('detect').run_button_text} / {_spec_for('detect').has_submit}")
     ok("只有 detect 声明了提交按钮",

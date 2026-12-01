@@ -200,7 +200,7 @@ class BpmnEditor(_DialogMixin, _InteractionMixin, BpmnView):
         if stage is None:
             return None
         # ⚠️ **同一步骤可以加多个节点**（B 方案，2026-10-17）：同类型步骤
-        #    （图片拼版 / 检测文本框 / 图片去底色 / PDF排版）允许多个实例，
+        #    （图片拼版 / 检测版框 / 图片去底色 / PDF排版）允许多个实例，
         #    它们彼此独立（各自参数、各自产物落点 ``stages/<阶段>~<node_id>``，
         #    见 ``docs/tasks/bpm.md``）。所以这里**不再拦**第二、第三个同格
         #    节点——节点 id 由水位分配器保证永不重复，运行时按 ``node_id``

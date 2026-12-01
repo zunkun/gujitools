@@ -154,9 +154,9 @@ _calc_outpath / parse_user_output 负责，不在本方法内。
 源码：[`functions/crop.py`](../../functions/crop.py)
 
 File: functions/crop.py
-裁剪功能：基于 YOLO 检测定位文本框并裁剪原图像素。
+裁剪功能：基于 YOLO 检测定位版框并裁剪原图像素。
 
-与 cropremove 共享「检测文本框 → 逐框裁剪」规则（继承 TextRegionProcessor），
+与 cropremove 共享「检测版框 → 逐框裁剪」规则（继承 TextRegionProcessor），
 但不做 Otsu 去底色，仅裁剪原始图像像素。
 
 ### `class CropFunction(TextRegionProcessor)`
@@ -185,10 +185,10 @@ output_suffix 为全局输出文件后缀（默认 ".png"，自动转小写）�
 File: functions/crop_remove.py
 复合流程：裁剪（基于检测）+ 去底色（Otsu / 红色印章保留）。
 
-与 crop 共享「检测文本框 → 逐框裁剪」规则（继承 TextRegionProcessor），
+与 crop 共享「检测版框 → 逐框裁剪」规则（继承 TextRegionProcessor），
 区别是 ROI 做 Otsu 二值化去底色，并支持印章保留。
 
-- 检测出几个文本框就裁几张图（半幅 -l/-r，整幅用页名）；
+- 检测出几个版框就裁几张图（半幅 -l/-r，整幅用页名）；
 - `border` 控制空白边界（详见 TextRegionProcessor）；
 - 额外参数：offset / type / seal / sealcolor / sealarea / sealmin_sat。
 
@@ -300,7 +300,7 @@ detect + 裁剪 + 去底色`，两者都通过本模块拿框，而不是各自�
 半幅优先于整幅：万一两类同时存在（消解失灵 / 手工构造），按半幅处理——
 保证「harfcontent 逻辑与原来完全一致」，整幅不会把已检出的半幅挤掉。
 
-⚠️ 规则本体在 ``utils.box_geometry.page_box_slots``——独立「检测文本框」
+⚠️ 规则本体在 ``utils.box_geometry.page_box_slots``——独立「检测版框」
 模块页与任务流程第二步都要按同一条约定还原事件里的框，规则只留一份，
 这里只是它的对象侧入口。
 
@@ -713,12 +713,12 @@ crop 和 cropremove 共享相同的检测与裁剪规则，唯一区别是 ROI �
 - crop：裁剪原图像素
 - cropremove：Otsu 去底色
 
-2026-10-22 起**不再有 area 参数**：检测出几个文本框就各自裁成一张图
+2026-10-22 起**不再有 area 参数**：检测出几个版框就各自裁成一张图
 （半幅页带 ``-l``/``-r`` 后缀，整幅页用页名）；无框的页原样透传。
 
 本基类将公共流程模板化，子类只需实现差异方法：
 - `_on_boxes_detected(img_bgr, boxes)`：检测到框后预处理，返回上下文 ctx
-- `_process_roi(img_bgr, box, ctx)`：处理单个文本框区域
+- `_process_roi(img_bgr, box, ctx)`：处理单个版框区域
 - `_handle_no_boxes(img_bgr, image_path)`：无检测框时的处理
 - `_save_output(arr, out_path)`：保存输出图片
 

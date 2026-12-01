@@ -12,7 +12,7 @@
 ``harfcontent``。这类书从头到尾只有一栏，永远不会出现一页里并排左页+右页，
 于是按单页判据产出的 ``7-l.png`` 是**假身份**——第四步拼版会把它当左半幅去找
 ``8-r`` 配对，找不到就整页落单；PDF 侧还会拿 ``-l/-r`` 后缀推算奇偶页。于是
-「一个文本框 = 一个页」这件事在文件名上彻底丢了。
+「一个版框 = 一个页」这件事在文件名上彻底丢了。
 
 **两个极端是对称的**：
 
@@ -576,7 +576,7 @@ def single_column_summary(profile: BookProfile) -> str:
         f"单栏书：有框的 {profile.boxed_pages} 页里 "
         f"{len(profile.single_wide_pages)} 页是单个宽框"
         f"（≥{int(SINGLE_COLUMN_WIDTH_RATIO * 100)}% 页宽），"
-        f"已按单栏处理——文本框直接按页码命名，不再拆 -l/-r"
+        f"已按单栏处理——版框直接按页码命名，不再拆 -l/-r"
     )
 
 

@@ -82,6 +82,9 @@ STAGE_ALIASES: dict[str, str] = {
     "提取图片": "extract",
     "提取pdf图片": "extract",
     "提取pdf": "extract",
+    "检测版框": "detect",
+    # ⚠️「检测文本框」这个旧名**留着**（2026-12-01 更名「版框」前，默认模板与
+    #    老任务的 flow.bpmn 上节点就叫这个；删了老图会"认不出"）。
     "检测文本框": "detect",
     "检测文本": "detect",
     "图片去底色": "rembg",

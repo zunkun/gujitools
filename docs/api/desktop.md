@@ -4,7 +4,7 @@
 
 桌面端：GUI 主进程、worker 子进程、存储、界面系统
 
-覆盖 377 个模块、327 个公开类、1644 个公开函数/方法（生成于 2026-12-01）。
+覆盖 377 个模块、327 个公开类、1650 个公开函数/方法（生成于 2026-12-01）。
 
 > 生成命令：`python tools/gen_api_docs.py`。签名与说明均直接取自源码，表格中标注 _—_ 表示该符号尚未编写 docstring。
 
@@ -24,7 +24,7 @@
 | [`desktop.components.bpmn_view`](#desktopcomponentsbpmn_view) | 1 | 17 |
 | [`desktop.components.common.safecomponents`](#desktopcomponentscommonsafecomponents) | 6 | 13 |
 | [`desktop.components.create_task_dialog`](#desktopcomponentscreate_task_dialog) | 2 | 22 |
-| [`desktop.components.detect_stats`](#desktopcomponentsdetect_stats) | 1 | 4 |
+| [`desktop.components.detect_stats`](#desktopcomponentsdetect_stats) | 1 | 8 |
 | [`desktop.components.dialog_shell`](#desktopcomponentsdialog_shell) | 0 | 1 |
 | [`desktop.components.flow_dialog`](#desktopcomponentsflow_dialog) | 2 | 10 |
 | [`desktop.components.imposition.canvas.constants`](#desktopcomponentsimpositioncanvasconstants) | 0 | 0 |
@@ -50,7 +50,7 @@
 | [`desktop.components.panels.print_params`](#desktopcomponentspanelsprint_params) | 0 | 3 |
 | [`desktop.components.panels.print_sections`](#desktopcomponentspanelsprint_sections) | 1 | 0 |
 | [`desktop.components.panels.print_text_layout`](#desktopcomponentspanelsprint_text_layout) | 1 | 0 |
-| [`desktop.components.panels.rembg_panel`](#desktopcomponentspanelsrembg_panel) | 1 | 1 |
+| [`desktop.components.panels.rembg_panel`](#desktopcomponentspanelsrembg_panel) | 1 | 2 |
 | [`desktop.components.panels.rembg_params_memory`](#desktopcomponentspanelsrembg_params_memory) | 0 | 4 |
 | [`desktop.components.print_insert_dialog`](#desktopcomponentsprint_insert_dialog) | 1 | 3 |
 | [`desktop.components.print_manage_dialog.constants`](#desktopcomponentsprint_manage_dialogconstants) | 0 | 0 |
@@ -316,7 +316,7 @@
 | [`desktop.store.tasks.paths`](#desktopstoretaskspaths) | 1 | 31 |
 | [`desktop.store.tasks.readiness`](#desktopstoretasksreadiness) | 1 | 4 |
 | [`desktop.store.tasks.records`](#desktopstoretasksrecords) | 1 | 12 |
-| [`desktop.store.tasks.scheduling`](#desktopstoretasksscheduling) | 1 | 4 |
+| [`desktop.store.tasks.scheduling`](#desktopstoretasksscheduling) | 1 | 5 |
 | [`desktop.store.ui_state`](#desktopstoreui_state) | 1 | 13 |
 | [`desktop.ui.check_group`](#desktopuicheck_group) | 1 | 6 |
 | [`desktop.ui.color_picker`](#desktopuicolor_picker) | 5 | 30 |
@@ -729,7 +729,7 @@ gujitools 桌面端主窗口：左侧导航壳层（任务管理 + 独立模块�
 | `select_box_of_kind(kind: str) -> None` | 没有选中框时，点类型＝选中该类框；该类型不存在则提示。 |
 | `make_full(path_text: str, index: int) -> None` | 把第 index 个框设为「整幅」（整幅与半幅互斥、一页只能一个框）。 |
 | `make_half(path_text: str, index: int, kind: str) -> None` | 点「左框」/「右框」：把第 index 个框**直接**摆到那一侧。 |
-| `delete_selected() -> None` | 删除当前选中的文本框（与 Delete 键同一条路径）。 |
+| `delete_selected() -> None` | 删除当前选中的版框（与 Delete 键同一条路径）。 |
 
 ##### `set_kind(path_text: str, index: int, kind: str) -> None`
 
@@ -796,11 +796,11 @@ gujitools 桌面端主窗口：左侧导航壳层（任务管理 + 独立模块�
 
 | 函数 | 说明 |
 | --- | --- |
-| `manual_hint_text(*, has_boxes: bool, manual: bool=False) -> str` | 预览**顶部红框提示**的一句话（用户 2026-11-12，"检测文本框"两步共用）。 |
+| `manual_hint_text(*, has_boxes: bool, manual: bool=False) -> str` | 预览**顶部红框提示**的一句话（用户 2026-11-12，"检测版框"两步共用）。 |
 
 #### `manual_hint_text(*, has_boxes: bool, manual: bool=False) -> str`
 
-预览**顶部红框提示**的一句话（用户 2026-11-12，"检测文本框"两步共用）。
+预览**顶部红框提示**的一句话（用户 2026-11-12，"检测版框"两步共用）。
 
 为什么要有这条：拖动/缩放/空白处手绘、右上「选中框类型」这些能力此前只
 藏在面板 tooltip 与帮助文档里，用户不知道能手动改，于是把不满意的检测结果
@@ -808,13 +808,13 @@ gujitools 桌面端主窗口：左侧导航壳层（任务管理 + 独立模块�
 
 - 有框："改位置/尺寸/手绘新框 + 去右栏改类型"；
 - 无框：先告诉用户**手画一个**（比"去点一次批量检测"快得多，很多页模型本来
-  就检不出），并点名底部那颗「检测文本框」主按钮（2026-11-16 起面板上不再
+  就检不出），并点名底部那颗「检测版框」主按钮（2026-11-16 起面板上不再
   有「检测本页」，单页检测只剩"自己画"这一条快路）；
 - ``manual=True``（人工标注方式，用户 2026-11-16）：这页的框全靠用户画，
-  无框时**不能**再让人去点「检测文本框」（自动识别的入口，这个方式下压根
+  无框时**不能**再让人去点「检测版框」（自动识别的入口，这个方式下压根
   不显示）。
 
-⚠️ 本函数是文案**唯一实现**：任务流程第二步与独立「检测文本框」页都调它，
+⚠️ 本函数是文案**唯一实现**：任务流程第二步与独立「检测版框」页都调它，
 别在两边各写一份（改一处忘另一处，正是这条提示要避免的那类问题）。
 ⚠️ **一句一行放得下**（画布宽约 600px 时 13px 字号 ≈ 40 个中文字）：折成
 两行且第二行只剩几个字很难看，所以宁可少说两句也别写长。
@@ -1079,7 +1079,7 @@ BPMN **固定步骤表**：「添加步骤」的候选名单与命名规则。
 > 那么多节点，**我们的节点是固定的**，拖拖拽拽就行了。
 
 所以这里**不提供"任意节点类型"**：条目就是本工具认识的步骤
-（提取图片 / 检测文本框 / 图片去底色 / PDF 排版 / 图片拼版）。
+（提取图片 / 检测版框 / 图片去底色 / PDF 排版 / 图片拼版）。
 「添加步骤」弹窗（:meth:`BpmnEditor.ask_add_node`）的方块直接照这份表摆。
 
 ⚠️ **没有「判断」这一项**（用户 2026-10-08）：
@@ -1575,10 +1575,13 @@ True——按钮的可用性不该由"还没挑文件"决定（用户同一条�
 
 数据由宿主（`DetectMixin._refresh_detect_stats`）计算后经 `set_results`
 灌入：分类规则唯一实现在 `utils.box_geometry.classify_page_slots`（槽位
-形态 → fullcontent / harfcontent / 单独页 / 无文本框），本组件只管展示。
+形态 → fullcontent / harfcontent / 单独页 / 无版框），本组件只管展示。
 
-交互：默认显示**总览**（四类的页数，点击某一类）；明细页列出该类每页的
-页码，点页码发 `page_clicked(row)` 由宿主跳转预览，另有「返回总览」。
+形态（用户 2026-12-01）：**手风琴**——标题行常驻，内容默认收起；点标题或
+右侧箭头切换；宿主在「检测版框」跑完后调 :meth:`expand` 自动展开显示结果。
+
+分类按钮**两列排布**省行数：1 项独占整行；2 项一行各半；3 项＝两 + 一
+（落单的独占整行）；4 项＝两行各两项。
 
 ### 模块常量
 
@@ -1595,6 +1598,10 @@ True——按钮的可用性不该由"还没挑文件"决定（用户同一条�
 | 方法 | 说明 |
 | --- | --- |
 | `__init__(parent=None)` | — |
+| `eventFilter(obj, event) -> bool` | 点标题文字＝点箭头：切换展开/收起。 |
+| `set_expanded(expanded: bool) -> None` | 展开 / 收起统计内容；收起时顺手退回总览（下次展开不是停在明细）。 |
+| `toggle() -> None` | 在展开 / 收起之间切换（标题与箭头共用）。 |
+| `expand() -> None` | 自动展开：宿主在「检测版框」跑完后调用（用户 2026-12-01）。 |
 | `set_results(total: int, classes: dict[str, list[tuple[int, str]]], book_note: str='') -> None` | 灌入统计结果：``total`` 总页数；``classes`` 分类键 → [(行号, 页码)]。 |
 | `show_overview() -> None` | 回到总览（返回按钮与数据刷新后的兜底都走这里）。 |
 | `show_detail(class_key: str) -> None` | 打开某分类的页码明细。 |
@@ -1604,8 +1611,9 @@ True——按钮的可用性不该由"还没挑文件"决定（用户同一条�
 灌入统计结果：``total`` 总页数；``classes`` 分类键 → [(行号, 页码)]。
 
 ``book_note`` 是**全书级**结论（``utils.book_layout`` 判出来的单栏书
-提示，或整幅书里冒出半幅的可疑提示）——它不属于任何单一分类，却决定
-了这些页接下来**怎么被命名**，必须在这一屏显眼处说清，不能只进日志。
+提示，或整幅书里冒出半幅的可疑提示）。⚠️ 它**不再展示成段落**
+（用户 2026-12-01：说明文字去掉），只用来决定标题要不要带上
+「· 全书判读」后缀。
 
 ---
 
@@ -2742,7 +2750,7 @@ qfluentwidgets 的 `TextEdit` 在构造时会给控件设置自己的样式表�
 
 ## 两种「缺输入」（用户 2026-10-06）
 
-提示层**不只服务"缺 PDF"**，还有"**缺入口图片**"——自定义流程把「检测文本框」
+提示层**不只服务"缺 PDF"**，还有"**缺入口图片**"——自定义流程把「检测版框」
 之类**不吃 PDF** 的步骤放在第一位时（``stages/input/`` 是它的输入，见
 :func:`desktop.steps.ports.resolve_input_with_entry`），用户该被告知的是
 "往输入目录放图 / 插图"，而不是"去补 PDF"。所以文案与图标都由宿主
@@ -2983,33 +2991,33 @@ build_form 生成子类表单并**吃满剩余垂直空间**（stretch=1），�
 
 源码：[`desktop/components/panels/detect_panel.py`](../../desktop/components/panels/detect_panel.py)
 
-检测文本框（detect）阶段面板：识别方式 + 人工干预，**没有 area 参数**。
+检测版框（detect）阶段面板：识别方式 + 人工干预，**没有 area 参数**。
 
 2026-11-16 口径（用户）：
 
 > 一. 「保留框外空白」功能去除
-> 二. 改成「识别文本框模式」：自动识别 / 人工标注 两种模式
-> 三. 「检测本页」这个功能去除（检测只走底部「检测文本框」/ 主按钮那条批处理）
+> 二. 改成「识别版框模式」：自动识别 / 人工标注 两种模式
+> 三. 「检测本页」这个功能去除（检测只走底部「检测版框」/ 主按钮那条批处理）
 
 两种模式的分岔**只有一件事：调不调 YOLO**。
 
-- **自动识别**（``mode="auto"``，默认）：主按钮「检测文本框」照旧跑 YOLO 出框；
+- **自动识别**（``mode="auto"``，默认）：主按钮「检测版框」照旧跑 YOLO 出框；
   预览区仍然可以手动画框/拖框改结果；
 - **人工标注**（``mode="manual"``）：**完全不调 YOLO**——底部不显示「检测文本
   框」，用户自己在每一页画框；
-  另外提供「自动使用上一个文本框标注」（默认勾选）：切到一个**还没有任何标注**
+  另外提供「自动使用上一个版框标注」（默认勾选）：切到一个**还没有任何标注**
   的页面时，把上一个页面的框带过来（已经标注过的页不受影响）。
 
 两种模式共用同一个收尾动作「提交本次任务」（把框裁成图交给下一步）；人工标注
 点它时会先检查有没有漏标注的页（见 ``pages/taskdetail/submit.py``）。
 
-⚠️ 两段之间的**距离是固定的**（用户 2026-11-16 第 4 条）：自动识别没有「自动
-使用上一个文本框标注」这一行，但那一行的**高度照样空着**，所以切换模式时
-「识别文本框模式 / 本页参数」不会坍塌到一起（见 ``REUSE_ROW_HEIGHT``）。
+两段之间是**自动排版**（用户 2026-12-01）：「自动使用上一个版框标注」只在
+人工标注下出现，自动识别下整行收起、不留空行——两段距离随内容走，不再
+固定占位（自动识别下中间不再有大片空白）。
 
 ### `class DetectPanel(StagePanel)`
 
-检测文本框阶段面板：识别方式 + 人工修正框。
+检测版框阶段面板：识别方式 + 人工修正框。
 
 **人工干预**（用户 2026-09-29 定）：框的类型是**框自己的属性**，不随
 "还剩几个框"变化——
@@ -3458,7 +3466,7 @@ print 面板「位置」「文字方向」的固定取值（由 PrintFormMixin �
 图片去底色（rembg）阶段面板：只有去底色自己的参数。
 
 ⚠️ 2026-10-22 用户口径：**去底色直接整个图片去底色**——这里没有 ``border``，
-项目里也已没有 ``area``。按检测框裁图挪到了第二步「检测文本框」的
+项目里也已没有 ``area``。按检测框裁图挪到了第二步「检测版框」的
 「提交本次任务」（参数与落地都在那边，见 ``detect_panel`` 与
 ``stages/detect_stage.run_detect_submit_stage``）。
 
@@ -3476,6 +3484,8 @@ print 面板「位置」「文字方向」的固定取值（由 PrintFormMixin �
 | FEATHER_DEFAULT_VALUE | `2` |
 | SAMPLE_MAX | `4` |
 | SAMPLE_DEFAULT_VALUE | `2` |
+| SAMPLE_CHECK_TIP | `"整页先按 N 倍插值放大再做阈值判定、最后缩回原尺寸（超采样）：边缘细节保留更多、锯齿更少（1bit 输出存盘会重…"` |
+| SAMPLE_LOCKED_TIP | `"上游「提取图片」的倍数 ≥2，图片已经放大过（提取时等于隐式指定了取样倍率 1）：取样倍率自动为 1，不可再设置"` |
 | PREPROCESS_CHECK_WIDTH | `92` |
 
 ### `class RembgPanel(StagePanel)`
@@ -3501,7 +3511,20 @@ print 面板「位置」「文字方向」的固定取值（由 PrintFormMixin �
 
 | 方法 | 说明 |
 | --- | --- |
+| `set_sample_locked(locked: bool) -> None` | 锁定/解锁取样倍率（用户 2026-12-01 口径）。 |
 | `get_args() -> dict` | 收集去底色参数（预处理/算法/窗口/k/type/offset/印章/后处理）。 |
+
+##### `set_sample_locked(locked: bool) -> None`
+
+锁定/解锁取样倍率（用户 2026-12-01 口径）。
+
+**取样倍率是相对原图说的**：上游「提取图片」zoom >= 2 时图已经放大过，
+等于提取时隐式指定了取样倍率 1——此时勾选框与倍数下拉都禁用，
+:meth:`get_args` 恒输出 1，用户不可再设置；解锁恢复自由控制。
+状态变化补发 ``param_edited``：预览/暂存按新口径立即重算。
+
+⚠️ 这是面板的**参数化入口**（同 ``ImpositionPanel(enable_switch=…)`` 的
+范式）：面板不感知"任务流程"，锁定与否由宿主页面按 store 判定后传入。
 
 ---
 
@@ -3979,7 +4002,7 @@ status 决定副标题/标题色，badge_status 决定徽标（缺省同 status�
 源码：[`desktop/components/task_table.py`](../../desktop/components/task_table.py)
 
 任务列表表格组件：每行带阶段状态胶囊与 详情/删除 操作按钮。
-「任务节点」原来是一整串 ``提取图片:成功  检测文本框:成功 …`` 纯文本，
+「任务节点」原来是一整串 ``提取图片:成功  检测版框:成功 …`` 纯文本，
 列宽一紧就被截断、颜色上也没法区分成败。现在改为状态胶囊，颜色来自统一的
 语义色，鼠标悬停能看到完整阶段名与进度。
 
@@ -4283,7 +4306,7 @@ source_path 不单独成列，仅作任务名的悬浮提示。
 
 画布顶部的**红框提示条**（用户 2026-11-12）。
 
-需求："检测文本框区域，可以红线提示用户可以手动调整框类型和画框，可以放在
+需求："检测版框区域，可以红线提示用户可以手动调整框类型和画框，可以放在
 中间图片顶部"。
 
 它解决的问题是**可发现性**：预览上能拖动/缩放/手绘框、右栏能改框类型，这些
@@ -6319,7 +6342,7 @@ page_labels 为 True 时，缩略图标签显示列表页码而非文件名。
 
 换画布顶部那条**红框提示**（空串＝收起）。
 
-只有「检测文本框」用它（用户 2026-11-12：提示用户可以在图上手动调整
+只有「检测版框」用它（用户 2026-11-12：提示用户可以在图上手动调整
 框类型与手绘框）。文案由业务层现算（``box_kinds.manual_hint_text``），
 控件只负责显示；用户点过 × 之后这里怎么调都不会再弹（见 HintBanner）。
 
@@ -7962,7 +7985,7 @@ qfluentwidgets 的 ``TextEdit``（与详情页同款），只有 ``append``。
 
 本页执行内核要跑的 job；默认 ``None`` ⇒ 让 ``StepControl`` 按 spec 造命令 job。
 
-需要**自定义执行逻辑**的页面覆盖它（如「检测文本框」要注入复用、把逐页
+需要**自定义执行逻辑**的页面覆盖它（如「检测版框」要注入复用、把逐页
 检测换个入口）：返回值直接喂给 ``StepControl`` 的 ``job`` 参数。返回
 ``None`` 时行为与"没有这个钩子"**完全一致**，其它模块页零影响。
 
@@ -7988,7 +8011,7 @@ qfluentwidgets 的 ``TextEdit``（与详情页同款），只有 ``append``。
 
 源码：[`desktop/modules/detect/page/__init__.py`](../../desktop/modules/detect/page/__init__.py)
 
-「检测文本框」独立模块页：与任务流程无关，选一批图片直接检测内容框。
+「检测版框」独立模块页：与任务流程无关，选一批图片直接检测内容框。
 
 **复用共用组件**（``desktop/steps``）：页头下方横跨整幅的**大输入区**（拖图片 /
 拖文件夹 / 点选），右栏是 :class:`StepControl`（输出目录 + 执行/中断），执行走
@@ -8026,16 +8049,16 @@ qfluentwidgets 的 ``TextEdit``（与详情页同款），只有 ``append``。
 
 ⚠️ **面板与任务流程第二步共用同一个** ``DetectPanel``（用户 2026-11-17：
 「主任务节点功能发生变化，单任务要同步发生变化，将两套代码功能保持一致」）：
-识别方式（自动识别/人工标注）、「自动使用上一个文本框标注」、「选中框类型 /
+识别方式（自动识别/人工标注）、「自动使用上一个版框标注」、「选中框类型 /
 删除选中框」全部来自共享面板——主任务面板一改，本页**自动**跟着变，不再各抄
 一份控件。此前本页把整个面板藏了、自己手抄两个框类型控件，主任务 2026-11-16
-加「识别文本框模式」时这边就没同步上，正是那条要求的由来。
+加「识别版框模式」时这边就没同步上，正是那条要求的由来。
 
 两种模式在本页的语义与任务流程一致：
 
-- **自动识别**：主按钮「检测文本框」跑 YOLO 出框，预览里可手改；
+- **自动识别**：主按钮「检测版框」跑 YOLO 出框，预览里可手改；
 - **人工标注**：**不调 YOLO**——执行按钮隐藏（与详情页
-  ``_sync_detect_mode_ui`` 同口径），逐页画框；勾选「自动使用上一个文本框
+  ``_sync_detect_mode_ui`` 同口径），逐页画框；勾选「自动使用上一个版框
   标注」时，切到还没有任何框的页会把上一页的框整份带过来（上一页有真框 +
   本页零框才带，判据与任务流程一致）。
 
@@ -8052,7 +8075,7 @@ qfluentwidgets 的 ``TextEdit``（与详情页同款），只有 ``append``。
 
 ### `class DetectModulePage(CoreMixin, ViewMixin, GeometryMixin, ExportMixin, StepModulePage, ThumbSourceMixin, ImageEditActionsMixin)`
 
-检测文本框模块页：拖入图片 → 检测内容框 → 图上修正 → 导出坐标 JSON。
+检测版框模块页：拖入图片 → 检测内容框 → 图上修正 → 导出坐标 JSON。
 
 ---
 
@@ -8060,7 +8083,7 @@ qfluentwidgets 的 ``TextEdit``（与详情页同款），只有 ``append``。
 
 源码：[`desktop/modules/detect/page/constants.py`](../../desktop/modules/detect/page/constants.py)
 
-检测文本框独立页的常量与步骤元数据（从原 ``page.py`` 拆出）。
+检测版框独立页的常量与步骤元数据（从原 ``page.py`` 拆出）。
 
 ### 模块常量
 
@@ -8078,7 +8101,7 @@ qfluentwidgets 的 ``TextEdit``（与详情页同款），只有 ``append``。
 
 源码：[`desktop/modules/detect/page/mixin_core.py`](../../desktop/modules/detect/page/mixin_core.py)
 
-检测文本框独立页的骨架、左右两栏与识别方式（从原 ``page.py`` 拆出）。
+检测版框独立页的骨架、左右两栏与识别方式（从原 ``page.py`` 拆出）。
 
 ### `class CoreMixin`
 
@@ -8106,7 +8129,7 @@ qfluentwidgets 的 ``TextEdit``（与详情页同款），只有 ``append``。
 
 源码：[`desktop/modules/detect/page/mixin_export.py`](../../desktop/modules/detect/page/mixin_export.py)
 
-检测文本框独立页的导出线（坐标 JSON / 标注图 / YOLO，从原 ``page.py`` 拆出）。
+检测版框独立页的导出线（坐标 JSON / 标注图 / YOLO，从原 ``page.py`` 拆出）。
 
 ### `class ExportMixin`
 
@@ -8172,7 +8195,7 @@ qfluentwidgets 的 ``TextEdit``（与详情页同款），只有 ``append``。
 
 源码：[`desktop/modules/detect/page/mixin_geometry.py`](../../desktop/modules/detect/page/mixin_geometry.py)
 
-检测文本框独立页的尺寸、整本书判定与画框（从原 ``page.py`` 拆出）。
+检测版框独立页的尺寸、整本书判定与画框（从原 ``page.py`` 拆出）。
 
 ### `class GeometryMixin`
 
@@ -8184,7 +8207,7 @@ qfluentwidgets 的 ``TextEdit``（与详情页同款），只有 ``append``。
 
 源码：[`desktop/modules/detect/page/mixin_view.py`](../../desktop/modules/detect/page/mixin_view.py)
 
-检测文本框独立页的源变化、事件回调与框类型交互（从原 ``page.py`` 拆出）。
+检测版框独立页的源变化、事件回调与框类型交互（从原 ``page.py`` 拆出）。
 
 ### `class ViewMixin`
 
@@ -8207,7 +8230,7 @@ qfluentwidgets 的 ``TextEdit``（与详情页同款），只有 ``append``。
 | `box_confirm(title: str, body: str, yes_text: str, cancel_text: str) -> bool` | — |
 | `box_resync_kind(_index: int) -> None` | 按现值回填类型控件高亮（类型操作结束后必调，别停在假位置）。 |
 | `box_current_path_text() -> str` | — |
-| `can_edit_delete_selected() -> bool` | 「编辑 → 删除选中」：本页的“选中”指**文本框**（用户 2026-11-01 定）。 |
+| `can_edit_delete_selected() -> bool` | 「编辑 → 删除选中」：本页的“选中”指**版框**（用户 2026-11-01 定）。 |
 | `edit_delete_selected() -> None` | — |
 
 ##### `edit_effect_note(path: Path) -> str`
@@ -8242,7 +8265,7 @@ qfluentwidgets 的 ``TextEdit``（与详情页同款），只有 ``append``。
 
 ##### `can_edit_delete_selected() -> bool`
 
-「编辑 → 删除选中」：本页的“选中”指**文本框**（用户 2026-11-01 定）。
+「编辑 → 删除选中」：本页的“选中”指**版框**（用户 2026-11-01 定）。
 
 与右栏「删除选中框」同一判据（``delete_box`` 只在有选中框时启用），
 不把整页删除混进来——本页源是用户图片清单，删页是另一套语义。
@@ -8709,7 +8732,7 @@ PDF排版模块页：拖入成品图（一批或一个文件夹）→ 调版面 
 **单张图片**，结果用原图/结果对比控件（``RembgPreviewWidget``）看。
 
 ⚠️ 2026-10-22 起，**任务流程里的去底色也是整图去底色了**（area/border 已从
-这一步移除，按框裁图归「检测文本框」的提交）。所以本独立页与任务流程第三步
+这一步移除，按框裁图归「检测版框」的提交）。所以本独立页与任务流程第三步
 现在是**同一件事**：拖图 → 调去底参数 → 出整图去底结果，没有任何裁剪分支。
 
 ### 模块常量
@@ -9021,7 +9044,7 @@ placeholder 还写着旧的「任务#0007」就是错的（用户会以为下一
 
 为什么是这一页
 --------------
-此前左侧导航为每个模块各摆一个条目（图片提取 / 检测文本框 / 去底色 / 拼图 /
+此前左侧导航为每个模块各摆一个条目（图片提取 / 检测版框 / 去底色 / 拼图 /
 PDF排版），导航栏被五个功能占满。用户 2026-11-17：「左侧目录菜单单任务列表
 不再需要，改成一个菜单『独立功能』，页面是各个单独任务的入口，页面 UI 是
 各个方块排列，每个方块都是一个单任务入口。」
@@ -9707,7 +9730,7 @@ label 记身份，而下游文件名可能跨版本不一致（计划无后缀�
 ——``getOpenFileNames`` 选不了目录，别指望在这里选中文件夹。
 
 ⚠️ **复制目标必须问"这一步的输入在哪"，不能写死 extract 目录**
-（用户 2026-10-06）。自定义流程里第一个节点可能是「检测文本框」，
+（用户 2026-10-06）。自定义流程里第一个节点可能是「检测版框」，
 它的 ``pages`` 输入既不是 extract 目录、也还没有任何上游产物——
 写死 extract 目录的后果是"图插进去了，这一步却还是读不到"
 （界面表现为插完左侧列表空着）。这里走
@@ -10460,7 +10483,7 @@ PDF 路径解析、旧数据判定、另存与逐页导出。
 
 ⚠️ 2026-11-04 语义再定（用户口径，取代 2026-10-22 那版）：
 1. 上一步执行，下一步才有数据；
-2. 检测文本框要「检测 + 提交」两步都执行，下游才有数据；
+2. 检测版框要「检测 + 提交」两步都执行，下游才有数据；
 3. 去底色只是切缩略图/改参数时算出的图**只属于这一步的预览**——落
    ``tasks/<任务号>/preview/rembg[~节点]/``（见 ``store.rembg_preview_dir``），
    **绝不写进 ``stages/rembg``**。用户没点「执行去底色」之前，拼版 / 第四步
@@ -10621,11 +10644,11 @@ worker 输出的落盘与错误采集：页面尺寸/检测框攒批、统计刷
 
 源码：[`desktop/pages/taskdetail/submit.py`](../../desktop/pages/taskdetail/submit.py)
 
-任务详情页的「提交本次任务」控制器（第二步「检测文本框」专用）。
+任务详情页的「提交本次任务」控制器（第二步「检测版框」专用）。
 
 2026-10-22 口径（用户）：
 
-> 检测文本框……增加「提交本次任务」，图片按照检测框切割处理。提交任务，本步骤
+> 检测版框……增加「提交本次任务」，图片按照检测框切割处理。提交任务，本步骤
 > 才算是执行完毕，才能转入下一阶段。
 >
 > 去底色步骤……「生成预览」改成「执行去底色」，直接去底色到 rembg，
@@ -10636,7 +10659,7 @@ worker 输出的落盘与错误采集：页面尺寸/检测框攒批、统计刷
 ==========================  ==========================  ==========================
 步骤                         第一个动作（主按钮）          第二个动作（提交）
 ==========================  ==========================  ==========================
-检测文本框                    「检测文本框」：只出框        「提交本次任务」：逐框裁图 → stages/detect
+检测版框                    「检测版框」：只出框        「提交本次任务」：逐框裁图 → stages/detect
 ==========================  ==========================  ==========================
 
 ⚠️ 2026-11-16 起第二步有两种**识别方式**（「自动识别 / 人工标注」，见
@@ -10668,13 +10691,13 @@ control_stack、submit_button/submit_hint、log_view、_toast()。
 | 方法 | 说明 |
 | --- | --- |
 | `run_submit() -> None` | 「提交本次任务」按钮入口：当前只有第二步有提交动作。 |
-| `run_detect_submit() -> None` | 第二步提交：把文本框逐框裁成下一步要的图 → ``stages/detect``。 |
+| `run_detect_submit() -> None` | 第二步提交：把版框逐框裁成下一步要的图 → ``stages/detect``。 |
 
 ##### `run_detect_submit() -> None`
 
-第二步提交：把文本框逐框裁成下一步要的图 → ``stages/detect``。
+第二步提交：把版框逐框裁成下一步要的图 → ``stages/detect``。
 
-自动识别：前提是最近一次「检测文本框」成功（没检测就没框可裁）。
+自动识别：前提是最近一次「检测版框」成功（没检测就没框可裁）。
 人工标注：没有那次运行，框是用户自己画的 ⇒ 只要求页面清单非空，
 且提交前先查一遍**有没有漏标注的页**（用户 2026-11-16 第 4 条）。
 
@@ -11308,7 +11331,7 @@ YOLO 模型预热        torch 导入 + 载权重（常驻服务子进程，吃�
 把「每页的框」画回原图并落盘（**纯函数模块，无 Qt**）。
 
 这一块原本只存在于 CLI 那条路上（``functions.detect`` 的 ``--save``），
-独立「检测文本框」模块页要导出同样的标注图时，若在页面里再写一遍，就会
+独立「检测版框」模块页要导出同样的标注图时，若在页面里再写一遍，就会
 出现两套「按槽位取名/配色」的代码——那正是 :mod:`utils.box_draw` 当初被
 抽出来的原因（配色与命名必须处处一致）。所以规则本体在
 :func:`utils.box_draw.draw_slots`，本模块只做**遍历 + 落盘**。
@@ -12192,7 +12215,7 @@ for_edited_source` 读到的还是旧尺寸。
 | `plan_rembg_submit_entries(manifest_paths: list[Path], result_path_for, boxes_for, page_width_for=None, side_for=None, narrow_for=None, demote_for=None) -> list[dict]` | 预览结果 + 检测框 + border → 最终图片条目（**逐框一张**）。 |
 | `entry_to_effect_spec(entry: dict, border) -> dict` | 提交条目 → worker 效果合成规格（run_print_stage/run_detect_submit_stage 用）。 |
 | `plan_submit_job(spec: dict, size: tuple[int, int] \| None) -> dict` | 一条效果规格 → 单条合成作业（输出文件名 + 合成参数）。 |
-| `plan_detect_submit_entries(manifest_paths: list[Path], boxes_for, single_column_book: bool=False, page_width_for=None, side_for=None, book_profile=None) -> list[dict]` | 「检测文本框 → 提交本次任务」的裁图条目：**只裁标注过的文本框**。 |
+| `plan_detect_submit_entries(manifest_paths: list[Path], boxes_for, single_column_book: bool=False, page_width_for=None, side_for=None, book_profile=None) -> list[dict]` | 「检测版框 → 提交本次任务」的裁图条目：**只裁标注过的版框**。 |
 | `drop_foreign_stage_pages(pages: list[dict] \| None, source_dir: Path, stages_root: Path) -> list[dict]` | 从待打印清单里剔除「属于本任务**别的阶段**产物」的条目。 |
 | `rect_fits_image(rect, image_size_px, rect_size_px=None) -> bool` | 这条逐页 rect 是否**还适用于当前这张图**（判据唯一处）。 |
 | `stale_rect_pages(pages, size_for) -> list[dict]` | ``pages`` 里**图像已换、旧 rect 不再适用**的那几条（``[]`` = 全都还适用）。 |
@@ -12236,7 +12259,7 @@ demote_for       : (path_str) -> list|None，全书统计得出的「整幅其�
 - 整幅内容(fullcontent)：单槽单框，label 就是页名（不拆），框原样裁剪；
 - 单栏书：整本书只有一栏，页里不会有左页+右页，于是「单个宽框（≥60%
   页宽）的半幅页」被退化成**单槽**，直接继承整幅的语义；
-- 无框：整页原图透传（条目不带 effect，``boxes`` 为空）。⚠️ 「检测文本框 →
+- 无框：整页原图透传（条目不带 effect，``boxes`` 为空）。⚠️ 「检测版框 →
   提交」那一侧会把这类条目**过滤掉**（用户 2026-11-16：没标注的页不出图）。
 最终按 CLI natural sort 排序（同页 r 在 l 前）。
 
@@ -12268,13 +12291,13 @@ demote_for       : (path_str) -> list|None，全书统计得出的「整幅其�
 
 #### `plan_detect_submit_entries(manifest_paths: list[Path], boxes_for, single_column_book: bool=False, page_width_for=None, side_for=None, book_profile=None) -> list[dict]`
 
-「检测文本框 → 提交本次任务」的裁图条目：**只裁标注过的文本框**。
+「检测版框 → 提交本次任务」的裁图条目：**只裁标注过的版框**。
 
 与 :func:`plan_rembg_submit_entries` 同一条规则，只有一处区别：合成源就是
 **源页图自己**（这一步不产生中间结果图），所以 ``file`` 直接是那一页路径。
 
-⚠️⚠️ **这里没有任何"补全"**（用户 2026-11-16）：「删除这条规则，没有文本框
-的不再进行补全，只裁剪出标注过的文本框」。2026-10-23 那套「回溯占位」已整体
+⚠️⚠️ **这里没有任何"补全"**（用户 2026-11-16）：「删除这条规则，没有版框
+的不再进行补全，只裁剪出标注过的版框」。2026-10-23 那套「回溯占位」已整体
 删除——漏检一侧的页不再按页中线镜像补另一栏，空白页不再按全书平均框尺寸
 造一个框。派生结果只剩三条：
 
@@ -12447,7 +12470,7 @@ singletask「去底色」导出目录的**标记**与白底→透明**副本**�
 
 用户 2026-10-25 口径：
 
-> 去底色全局方法计算阈值是一页中左右文本框内部进行计算的，比如
+> 去底色全局方法计算阈值是一页中左右版框内部进行计算的，比如
 > ``35-l.jpg, 35-r.jpg``；如果某一页有 ``xx-l, xx-r``，那么合在一起计算阈值，
 > 并把阈值应用在 xx 拆出来的两张图片。
 
@@ -12652,7 +12675,7 @@ runs（``{阶段: [记录, ...]}``）→ 过期判定 ``{下游阶段: 详情}``
 
 「提交本次任务」按钮的版本状态机（纯函数）。
 
-2026-10-22 起只服务第二步「检测文本框」（检测 → 提交裁图）：去底色已收成
+2026-10-22 起只服务第二步「检测版框」（检测 → 提交裁图）：去底色已收成
 单一步动作，不再有提交/预览。状态语义见 :func:`submit_version_state`。
 
 ### 模块常量
@@ -12691,7 +12714,7 @@ YOLO 预加载：程序启动 / 进任务详情页后，只在 GUI 空闲时后�
 
 ## 为什么
 
-「检测文本框」真正执行时，常驻 YOLO 服务若还没载模型，第一页要白等约 5 秒
+「检测版框」真正执行时，常驻 YOLO 服务若还没载模型，第一页要白等约 5 秒
 （frozen 下 `import torch` + 首次 `YOLO(weights)`）。用户点「执行」之前通常
 已经进过详情页、在页面里停留了一阵——这段时间足够后台把模型热好，等他真点
 「执行」时服务里早就是现成的。
@@ -12699,9 +12722,9 @@ YOLO 预加载：程序启动 / 进任务详情页后，只在 GUI 空闲时后�
 ## 设计口径（用户 2026-10-13）
 
 1. **加载条件**：两条入口——
-   - **启动预热**：``desktop/app.py::main`` 启动后排程检查，不必先进入「检测文本框」；
+   - **启动预热**：``desktop/app.py::main`` 启动后排程检查，不必先进入「检测版框」；
      只有前台应用连续 30 秒无输入、且没有模态窗口时，才开始真正加载；
-   - **详情页预热**：本任务流程图里有「检测文本框」节点，**且**这一步从没
+   - **详情页预热**：本任务流程图里有「检测版框」节点，**且**这一步从没
      执行过（跑过一次就只探测）。判定收在纯函数 :func:`detect_pending` 里，
      可脱离页面单测。
 2. **全局只加载一次**：本会话只做一次真正的预热（:func:`claim_prewarm_slot`
@@ -12741,14 +12764,14 @@ YOLO 预加载：程序启动 / 进任务详情页后，只在 GUI 空闲时后�
 
 | 函数 | 说明 |
 | --- | --- |
-| `detect_pending(slots, detect_state: dict \| None) -> bool` | 预加载条件：流程里有「检测文本框」节点，且这一步没执行过。 |
+| `detect_pending(slots, detect_state: dict \| None) -> bool` | 预加载条件：流程里有「检测版框」节点，且这一步没执行过。 |
 | `claim_prewarm_slot() -> str \| None` | 领取本会话的排程槽位：第一次 ``"prewarm"``，之后 ``"probe"``。 |
 | `request_prewarm(delay_ms: int=PREWARM_DELAY_MS) -> None` | 进任务详情页时调用（**主线程**，条件已由页面核过）。 |
 | `prewarm_ready() -> bool` | 队列的就绪判据：现在可以让 YOLO 开始在后台载模型了吗。 |
 
 #### `detect_pending(slots, detect_state: dict | None) -> bool`
 
-预加载条件：流程里有「检测文本框」节点，且这一步没执行过。
+预加载条件：流程里有「检测版框」节点，且这一步没执行过。
 
 ``slots``：本任务流程的槽位表（``store.task_slots`` / 页面 ``flow_slots``，
 元素带 ``step`` 属性——鸭子类型访问，不 import 页面层的东西）；
@@ -12933,7 +12956,8 @@ done/total 为 0、completed 为 False）。执行过哪怕失败/中断都算�
 （``configItem=…``）——勾选即落盘，本页不自己存值。
 
 用户 2026-11-17：「启用YOLO标注」不再挂在开发者模式下——**开发者分类整个
-删除**（连同「启用开发者模式」开关），YOLO 标注挪进「功能」分组，常显。
+删除**（连同「启用开发者模式」开关），YOLO 标注挪进「功能」分组，常显；
+2026-12-01 该分组改名「实验功能」，YOLO 说明文字移到选项正下方并精简。
 
 ### `class SettingsPage(QWidget)`
 
@@ -13447,7 +13471,7 @@ detect 提交：把**每个检测框**裁成一张图，写入 ``stages/detect``
 
 用户 2026-10-22 口径：
 
-> 检测文本框流程，提交时把检测到的文本框里面的内容裁剪出来。
+> 检测版框流程，提交时把检测到的版框里面的内容裁剪出来。
 > 提交任务，本步骤才算是执行完毕，才能转入下一阶段。
 
 也就是说这一步是"CLI crop 的两步版"：检测出一组框（人工可改）→
@@ -14312,7 +14336,7 @@ BPMN 命名空间、流程文件名与 XML 限定名小工具。
 ⚠️ 为什么要这层折叠——BPMN 的节点是**运行阶段**，界面步骤条上的格子是
 **界面步骤**，两者不是一一对应：
 
-- ``detect_submit`` 是第二步「检测文本框」面板上的第二个动作（提交裁图），
+- ``detect_submit`` 是第二步「检测版框」面板上的第二个动作（提交裁图），
   进度也显示在第二步 ⇒ 折叠进 ``detect`` 那一格，不单独占格；
 - ``imposition`` 是**条件伪步骤**（``StepSpec.role == "optional"``），
   流程里有它，但界面上是否出现由运行态决定（第三步区域模式为 1 才出现）。
@@ -14596,12 +14620,12 @@ BPM 编排时这正是"条件连线"的落点。
   守卫锁死**（``resolve_input_with_entry`` 对任务哨兵返回 ``None`` 就是
   这个意思：那里没有目录可解析）。
 · **本流程里没人产出**的端口不在列。典型：自定义流程把「图片去底色」放
-  第一个节点、没有「检测文本框」，``boxes`` 就没有供给方——那种流程里
+  第一个节点、没有「检测版框」，``boxes`` 就没有供给方——那种流程里
   这一步压根不吃检测数据（去底色固定整图处理，见
   ``functions/text_region.py``），用一个解析不出东西的端口挡它，用户只
   会看到"输入还没就位"的假提示（用户 2026-10-06 报障）。反过来，默认
   流程里 ``boxes`` 的供给方（``detect``）**在**，它照旧是阻塞端口——
-  「检测文本框」与它的提交仍然要等 extract 跑完。
+  「检测版框」与它的提交仍然要等 extract 跑完。
 
 在列的端口：
 
@@ -14626,7 +14650,7 @@ BPM 编排时这正是"条件连线"的落点。
 这一步在流程里是不是**入口**（沿图往前没有任何在流程里的阶段）。
 
 判据是"上游有没有活着的阶段"，不是"它是不是 ``extract``"——判后者的
-旧写法有一处硬伤：自定义流程把「检测文本框」放在第一位时它是入口，可
+旧写法有一处硬伤：自定义流程把「检测版框」放在第一位时它是入口，可
 ``extract`` 也不在流程里，两个都"不是"，于是取图无处落地（用户
 2026-10-06 报障：没有前置提取时检测页压根没法输入图片）。
 
@@ -14641,7 +14665,7 @@ BPM 编排时这正是"条件连线"的落点。
 **流程的入口节点 id**（沿图往前没有任何产出方），没有则 ``None``。
 
 ⚠️ **入口是"节点"的性质，不是"阶段"的性质**（B 方案，2026-10-17 用户报障）：
-用户画的是"图片拼版 → 检测文本框 → 图片去底色 → 是否拼版 →(是) 图片拼版 →
+用户画的是"图片拼版 → 检测版框 → 图片去底色 → 是否拼版 →(是) 图片拼版 →
 PDF排版"，图上有**两个** ``imposition`` 节点。按阶段判"谁没有上游"会被
 第二个拼版节点带偏（它有上游 = 图片去底色），于是**任何阶段都不是入口**
 ⇒ 界面三颗输入按钮全藏、第一步没有任何输入入口（用户原话："图片拼版节点
@@ -14661,7 +14685,7 @@ PDF排版"，图上有**两个** ``imposition`` 节点。按阶段判"谁没有�
 它是入口时，用户要往 :func:`task_input_dir`（``stages/input/``）放图，
 界面就该提醒"上传图片"而不是"上传 PDF"。
 
-⚠️ **不能只问"第一个阶段是不是 ``extract``"**：自定义流程把「检测文本框」
+⚠️ **不能只问"第一个阶段是不是 ``extract``"**：自定义流程把「检测版框」
 放第一位时，``extract`` 压根不在流程里，两个都"不是"，于是取图无处落地
 （用户 2026-10-06 报障）。判据统一走 :func:`is_entry_stage`（问"有没有
 上游"），所以"入口"是一个**图上的性质**，不是某个步骤的名字。
@@ -14692,7 +14716,7 @@ PDF排版"，图上有**两个** ``imposition`` 节点。按阶段判"谁没有�
 用户 2026-10-06 给输入按钮定的过滤规则，判据**只在这一份实现**：
   ①「图片提取」打头 ⇒ 入口吃源 PDF ⇒ ``"pdf"``——界面**只显示 PDF
     输入**（图片/目录入口整对藏起来）；
-  ②检测文本框/图片排版/图片去底色/生成PDF 打头 ⇒ 入口不吃 PDF，
+  ②检测版框/图片排版/图片去底色/生成PDF 打头 ⇒ 入口不吃 PDF，
     ``pages`` 回落到入口图片目录 ⇒ ``"images"``——**不显示 PDF，只
     显示图片输入和文件夹输入**；
   ③图上没有可运行的入口（空图/打头的节点没接功能）⇒ ``""``——
@@ -14964,7 +14988,7 @@ bpmn.io 里能把它改成任意字符串——拼进路径前必须洗一道，
 | `orphaned_end_event_ids(diagram, *node_ids: str) -> tuple[str, ...]` | 删掉 ``node_ids`` 后会**悬空**的结束事件 id；没有则空元组。 |
 | `orphaned_gateway_ids(diagram, *node_ids: str) -> tuple[str, ...]` | 删掉 ``node_ids`` 后会**失去依附对象**的「是否拼版」网关 id；没有则空元组。 |
 | `flow_needs_source_pdf(diagram) -> bool` | **这条流程**里有没有直接吃源 PDF 的阶段吗（要问图，别写死）。 |
-| `flow_crops_pages(diagram) -> bool` | 这条流程里页面会不会被「检测文本框」的提交**逐框裁开**。 |
+| `flow_crops_pages(diagram) -> bool` | 这条流程里页面会不会被「检测版框」的提交**逐框裁开**。 |
 
 #### `source_pdf_node_ids(diagram) -> tuple[str, ...]`
 
@@ -15067,7 +15091,7 @@ bpmn.io 里能把它改成任意字符串——拼进路径前必须洗一道，
 
 #### `flow_crops_pages(diagram) -> bool`
 
-这条流程里页面会不会被「检测文本框」的提交**逐框裁开**。
+这条流程里页面会不会被「检测版框」的提交**逐框裁开**。
 
 2026-10-22 起没有 area：有检测节点就一定会逐框裁图（半幅 ``-l``/``-r``）。
 凡是要问"这一步拿到的图是整页还是裁好的框"的地方都用本函数，别各写一份
@@ -15227,7 +15251,7 @@ bpmn.io 里能把它改成任意字符串——拼进路径前必须洗一道，
 **False** 处理——条件分支默认不走（拼版是可选步骤，默认不做）。
 
 ⚠️ **B 方案（2026-10-17）：状态单元是「节点实例」而非「阶段」**（用户
-"图片拼版/检测文本框/图片去底色/PDF排版这些节点可以有多个"）。同类型
+"图片拼版/检测版框/图片去底色/PDF排版这些节点可以有多个"）。同类型
 步骤可以放多个节点，它们彼此独立。所以 :attr:`nodes` 才是真源，:attr:`stages`
 只是它的**去重投影**（保留给还没改到节点粒度的旧调用方）。
 
@@ -15682,7 +15706,7 @@ _apply_control_width`` 按 stage 换宽度、``history._history_fill_keys``
 ⚠️ **不是** ``title`` 也不是 ``nav_title``：这两者都是会随文案需求改的
 人类可读名字，而这里是**已经在磁盘上存在的路径**。``singletask/`` 里
 已经躺着按旧标题建的目录（``去底色`` / ``图片提取`` / ``拼图`` /
-``检测文本框`` / ``生成 PDF``），其中 ``拼图/edited/`` 存着用户手改过
+``检测版框`` / ``生成 PDF``），其中 ``拼图/edited/`` 存着用户手改过
 的版面图——标题一改，这些缓存与手改件就再也找不到了（表现是"我明明
 改过版面，重新打开又变回原样"）。
 
@@ -15755,7 +15779,7 @@ _apply_control_width`` 按 stage 换宽度、``history._history_fill_keys``
   但名字认不出阶段时才有意义（孤立节点会先在结构校验里被拒绝）。
 
   ⚠️ **"同一阶段画了多个节点"这条警告已于 2026-10-17 删除**：B 方案后同类型
-  步骤（图片拼版 / 检测文本框 / 图片去底色 / PDF排版）可以放**多个节点**，
+  步骤（图片拼版 / 检测版框 / 图片去底色 / PDF排版）可以放**多个节点**，
   它们彼此独立（各自参数、各自产物落点，见 ``docs/tasks/bpm.md``）——运行时
   按 ``node_id`` 寻址、**不再折叠成一遍**。留着这条警告等于把用户明确要的
   能力说成"有问题"。
@@ -15864,7 +15888,7 @@ boxes.json / sizes.json 读写。
 
 ⚠️ **按节点隔离**（B 方案，2026-10-17）：同一步骤可以有多个节点，
 副本节点的检测框落在 ``boxes~<节点>.json``。不隔离两个后果都很硬：
-①第二个「检测文本框」节点的框会**覆盖**第一个的（同页名直接串味）；
+①第二个「检测版框」节点的框会**覆盖**第一个的（同页名直接串味）；
 ②消费者（「图片去底色」）永远只读得到主节点那份，副本节点等于白跑。
 
 ##### `boxes_entry_at(path: Path | None, image_key: str) -> tuple[list, str] | None`
@@ -15936,7 +15960,7 @@ boxes.json / sizes.json 读写。
 
 ⚠️ 拼版按 ``outputs[].role`` 认图：``half-unsided`` 的产物名没有
 ``-l``/``-r``，只看文件名会把它误当整幅。没有计划的页（旧任务 /
-「检测文本框」还没提交过）不出现，调用方自然回落到文件名规则。
+「检测版框」还没提交过）不出现，调用方自然回落到文件名规则。
 
 ##### `save_detect_plans(task_id: str, plans: dict[str, dict], node_id: str | None=None, primary_id: str | None=None) -> None`
 
@@ -16040,7 +16064,7 @@ boxes.json / sizes.json 读写。
 - **副本节点** ⇒ ``drafts/<阶段>~<节点>.json``。
 
 为什么要按节点分文件（B 方案，2026-10-17）：同一步骤可以有多个节点
-（图片拼版 / 检测文本框 / 图片去底色 / PDF排版），它们**各自独立**——
+（图片拼版 / 检测版框 / 图片去底色 / PDF排版），它们**各自独立**——
 共用一份暂存的话，切到第二个节点就会看到第一个节点改了一半的参数，
 在 B 上点执行却按 A 的参数跑。
 
@@ -16386,9 +16410,9 @@ B 方案（2026-10-17）：同一步骤的多个节点各跑各的，历史下�
 
 本任务流程里**真实存在**的运行阶段集合（按界面格摊开）。
 
-⚠️ **按"界面格"判定，不按节点**：``detect``（检测文本框）与
+⚠️ **按"界面格"判定，不按节点**：``detect``（检测版框）与
 ``detect_submit``（提交检测结果）在界面上折成**同一格**，用户画流程图
-时通常只画一个「检测文本框」节点。若按"图里有没有这个节点"判，会把
+时通常只画一个「检测版框」节点。若按"图里有没有这个节点"判，会把
 提交那一动作判成"不在流程里"⇒ 进度条上"已提交"的绿点不亮。
 
 读盘失败（文件坏/无任务）一律**当作"一个阶段也不在流程里"**（空集）：
@@ -16657,7 +16681,7 @@ TaskMixin 的共享状态：数据根、流程图/开关读盘缓存与跨 Mixin
 **流程入口图片**目录（``stages/input/``）。
 
 供"没有上游的步骤"当输入：用户往这里放图/从界面插图，第一个节点
-（例如自定义流程里的「检测文本框」）就拿它当pages 输入。落点由
+（例如自定义流程里的「检测版框」）就拿它当pages 输入。落点由
 :data:`desktop.steps.ports.TASK_INPUT_LOCATION` 唯一声明。
 
 ##### `required_stage_inputs(task_id: str, stage: str, imposition_active: bool=False) -> tuple[str, ...]`
@@ -16666,7 +16690,7 @@ TaskMixin 的共享状态：数据根、流程图/开关读盘缓存与跨 Mixin
 
 规则只在 :func:`desktop.steps.ports.stage_blocking_inputs` 一份（那里
 解释了为什么"声明的端口"不能直接当就绪判据：``pdf`` 由任务供给、
-``boxes`` 在没有「检测文本框」的流程里压根没人产出）。
+``boxes`` 在没有「检测版框」的流程里压根没人产出）。
 
 :param imposition_active: 拼版开关的运行态（调用方传 effective）。
 
@@ -16688,7 +16712,7 @@ TaskMixin 的共享状态：数据根、流程图/开关读盘缓存与跨 Mixin
 
 ⚠️ **"在流程里"要按"界面格子"判，不能按节点判**：
 ``detect_submit``（提交检测结果）是第二步内的**第二个动作**，用户画图
-时通常不会给它单独开一个节点（界面槽位也把它折回「检测文本框」那一格）。
+时通常不会给它单独开一个节点（界面槽位也把它折回「检测版框」那一格）。
 若按"图里有没有这个节点"判，就会认为它不在流程里，于是 ``rembg.pages``
 回退到 ``detect`` ——而 ``detect`` 只出坐标、没有裁好的图。
 所以判据是"它所属的**界面格**在不在流程里"（:data:`ports.STAGE_STEPS`
@@ -16921,7 +16945,7 @@ rembg 返回成品图目录、print 返回 print.pdf 所在目录。
 
 **入口图片**的缩略图缓存：``thumbnails/input/``。
 
-用户 2026-10-17：流程第一个节点是「检测文本框 / 图片去底色 / 图片拼版 /
+用户 2026-10-17：流程第一个节点是「检测版框 / 图片去底色 / 图片拼版 /
 PDF排版」时，它的输入是用户直接放进 ``stages/input/`` 的那批图——此前
 左栏只能现解码原图（几千像素的扫描图）。现在**导入即按图键生成**到这份
 缓存里，左栏直接读小图。
@@ -17032,7 +17056,7 @@ PDF排版「管理图片」弹窗的缩略图缓存：``thumbnails/print_manage/
 | 方法 | 说明 |
 | --- | --- |
 | `node_action_executed(task_id: str, node_id: str \| None, stage: str) -> bool` | 某**节点实例**的某个动作是否成功执行过。 |
-| `detect_submit_fresh(task_id: str, node_id: str \| None=None) -> bool` | 「提交检测结果」的裁图是否对应**最近一次成功的「检测文本框」**。 |
+| `detect_submit_fresh(task_id: str, node_id: str \| None=None) -> bool` | 「提交检测结果」的裁图是否对应**最近一次成功的「检测版框」**。 |
 | `node_input_effective(task_id: str, node_id: str, port: str='pages', imposition_active: bool=False) -> bool` | 本节点某端口的输入**现在该不该有数据**。 |
 | `stage_input_effective(task_id: str, stage: str, port: str='pages', imposition_active: bool=False) -> bool` | :meth:`node_input_effective` 的**阶段粒度**版本（没有节点信息时用）。 |
 
@@ -17046,9 +17070,9 @@ PDF排版「管理图片」弹窗的缩略图缓存：``thumbnails/print_manage/
 
 ##### `detect_submit_fresh(task_id: str, node_id: str | None=None) -> bool`
 
-「提交检测结果」的裁图是否对应**最近一次成功的「检测文本框」**。
+「提交检测结果」的裁图是否对应**最近一次成功的「检测版框」**。
 
-用户规则（2026-11-03）：检测文本框是**两个动作**（检测 + 提交），
+用户规则（2026-11-03）：检测版框是**两个动作**（检测 + 提交），
 两次都执行了下一步才有数据。检测又成功跑过一次而没重新提交时，
 ``stages/detect``（提交产物）里的裁图还是旧框裁出来的——它是去底色的
 **输入**，不该继续生效（否则用户看到"改了框、还没提交，去底色
@@ -17274,6 +17298,7 @@ exist_ok=False``，被抢就顺延），所以并发/历史残留时**实际拿�
 | `scheduler_flags(task_id: str, imposition_active: bool=False) -> dict[str, bool]` | 本任务传给状态机的条件开关表（key = 可选步骤 key）。 |
 | `task_scheduler(task_id: str, imposition_active: bool=False)` | 本任务的**状态机**（``Scheduler``）——"下一步跑谁 / 能不能跑 / 跳谁" |
 | `nearest_boxes_path(task_id: str, node_id: str \| None, imposition_active: bool=False) -> Path \| None` | 当前节点**沿流程往前最近的** ``boxes.json`` 路径（没有则 ``None``）。 |
+| `upstream_extract_zoom(task_id: str, node_id: str \| None, imposition_active: bool=False) -> float \| None` | 当前节点沿 ``pages`` 供给链**往前**找最近的「提取图片」节点，返回 |
 
 ##### `step_enabled(task_id: str, step: str) -> bool`
 
@@ -17332,6 +17357,20 @@ exist_ok=False``，被抢就顺延），所以并发/历史残留时**实际拿�
 :meth:`node_input`（那会因为没有声明而返回 ``None``）——这里直接问
 流程图：最近产出 ``boxes`` 的节点是谁，再取它的端口落点。
 
+##### `upstream_extract_zoom(task_id: str, node_id: str | None, imposition_active: bool=False) -> float | None`
+
+当前节点沿 ``pages`` 供给链**往前**找最近的「提取图片」节点，返回
+它的提取倍数（zoom）；找不到返回 ``None``。
+
+用户 2026-12-01 口径：**取样倍率是相对原图说的**——上游「提取图片」
+zoom >= 2 时图已经放大过，等于提取时**隐式指定了取样倍率 1**，此时
+去底色的取样倍率锁定为 1、面板不可再设置。zoom < 2 或流程里没有
+extract（入口图片直连）时返回 ``None``，取样倍率由面板自由控制。
+
+走法与 :meth:`nearest_boxes_path` 同理：``pages`` 的供给方沿图回溯
+（detect → extract 也算，提取的图经过检测裁图仍是 zoom 产出的）；
+``node_supplier`` 的静态兜底会返回**阶段名**而不是节点 id，也要认。
+
 ---
 
 ## `desktop.store.ui_state`
@@ -17345,7 +17384,7 @@ exist_ok=False``，被抢就顺延），所以并发/历史残留时**实际拿�
     {"last_stage": "rembg",                     # 上次在这个任务里停留的步骤 key
      "yolo_export_name": "b1",                  # 「导出YOLO标注」上次填的名称/前缀
      "yolo_export_dir": "D:/…/bookcontent",     # 同上，上次选的导出目录
-     "detect_mode": "manual",                   # 「识别文本框」方式（任务级参数）
+     "detect_mode": "manual",                   # 「识别版框」方式（任务级参数）
      "detect_reuse_prev": true}                 # 人工标注：自动沿用上一页标注
 
 **为什么记 key 而不是下标**：流程里的步骤会增减（「图片拼版」虚线节点就是
@@ -17393,10 +17432,10 @@ key 取自 ``desktop.store.tasks``：``STAGES`` 里的一项，或伪步骤
 | `save_last_stage(task_id: str, stage: str, node_id: str \| None=None) -> bool` | 记录上次停留的步骤 key（可带节点实例 id），返回是否真的写了。 |
 | `load_yolo_export_state(task_id: str) -> dict` | 本任务上次导出 YOLO 数据集时填的 ``{"name": …, "directory": …}``。 |
 | `save_yolo_export_state(task_id: str, name: str, directory: str) -> bool` | 记住本任务这次导出的名称与目录，返回是否真的写了。 |
-| `load_detect_mode(task_id: str) -> str \| None` | 本任务「识别文本框」方式（``"auto"`` / ``"manual"``）；**没设过**返回 ``None``。 |
-| `save_detect_mode(task_id: str, mode: str) -> bool` | 记住本任务「识别文本框」方式，返回是否真的写了。 |
-| `load_detect_reuse_prev(task_id: str) -> bool \| None` | 本任务「自动使用上一个文本框标注」的上次选择；**没设过**返回 ``None``。 |
-| `save_detect_reuse_prev(task_id: str, value: bool) -> bool` | 记住本任务「自动使用上一个文本框标注」的选择，返回是否真的写了。 |
+| `load_detect_mode(task_id: str) -> str \| None` | 本任务「识别版框」方式（``"auto"`` / ``"manual"``）；**没设过**返回 ``None``。 |
+| `save_detect_mode(task_id: str, mode: str) -> bool` | 记住本任务「识别版框」方式，返回是否真的写了。 |
+| `load_detect_reuse_prev(task_id: str) -> bool \| None` | 本任务「自动使用上一个版框标注」的上次选择；**没设过**返回 ``None``。 |
+| `save_detect_reuse_prev(task_id: str, value: bool) -> bool` | 记住本任务「自动使用上一个版框标注」的选择，返回是否真的写了。 |
 
 ##### `load_last_task() -> dict | None`
 
@@ -17447,7 +17486,7 @@ key 取自 ``desktop.store.tasks``：``STAGES`` 里的一项，或伪步骤
 
 ##### `load_detect_mode(task_id: str) -> str | None`
 
-本任务「识别文本框」方式（``"auto"`` / ``"manual"``）；**没设过**返回 ``None``。
+本任务「识别版框」方式（``"auto"`` / ``"manual"``）；**没设过**返回 ``None``。
 
 ``None`` 与 ``"auto"`` 必须分开：``"auto"`` 是"用户明确选了自动识别"，
 ``None`` 是"这个任务还没设过"——后者交给暂存/历史/内置默认去决定，
@@ -18101,7 +18140,7 @@ Markdown 里写的是 ``screenshots/guide/xxx.png`` 这样的相对路径，
 按 ``nav_icon`` 的字符串取导航图标对象（壳层专用入口）。
 
 - ``"svg:名字"`` → :class:`CustomIcon` 里的自绘图（内置图标没有的图形，
-  如检测文本框的取景框）；
+  如检测版框的取景框）；
 - 其它 → ``FluentIcon`` 的同名成员（历史行为，``spec.nav_icon`` 的注释
   与各步骤的取值都按这个写）。
 
@@ -18174,7 +18213,7 @@ Markdown 里写的是 ``screenshots/guide/xxx.png`` 这样的相对路径，
 执行阶段（detect/extract 逐页打印）会把几百上千行日志送到 ``log_view``。
 每来一行就 ``append`` 一次 = 一次 QTextDocument 布局 + 一次
 ``LogPanel._refresh_bar``，而这些行往往在**同一轮事件循环**里到达 —— 主线程
-就在这两件事上被拖住，界面看着就是"卡"（用户报的「检测文本框执行过程中页面
+就在这两件事上被拖住，界面看着就是"卡"（用户报的「检测版框执行过程中页面
 卡顿」）。
 
 把 N 行合并成**一次** ``append("\n".join(lines))`` 后，这 N 行只付一次文档
@@ -19339,7 +19378,7 @@ different thread`` + ``Timers cannot be started from another thread``，
 ⚠️ ``WA_TransparentForMouseEvents``：框不挡任何点击。
 
 ⚠️ **要盯着整条祖先链，不能只盯目标**（用户 2026-10-23 报「切步骤节点
-返回后，提交按钮的红框定位不准确」）：提交按钮在「检测文本框 + 提交本次
+返回后，提交按钮的红框定位不准确」）：提交按钮在「检测版框 + 提交本次
 任务」那一行里，**行本身**被父布局整体搬走后，按钮相对行没变 ⇒ 它收不到
 Move，而框的宿主是行之上的祖先（紧身行装不下外扩框）⇒ 框停在旧位置。
 提示行显隐（实测差 24px）、切步骤重排都会触发这条。所以这里在目标**和
@@ -19410,7 +19449,7 @@ qfluent 的 ``enableTransparentBackground()`` 帮不上忙——它必须在
 
 ``color`` 缺省用最淡的 ``BORDER_SOFT``（好当"同一组里的轻分隔"）；
 需要一眼看出"这是两段"时传 ``T.BORDER_STRONG`` 并给 ``thickness``。
-参数面板里**不再用它分「识别文本框 / 本页参数」**——用户 2026-11-16
+参数面板里**不再用它分「识别版框 / 本页参数」**——用户 2026-11-16
 说那条深色横线"太深、太宽"，改用固定高度的空白行（见
 ``panels/detect_panel.py``）。
 
@@ -19445,7 +19484,7 @@ qfluent 的 ``enableTransparentBackground()`` 帮不上忙——它必须在
 控制面板的**大标题行**：加粗标题 + 圆圈问号说明按钮（步骤面板统一款）。
 
 所有步骤面板的「大标题」统一走这一个组件（用户 2026-11-16：以
-「检测文本框」面板为基准——加粗大字 + 标题末尾挂问号；「图片拼版」
+「检测版框」面板为基准——加粗大字 + 标题末尾挂问号；「图片拼版」
 用 ``SectionTitle`` 当大标题属于风格跑偏）。说明文字（description）
 不平铺占高度，全部收进问号按钮：hover 弹 ToolTip、点击弹 Flyout；
 没有说明就不放问号。
@@ -19609,7 +19648,7 @@ qfluent 的 ``enableTransparentBackground()`` 帮不上忙——它必须在
 控制面板里的分组小标题（比正文略重，前面带一条主色短竖线）。
 
 所有步骤面板的「小分类/分块标题」统一走这一个组件（用户 2026-11-16：
-「参考检测文本框的『识别文本框模式』这种风格样式，只是文字要大一些」）
+「参考检测版框的『识别版框模式』这种风格样式，只是文字要大一些」）
 ——字号用 ``SIZE_LABEL``（14px，比正文大一号），别再各自用
 ``StrongBodyLabel`` 之类的另起一套。
 
@@ -20200,7 +20239,7 @@ The worker emits JSON Lines on stdout so the GUI remains independent from
 heavy libraries. 阶段执行器按职责拆分在 desktop/stages/ 包：
 
 - desktop.stages.events        事件输出 + print 拦截/进度解析
-- desktop.stages.detect_stage  detect（YOLO 检测文本框）+ detect_submit（裁图）
+- desktop.stages.detect_stage  detect（YOLO 检测版框）+ detect_submit（裁图）
 - desktop.stages.generic_stage 通用 CLI 阶段 + extract 渲染
 - desktop.stages.print_stage   print（效果图合成 + 生成 PDF）
 - desktop.stages.rembg_stage   rembg（整图去底色，直接落透明底成品）
@@ -21277,7 +21316,7 @@ copy_to 给了就**另起一个线程**把它复制成任务目录里的源文�
 拼版没有 runs.json 记录（它是纯合成、不走 worker），所以状态只能这么派生。
 
 ⚠️⚠️ **颜色必须按"节点"取，不能按"阶段"取**（2026-11-17 用户报 0011）：
-「检测文本框」这一格在 ``runs.json`` 里对应**两个动作**——``detect``（YOLO
+「检测版框」这一格在 ``runs.json`` 里对应**两个动作**——``detect``（YOLO
 出框）与 ``detect_submit``（提交裁图）。用户手工标注 / 沿用上一页时只跑
 后者，``runs["detect"]`` 压根没有记录；按阶段取就会显示灰色「未执行」，
 可它的产物（裁好的图）明明已经产出、下游去底/拼版/PDF 全跑完了。

@@ -71,7 +71,7 @@ def _check_flow_saved_refreshes_bar() -> None:
 
         # 停在 detect 并标记完成（重建后要靠 key 找回这两样）
         _bar_idx = page.bar_index_of_step("detect")
-        assert _bar_idx is not None  # 四格流程里必有「检测文本框」
+        assert _bar_idx is not None  # 四格流程里必有「检测版框」
         page._select_stage(_bar_idx)
         page.step_bar.mark_completed(0)
         app.processEvents()

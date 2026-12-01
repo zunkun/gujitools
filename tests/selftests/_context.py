@@ -373,7 +373,7 @@ def make_fake_page_image(path, text: str, size=(560, 800), tone="#f3ead6",
                          frame: bool = True):
     """造一张"古籍页面"占位图，让预览区有内容可看。
 
-    frame=False 用于去底色结果：不再画红色文本框边线。
+    frame=False 用于去底色结果：不再画红色版框边线。
     （原 ``tests/gui_shot.py`` 的回退工具，2026-10-12 截图脚本退役后收编到此。）
     """
     from PySide6.QtCore import QRect, Qt

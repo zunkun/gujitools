@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""检测文本框独立页的源变化、事件回调与框类型交互（从原 ``page.py`` 拆出）。"""
+"""检测版框独立页的源变化、事件回调与框类型交互（从原 ``page.py`` 拆出）。"""
 
 from __future__ import annotations
 
@@ -242,12 +242,12 @@ class ViewMixin:
         self._box_editor().make_half(path_text, index, kind)
 
     def _delete_selected_box(self) -> None:
-        """删除当前选中的文本框（与 Delete 键同一条路径）。"""
+        """删除当前选中的版框（与 Delete 键同一条路径）。"""
         self._box_editor().delete_selected()
 
     # ---------------------------------------------------- 「编辑」菜单（删框）
     def can_edit_delete_selected(self) -> bool:
-        """「编辑 → 删除选中」：本页的“选中”指**文本框**（用户 2026-11-01 定）。
+        """「编辑 → 删除选中」：本页的“选中”指**版框**（用户 2026-11-01 定）。
 
         与右栏「删除选中框」同一判据（``delete_box`` 只在有选中框时启用），
         不把整页删除混进来——本页源是用户图片清单，删页是另一套语义。

@@ -150,7 +150,7 @@ class ModulePage(QWidget, WorkerHost):
         self.log_view = self.log_panel.log_view
         #: 执行日志的合并器（见 :mod:`desktop.ui.log_throttle`）。逐页打印的阶段
         #: 一秒能来几十上百行，逐行 ``append`` 会把主线程拖在文档布局与状态条
-        #: 刷新上——用户报的「检测文本框执行过程中页面卡顿」有一半来自这里。
+        #: 刷新上——用户报的「检测版框执行过程中页面卡顿」有一半来自这里。
         self._logs = LogCoalescer(self.log_view)
         # ⚠️ 补接管「清空日志」：``LogPanel`` 自己接的是 ``log_view.clear``，而
         #    合并器里可能还压着尚未落笔的行 —— 不处理的话清空后它们会在定时器
@@ -424,7 +424,7 @@ class StepModulePage(ModulePage):
     def step_job(self):
         """本页执行内核要跑的 job；默认 ``None`` ⇒ 让 ``StepControl`` 按 spec 造命令 job。
 
-        需要**自定义执行逻辑**的页面覆盖它（如「检测文本框」要注入复用、把逐页
+        需要**自定义执行逻辑**的页面覆盖它（如「检测版框」要注入复用、把逐页
         检测换个入口）：返回值直接喂给 ``StepControl`` 的 ``job`` 参数。返回
         ``None`` 时行为与"没有这个钩子"**完全一致**，其它模块页零影响。
         """

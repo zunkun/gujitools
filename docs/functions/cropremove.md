@@ -1,11 +1,11 @@
 # cropremove 功能说明
 
-复合流程：基于 YOLO 检测定位文本框 → **每个框各自裁剪并做 Otsu 去底色**。
+复合流程：基于 YOLO 检测定位版框 → **每个框各自裁剪并做 Otsu 去底色**。
 等同于 `crop` + `rembg` 的一步完成。
 
 与 `crop` 共享相同的检测与裁剪规则（共同继承 `TextRegionProcessor` 基类），区别是 cropremove 的 ROI 做 **Otsu 二值化去底色**，并支持印章保留。
 
-> ⚠️ 2026-10-22 起**没有 `--area` 参数**：检测出几个文本框就裁几张图。
+> ⚠️ 2026-10-22 起**没有 `--area` 参数**：检测出几个版框就裁几张图。
 > 半幅页（左右两栏）输出 `-l`/`-r`，整幅页用页名输出一张，无框页整图去底色。
 
 ## 命令
@@ -23,7 +23,7 @@ guji cropremove --config ./book.yaml
 
 ## 核心算法
 
-### 1. YOLO 检测文本框
+### 1. YOLO 检测版框
 
 使用 YOLO 模型对图片推理，检测到的框按**水平中心**（cx = (x1+x2)/2）与图像中线（w/2）的关系分为 left / right 两组（仅 `harfcontent` 半幅；`fullcontent` 整幅只有一个框，不拆左右）。每组取面积最大的候选框。
 
@@ -33,7 +33,7 @@ guji cropremove --config ./book.yaml
 
 ### 2. 阈值计算
 
-从 left + right 两个文本框区域提取灰度像素，合并后调用 `calculate_auto_threshold`（Otsu 大津法）计算**共享阈值**。
+从 left + right 两个版框区域提取灰度像素，合并后调用 `calculate_auto_threshold`（Otsu 大津法）计算**共享阈值**。
 
 ```
 threshold = Otsu(left_pixels + right_pixels) + offset
@@ -42,7 +42,7 @@ threshold = Otsu(left_pixels + right_pixels) + offset
 
 ### 3. Otsu 去底
 
-对每个文本框区域按阈值生成文本掩码（gray < threshold = 文字），经形态学开闭运算去噪后，生成白底黑字输出。可选排除红色印章像素。
+对每个版框区域按阈值生成文本掩码（gray < threshold = 文字），经形态学开闭运算去噪后，生成白底黑字输出。可选排除红色印章像素。
 
 ### 4. 输出类型
 
@@ -56,7 +56,7 @@ threshold = Otsu(left_pixels + right_pixels) + offset
 
 ### --border（边框控制，单位 mm）
 
-控制每张裁剪图在框外再外扩多少留白。**默认 0**（紧裁到文本框边界）：
+控制每张裁剪图在框外再外扩多少留白。**默认 0**（紧裁到版框边界）：
 第四步会在 A4 上重新排版，前面再外扩留白等于双重留白。
 
 | border 值     | 输出                              |
@@ -115,9 +115,9 @@ threshold = Otsu(left_pixels + right_pixels) + offset
   │
   ├─ cv2 读取（BGR）
   │
-  ├─ YOLO 检测 → 左右文本框分割
+  ├─ YOLO 检测 → 左右版框分割
   │
-  ├─ 无文本框？ → 整图 Otsu 去底色
+  ├─ 无版框？ → 整图 Otsu 去底色
   │
   ├─ 子类预处理：RGB/灰度/印章掩码/共享阈值 → 返回 ctx
   │

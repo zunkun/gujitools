@@ -253,7 +253,7 @@ def apply_otsu_whole(
     """对整张图执行去底色处理，返回与输入同尺寸的结果数组。
 
     与 `apply_otsu_to_region` 逻辑一致，但作用于整图而非局部 ROI，
-    用于未检测到文本框时的 fallback 路径（整图 Otsu）。
+    用于未检测到版框时的 fallback 路径（整图 Otsu）。
 
     参数:
         img_rgb: RGB 图像数组 (H, W, 3)。

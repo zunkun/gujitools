@@ -72,7 +72,7 @@ def make_pages(root: Path, count: int = 2) -> Path:
     src.mkdir(parents=True, exist_ok=True)
     for i in range(count):
         img = Image.new("RGB", (1200, 1600), (252, 250, 244))
-        # 画两块竖向文字块，增加被检测为左右文本框的概率
+        # 画两块竖向文字块，增加被检测为左右版框的概率
         from PIL import ImageDraw
 
         d = ImageDraw.Draw(img)

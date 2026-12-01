@@ -123,7 +123,7 @@ def run(ctx) -> None:
        and all(e["full"] is False for e in split), str(split))
 
     # 半幅漏检一侧：label 必须带 -l/-r（用户 2026-10-01 报：
-    # 只有一个左文本框时产物叫 3.png，拼版按后缀判左右会把它误当整幅）
+    # 只有一个左版框时产物叫 3.png，拼版按后缀判左右会把它误当整幅）
     side_right = _entries(lambda _p: [None, [200, 0, 300, 100]])
     ok("半幅只检出右框 → label 0001-r",
        len(side_right) == 1 and side_right[0]["label"] == "0001-r", str(side_right))

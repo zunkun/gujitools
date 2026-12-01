@@ -143,7 +143,7 @@ class DetailPanelsMixin(DetailViewHost):
         # ⚠️ 2026-10-22：**area 参数已从整个项目移除**，所以这里没有
         #    「改 area → 重算参考框/提交按钮」这条联动。
         # 「识别方式」（**任务级**参数，2026-11-16）：人工标注不调 YOLO ⇒
-        # 底部「检测文本框」主按钮不显示、提交门槛也不同，切一下要立刻反映。
+        # 底部「检测版框」主按钮不显示、提交门槛也不同，切一下要立刻反映。
         detect_panel.mode_changed.connect(self._on_detect_mode_changed)
         detect_panel.reuse_prev_changed.connect(self._on_reuse_prev_changed)
         # 控件建出来时的框编辑口径：实时预览被关掉编辑时，退出时要还原成它
@@ -161,9 +161,9 @@ class DetailPanelsMixin(DetailViewHost):
         self.detect_viewer.box_too_small.connect(self._on_box_too_small)
 
     def _sync_detect_mode_ui(self) -> None:
-        """按识别方式显示/隐藏底部「检测文本框」主按钮（人工标注**不显示**它）。
+        """按识别方式显示/隐藏底部「检测版框」主按钮（人工标注**不显示**它）。
 
-        用户 2026-11-16 第 2 条：「人工标注模式的时候不显示『检测文本框』按钮，
+        用户 2026-11-16 第 2 条：「人工标注模式的时候不显示『检测版框』按钮，
         只显示『提交本次任务』按钮」。
 
         ⚠️ **只有第二步、且当前任务是人工标注时才藏**；其它步骤一律恢复显示
