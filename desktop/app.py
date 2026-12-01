@@ -169,6 +169,29 @@ class MainWindow(FramelessMainWindow, WorkerHost):
         self.shell.list_page.import_queued.connect(self._prewarm_detail_page)
         QTimer.singleShot(self.PREWARM_DELAY_MS, self._prewarm_detail_page)
 
+        # 画面巡检：**只在原生 Wayland 上装**。
+        # 为什么会冻（2026-12-01）：盖住宿主的临时窗关掉后，合成器把主窗留在
+        # 『未暴露』，Qt 就不再上屏——页面停在最后一帧，输入和逻辑却全正常。
+        # 现在 Linux 默认走 XWayland（见 ``desktop/ui/qt_platform.py``），这条路
+        # 上不会有这个问题，所以巡检**不装**；只有用户显式 ``GUJI_QPA_PLATFORM=
+        # wayland`` 时才装上兜底（判据收得很紧，正常开关窗口一次都不碰）。
+        from PySide6.QtWidgets import QApplication
+
+        if QApplication.platformName() == "wayland":
+            from desktop.ui.surface_resume import SurfaceWatch
+
+            self._surface_watch = SurfaceWatch(self, on_log=_surface_log).start()
+
+        # 手动复活：万一画面还是冻住，Ctrl+Shift+R 把可控开关逐层复位（
+        # updatesEnabled → update/repaint → unmap/map），并把前后状态写进日志。
+        # 不装巡检时它就是唯一的手动出口；装了巡检它也不冲突（更彻底的那一下）。
+        from PySide6.QtGui import QKeySequence, QShortcut
+
+        from desktop.ui.surface_resume import revive_window
+
+        QShortcut(QKeySequence("Ctrl+Shift+R"), self).activated.connect(
+            lambda: revive_window(self, reason="Ctrl+Shift+R", on_log=_surface_log)
+        )
     # ---------------------------------------------------- 对外契约（转发壳层）
     # ⚠️ 这几个 property 是**测试与截图脚本的公开接口**，改名会连带弄坏它们：
     # 自测用 ``window.pages.setCurrentWidget(window.list_page)``、
@@ -281,6 +304,16 @@ class MainWindow(FramelessMainWindow, WorkerHost):
         if self.shell._detail_page is not None:
             self.shell._detail_page.closeEvent(event)
         event.accept()  # 文件存储无需关闭
+
+
+def _surface_log(text: str) -> None:
+    """surface 巡检的日志出口（取证设施，失败静默）。"""
+    try:
+        from utils.crash_log import breadcrumb
+
+        breadcrumb(text)
+    except Exception:  # noqa: BLE001 - 取证不许影响功能
+        pass
 
 
 def _install_sigint_handler(app: QApplication) -> None:
@@ -451,6 +484,18 @@ def main() -> int:
     控制台，导入期崩溃会弹错误框并一直挂住，靠"进程还活着"根本判断不了
     成败；有了这个开关就能用**退出码**判定。
     """
+    # ---- 平台插件：Linux 上默认走 XWayland（必须在 QApplication 之前）----
+    # 原生 Wayland 下，盖住主窗的临时窗（图片预览）关掉后主窗会停止重绘：
+    # 页面停在最后一帧、输入与逻辑却全正常（2026-12-01 用户实测定性：同一份
+    # 代码 ``QT_QPA_PLATFORM=xcb`` 完全正常）。选路逻辑与开关见
+    # ``desktop/ui/qt_platform.py``（要改回：``GUJI_QPA_PLATFORM=wayland``）。
+    try:
+        from desktop.ui.qt_platform import prefer_xwayland
+
+        prefer_xwayland()
+    except Exception as exc:  # noqa: BLE001 - 选平台失败不该拦住启动
+        print(f"[guji] 平台插件选择跳过：{exc}")
+
     app = QApplication(sys.argv)
     # ---- 崩溃取证：越早越好（用户 2026-11-21）----
     # 崩溃点在 Qt 的 C++ 里、Windowed 程序又没有控制台，先取证再谈别的：
