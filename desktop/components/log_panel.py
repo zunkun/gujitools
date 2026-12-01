@@ -4,11 +4,12 @@
 原来日志是页面底部一张常驻卡片——空闲时是一块空白卡占着位置，展开时又把
 预览区压扁。现在拆成两层：
 
-- **状态条**（常驻，高 34px，不画卡片底，只画一条上分隔线）：状态圆点 +
-  标题 + 最近一条输出，右侧是清空与展开按钮。整条可点，点击即唤出浮层。
+- **状态条**（常驻，高 28px，不画卡片底，只画一条上分隔线）：状态圆点 +
+  标题 + 最近一条输出，右侧是展开按钮。整条可点，点击即唤出浮层。
   出错时圆点与摘要变红，不打开也能看到。
 - **浮层**（按需）：从状态条上方升起，盖在预览区下缘而**不挤压**布局，内含
-  完整日志（等宽字体，方便看堆栈与路径）。Esc、点击浮层外或再点状态条关闭。
+  完整日志（等宽字体，方便看堆栈与路径）。「清空日志」**悬浮**在日志区
+  右下角、不占布局空间（用户 2026-12-01）。Esc、点击浮层外或再点状态条关闭。
 
 浮层是状态条父控件（详情页）的子控件，因此只在首次打开时才挂到页面上，
 并随状态条的位置/尺寸重排。
@@ -33,8 +34,9 @@ from qfluentwidgets import FluentIcon as FIF, TextEdit, ToolButton
 from desktop.ui import theme as T
 from desktop.ui.widgets import Card, Divider, apply_to, ui_font
 
-#: 常驻状态条高度
-BAR_HEIGHT = 34
+#: 常驻状态条高度（2026-12-01 用户：压小的是**这条空间**，不是按钮——
+#: 按钮保持原 26px 高度不动；28 = 26 + 上下各 1px 呼吸边距）
+BAR_HEIGHT = 28
 #: 浮层默认高度；上方空间不足时自动收窄
 POPUP_HEIGHT = 260
 #: 浮层与状态条之间的留白
@@ -101,6 +103,30 @@ class _LogOverlay(Card):
         apply_log_view_style(self.log_view)
         self.box.addWidget(self.log_view, 1)
 
+        # ---- 「清空日志」悬浮在日志区右下角（用户 2026-12-01）----
+        # ⚠️ **不是布局里的一行**：它是 log_view 的子控件，盖在灰色日志区
+        # 上面、不占任何布局空间（上一版单独占一行，把日志区压矮了一截）。
+        # 挂在 log_view（而非其 viewport）上 ⇒ 文本滚动时按钮**不动**；
+        # 日志区尺寸一变（浮层定位/窗口缩放）就按它的 Resize 事件重贴右下角。
+        self.clear_button = ToolButton(FIF.DELETE, self.log_view)
+        self.clear_button.setToolTip("清空日志")
+        self.clear_button.setFixedSize(26, 26)
+        self.log_view.installEventFilter(self)
+        self._place_clear_button()
+
+    def _place_clear_button(self) -> None:
+        """把悬浮的清空按钮贴到日志区**右下角**（随日志区尺寸变化重贴）。"""
+        btn = self.clear_button
+        log = self.log_view
+        btn.move(log.width() - btn.width() - 8, log.height() - btn.height() - 8)
+        btn.raise_()
+
+    def eventFilter(self, obj, event) -> bool:  # noqa: N802 (Qt 命名)
+        """日志文本域尺寸一变就把悬浮按钮重贴右下角（首建/浮层定位都靠它）。"""
+        if obj is self.log_view and event.type() == QEvent.Type.Resize:
+            self._place_clear_button()
+        return False
+
 
 class LogPanel(QWidget):
     """执行日志状态条：一行摘要，点击唤出日志浮层。
@@ -118,6 +144,11 @@ class LogPanel(QWidget):
         # （self.log_view = self.log_panel.log_view）就已经可用
         self._overlay = _LogOverlay()
         self.log_view = self._overlay.log_view
+        # 「清空日志」住进浮层右下角（用户 2026-12-01），但 ``clear_button``
+        # 属性**保留在面板上**：详情页 progress_ui 与独立任务 base.py 都连着
+        # ``log_panel.clear_button.clicked``（它们要顺带清掉合并器里压着的行），
+        # 改名/挪走会静默断掉这层接线。
+        self.clear_button = self._overlay.clear_button
 
         self.setFixedHeight(BAR_HEIGHT)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
@@ -136,11 +167,6 @@ class LogPanel(QWidget):
         self.summary = QLabel("暂无输出")
         apply_to(self.summary, T.SIZE_CAPTION, color=T.INK_FAINT)
         row.addWidget(self.summary, 1)
-
-        self.clear_button = ToolButton(FIF.DELETE)
-        self.clear_button.setToolTip("清空日志")
-        self.clear_button.setFixedSize(26, 26)
-        row.addWidget(self.clear_button)
 
         self.toggle_button = ToolButton(FIF.UP)
         self.toggle_button.setToolTip("展开 / 收起执行日志")

@@ -5,14 +5,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, cast
 
-from qfluentwidgets import PushButton, ToolButton
 from qfluentwidgets import FluentIcon as FIF
+from qfluentwidgets import PushButton, ToolButton
 
-from desktop.components.log_panel import LogPanel
-from desktop.ui import theme as T
-from desktop.ui.icons import PDF_FILE
-from desktop.ui.widgets import Card, apply_to, mark_input_entry
-
+from desktop.components.log_panel import BAR_HEIGHT, LogPanel
 from desktop.pages.taskdetail.view._qt import (
     QHBoxLayout,
     QLabel,
@@ -20,6 +16,9 @@ from desktop.pages.taskdetail.view._qt import (
     QObject,
     QVBoxLayout,
 )
+from desktop.ui import theme as T
+from desktop.ui.icons import PDF_FILE
+from desktop.ui.widgets import Card, apply_to, mark_input_entry
 
 if TYPE_CHECKING:
     from desktop.pages.taskdetail.view._host import DetailViewHost
@@ -52,26 +51,41 @@ class DetailHeaderMixin(DetailViewHost):
         self._step_bar_row = root.indexOf(bar)
         body = QHBoxLayout()
         body.setSpacing(T.SPACE_MD)
-        body.addWidget(self._build_preview_card(), 1)
-        body.addWidget(self._build_control_card())
-        root.addLayout(body, 1)
+        # ---- 中间列 = 预览卡 + 日志状态条（上下堆叠）----
+        # 用户 2026-12-01：①右侧控制面板要**直接到达页面底部**——日志条原来
+        # 横贯整页底部，把控制面板顶离了页底；②「打开任务目录 / 展开收起日志 /
+        # 删除日志」这几个按钮挪到**中间预览区域下面**。所以日志条不再单独占
+        # 根布局一行，而是塞进中间列预览卡的正下方——控制列随 body 撑满到页底。
+        middle = QVBoxLayout()
+        middle.setSpacing(T.SPACE_MD)
+        middle.addWidget(self._build_preview_card(), 1)
 
         self.log_panel = LogPanel()
         # 页面各处沿用的 self.log_view 直接指向面板内的文本域
         self.log_view = self.log_panel.log_view
-        # ⚠️ 「打开任务数据目录」摆在**底部状态条最右端**（右下角，用户
-        #    2026-10-06："右上角的打开任务数据目录，统一放到右下角"）。
-        #    它不是输入入口，是"去磁盘上看产物/自己放文件"的辅助动作——
-        #    和页头那排输入按钮混在一起会让人以为也是一种输入方式。
+        # ⚠️ 「打开任务数据目录」摆在**日志状态条最右端**（预览区右下角；
+        #    2026-12-01 起随状态条一起住进中间列）。它不是输入入口，是"去磁盘
+        #    上看产物/自己放文件"的辅助动作——和页头那排输入按钮混在一起会让
+        #    人以为也是一种输入方式。
         #    ⚠️ 必须**在 addWidget 之后立刻**交给 log_panel：状态条是固定高
         #    控件，晚一步挂进来布局要等下一次 show 才生效。
         #    用户 2026-10-18：从"纯图标"改成**图标 + 文字**（打开任务目录），
         #    且打开目标从**任务根目录**改成**当前流程节点**的产物目录。
         self.task_dir_button = PushButton(FIF.FOLDER, "打开任务目录")
+        # 2026-12-01 用户口径：**压小的是状态条这条空间，不是按钮**——图标钮
+        # 保持原 26px；这个文字按钮占满整条高度（28），⚠️ 字号降到与状态条
+        # 摘要一致的 12px 小字：默认 14px 字在压矮的按钮里会把
+        # 「打开任务目录」上下裁掉（用户第二张截图），12px 实测完整显示。
+        self.task_dir_button.setFixedHeight(BAR_HEIGHT)
+        apply_to(self.task_dir_button, T.SIZE_CAPTION)
         self.task_dir_button.setToolTip("打开当前任务节点的数据目录")
         self.task_dir_button.clicked.connect(self._open_task_dir)
         self.log_panel.set_task_dir_action(self.task_dir_button)
-        root.addWidget(self.log_panel)
+        middle.addWidget(self.log_panel)
+
+        body.addLayout(middle, 1)
+        body.addWidget(self._build_control_card())
+        root.addLayout(body, 1)
 
         self._update_run_buttons()
 

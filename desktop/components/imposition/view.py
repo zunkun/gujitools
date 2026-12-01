@@ -28,13 +28,13 @@ from PySide6.QtGui import (
     QShortcut,
 )
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
-from qfluentwidgets import PushButton
 from qfluentwidgets import FluentIcon as FIF
+from qfluentwidgets import PushButton
 
 from desktop.components.imposition.canvas import (
     CROP_COLOR,
-    ImpositionCanvas,
     SPINE_COLOR,
+    ImpositionCanvas,
 )
 from desktop.components.imposition.page_list import ImpositionPageList
 from desktop.services.imposition import page_label, page_source_stems
@@ -544,11 +544,7 @@ class ImpositionViewWidget(QWidget):
             f'　·　左侧<b><font color="{spine}">「{left}」</font></b>'
         )
         self.hint.setText(
-            "拖动移动　·　四角/四边缩放拉伸　·　拖动框外上方圆钮旋转　·　滚轮缩放视图　·　"
-            "←/↑ 上一页　·　→/↓ 下一页　｜　"
-            "双击图片编辑整页　·　双击空白处预览成品组合　｜　"
-            "右键图片/空白处可预览或编辑（编辑统一作用于整页）　｜　"
-            "点击图片选中后可在右侧「当前图片样式」里调整"
-            f'（<font color="{spine}">红色虚线</font>为两图公共中心线，'
-            f'<font color="{crop}">灰色虚线框</font>为成品截图范围）。'
+            "鼠标右键图片预览或编辑图片;"
+            f'（<font color="{spine}">红色虚线</font>)为两图公共中心线'
+   
         )
