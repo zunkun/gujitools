@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 from config import VERSION
 from utils.data_package import effective_info, human_size
+from utils.release_target import UpdateTarget, current_target
 
 from .constants import (
     BUTTON_BROWSER,
@@ -14,6 +15,7 @@ from .constants import (
     BUTTON_INSTALL,
     BUTTON_LATER,
     BUTTON_OK,
+    BUTTON_OPEN_DIR,
     BUTTON_RETRY,
     DATA_PACKAGE_URL,
     FAILURE_REASONS,
@@ -42,12 +44,24 @@ class UpdateVerdict:
 
 
 def update_result(
-    kind: str, *, current: str, latest: dict | None = None
+    kind: str,
+    *,
+    current: str,
+    latest: dict | None = None,
+    target: UpdateTarget | None = None,
+    can_download: bool = True,
 ) -> UpdateVerdict:
     """把一次检查结果收成 :class:`UpdateVerdict`。
 
     ``kind`` 取 ``RESULT_LATEST`` / ``RESULT_NEWER`` / 失败分类串
     （``network`` / ``not_found`` / ``rate_limited`` / ``bad_json`` / ``http:<code>``）。
+
+    ``target``（用户 2026-12-01）：这次检查给**哪种形态**准备的包——正文照它说明
+    「本次更新是 Windows 安装版 / Linux 绿色版 …」，收尾说法也随之不同（安装向导
+    vs 解压覆盖 vs ``apt install``）。缺省＝本机当前形态。
+
+    ``can_download``：release 里**有没有**匹配本机形态的资产。没有时主按钮降级成
+    :data:`BUTTON_BROWSER`（去下载页自己挑）——总比给一个"点了没反应"的「下载」好。
 
     ⚠️ 正文**不用 markdown 粗体**（``**…**``）：内容面板是普通 QLabel，星号会
     原样显示出来（与 ``_ask_overwrite`` 同款教训）。
@@ -59,12 +73,14 @@ def update_result(
     **拼过该线路前缀**的那个（不然给了地址还是被 ban）。
     """
     payload = latest or {}
+    target = target or current_target()
     if kind == RESULT_NEWER:
         tag = str(payload.get("tag_name") or "")
         name = str(payload.get("name") or "").strip()
         page = str(payload.get("html_url") or "") or PROJECT_URL
         label = str(payload.get("mirror_label") or "直连")
         link = str(payload.get("download_url") or "") or page
+        asset_name = str((payload.get("asset") or {}).get("name") or "")
         seconds = payload.get("seconds")
         timing = (
             f"（{float(seconds):.2f}s）" if isinstance(seconds, (int, float)) else ""
@@ -72,13 +88,28 @@ def update_result(
         body = f"当前版本：v{current}\n最新版本：{tag}"
         if name and name != tag:
             body += f"（{name}）"
-        body += f"\n\n下载线路：{label}{timing}"
+        # 让用户一眼看出「这次给我的是哪种包」——下载下来才知道是 exe/zip/deb 太晚。
+        body += f"\n本次更新：{target.label}"
+        if asset_name:
+            body += f"（{asset_name}）"
+        body += f"\n下载线路：{label}{timing}"
         body += f"\n下载地址：{link}"
         if payload.get("prerelease"):
             body += "\n\n注意：这一版是预发布版本。"
-        body += (
-            f"\n\n点「{BUTTON_DOWNLOAD}」将在程序内自动下载安装包，"
+        if not can_download:
+            body += (
+                f"\n\n这次发布里没有找到适用于你当前程序的包（{target.label}）。"
+                f"请点「{BUTTON_BROWSER}」到发布页自行挑选。"
+            )
+            return UpdateVerdict(f"发现新版本 {tag}", body, BUTTON_BROWSER, page, page)
+        tail = (
             "下完提示重启安装；"
+            if target.needs_installer
+            else "下完会打开下载文件夹并给出安装步骤；"
+        )
+        body += (
+            f"\n\n点「{BUTTON_DOWNLOAD}」将在程序内自动下载"
+            f"「{target.label}」，{tail}"
             f"点「{BUTTON_BROWSER}」打开下载页自行下载（备用）。"
         )
         return UpdateVerdict(f"发现新版本 {tag}", body, BUTTON_DOWNLOAD, link, page)
@@ -162,19 +193,34 @@ def data_package_result(
     )
 
 
-def _ready_verdict(tag: str) -> UpdateVerdict:
-    """「安装包已就绪」结论（用户 2026-10-16）：主按钮「立即重启安装」，次按钮「稍后」。
+def _ready_verdict(
+    tag: str,
+    target: UpdateTarget | None = None,
+    path=None,
+    program_dir=None,
+) -> UpdateVerdict:
+    """「安装包已就绪」结论：主按钮随**形态**变（用户 2026-10-16 / 12-01）。
 
-    点「立即重启安装」由控制器启动安装器并退出本程序（``_install_and_restart``）；
-    「稍后」则把安装包留在用户目录，下次点「检查更新」时可直接安装（免重下）。
+    - Windows **安装版**：主按钮「立即重启安装」——启动安装向导、退出本程序；
+    - **绿色版 / deb**：主按钮「打开下载文件夹」——这两种**没法由程序替用户装完**
+      （绿色版要解压覆盖到程序目录，deb 要 root 权限），所以把文件交到用户手上，
+      正文写清具体做法（见 ``UpdateTarget.install_hint``）。
+    次按钮一律「稍后」：包留在用户目录，下次点「检查更新」可直接接着用（免重下）。
     """
+    target = target or current_target()
+    later = f"点「{BUTTON_LATER}」稍后再说——包会留着，下次点「检查更新」无需重新下载。"
+    if target.needs_installer:
+        body = (
+            f"安装包已下载完成（{tag or '新版本'}）。\n\n"
+            f"点「{BUTTON_INSTALL}」将关闭本程序并启动安装程序完成更新；\n{later}"
+        )
+        return UpdateVerdict("更新已就绪", body, BUTTON_INSTALL)
     body = (
-        f"安装包已下载完成（{tag or '新版本'}）。\n\n"
-        f"点「{BUTTON_INSTALL}」将关闭本程序并启动安装程序完成更新；\n"
-        f"点「{BUTTON_LATER}」稍后再说——安装包会留着，"
-        "下次点「检查更新」可直接安装，无需重新下载。"
+        f"更新包已下载完成（{tag or '新版本'}，{target.label}）。\n\n"
+        f"{target.install_hint(path, program_dir)}\n\n"
+        f"点「{BUTTON_OPEN_DIR}」打开文件所在位置；{later}"
     )
-    return UpdateVerdict("更新已就绪", body, BUTTON_INSTALL)
+    return UpdateVerdict("更新已就绪", body, BUTTON_OPEN_DIR)
 
 
 def _download_failed_verdict(kind: str, browser_url: str) -> UpdateVerdict:
@@ -182,7 +228,7 @@ def _download_failed_verdict(kind: str, browser_url: str) -> UpdateVerdict:
     reason = FAILURE_REASONS.get(kind)
     if reason is None:
         if "sha256" in kind or "ValueError" in kind:
-            reason = "下载的安装包校验不通过（可能被网络中间层改写）。"
+            reason = "下载的更新包校验不通过（可能被网络中间层改写）。"
         else:
             reason = f"下载失败（{kind}）。"
     body = (
@@ -201,6 +247,10 @@ def about_rows(window=None) -> list[tuple[str, str]]:
     """
     name = str(window.windowTitle() or "") if window is not None else ""
     rows = [("程序名称", name or "古籍重製"), ("版本", f"v{VERSION}")]
+    # 「检查更新」按形态挑包（用户 2026-12-01），把判定结果摊在这里：
+    # 用户报"更新下错了包"时，第一眼看的就是这一行。
+    target = current_target()
+    rows.append(("程序形态", target.label))
     store = getattr(window, "store", None)
     root = getattr(store, "root", None)
     if root:

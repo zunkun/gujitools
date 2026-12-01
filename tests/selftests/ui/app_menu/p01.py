@@ -351,13 +351,50 @@ def run(st: Any) -> None:
        and mirrored.link == ranked_payload["download_url"]
        and mirrored.browser_url == ranked_payload["html_url"],
        f"body={mirrored.body!r}")
-    ready = menu._ready_verdict("v99.0.1")
-    ok("安装包就绪：主按钮「立即重启安装」、次按钮「稍后」，正文带版本号",
+    # 收尾窗按**程序形态**变形（用户 2026-12-01）：安装版重启安装；绿色版/deb 只把
+    # 文件交到用户手上（程序替用户解压覆盖、提权装 deb 都不现实）。
+    from utils.release_target import FORM_DEB, FORM_PORTABLE, UpdateTarget
+
+    ready = menu._ready_verdict(
+        "v99.0.1", UpdateTarget("windows", "setup", "amd64"))
+    ok("安装包就绪（Windows 安装版）：主按钮「立即重启安装」、次按钮「稍后」，正文带版本号",
        ready.title == "更新已就绪"
        and ready.ok_text == menu.BUTTON_INSTALL
        and menu.BUTTON_INSTALL in ready.body and menu.BUTTON_LATER in ready.body
        and "v99.0.1" in ready.body,
        f"{ready}")
+    deb_ready = menu._ready_verdict(
+        "v99.0.1", UpdateTarget("linux", FORM_DEB, "amd64"),
+        path="/tmp/gujitools_9.9.9_amd64.deb",
+    )
+    ok("更新包就绪（deb）：主按钮改「打开下载文件夹」，正文给出 apt 安装命令",
+       deb_ready.ok_text == menu.BUTTON_OPEN_DIR
+       and "apt install" in deb_ready.body
+       and "/tmp/gujitools_9.9.9_amd64.deb" in deb_ready.body
+       and menu.BUTTON_LATER in deb_ready.body,
+       f"{deb_ready}")
+    portable_ready = menu._ready_verdict(
+        "v99.0.1", UpdateTarget("windows", FORM_PORTABLE, "amd64"),
+        path="/tmp/gujitools_portable_9.9.9_windows-x86_64.zip",
+        program_dir="C:/Users/u/AppData/Local/Programs/guji",
+    )
+    ok("更新包就绪（绿色版）：说明\u201c解压覆盖\u201d，并报出程序目录",
+       portable_ready.ok_text == menu.BUTTON_OPEN_DIR
+       and "覆盖" in portable_ready.body
+       and "Programs/guji" in portable_ready.body
+       and menu.BUTTON_INSTALL not in portable_ready.body,
+       f"{portable_ready}")
+    no_asset = menu.update_result(
+        menu.RESULT_NEWER, current=VERSION,
+        latest={"tag_name": "v99.0.1", "html_url": "https://example.invalid/dl"},
+        target=UpdateTarget("linux", FORM_PORTABLE, "amd64"),
+        can_download=False,
+    )
+    ok("release 里没有本形态的包：主按钮降级成「前往下载页」，正文说明原因",
+       no_asset.ok_text == menu.BUTTON_BROWSER
+       and "没有找到" in no_asset.body
+       and no_asset.browser_url == "https://example.invalid/dl",
+       f"{no_asset.ok_text} {no_asset.body[-60:]!r}")
     failed_dl = menu._download_failed_verdict("network", "https://example.invalid/dl")
     ok("下载失败：主按钮「换条线路重试」、次按钮「前往下载页」（备用，带 release 网页）",
        failed_dl.title == "更新下载失败"

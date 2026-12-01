@@ -34,9 +34,12 @@ def run(st: Any) -> None:
 
     #: 替身返回的"有新版本"数据：含四条线路测速排名（两条可用）与拼过最优线路
     #: 前缀的下载地址——「换条线路」「静默检查挂提示」都用它。
+    #: ``target`` 写死成 **Windows 安装版**（用户 2026-12-01 起的挑包规则看它）：
+    #: 后面断言「立即重启安装」这条安装版专属收尾，而自测机可能是 Linux。
     st.newer_payload = {
         "tag_name": "v99.0.1", "name": "v99.0.1", "published_at": "",
         "prerelease": False,
+        "target": {"form": "setup", "platform": "windows", "arch": "amd64"},
         "html_url": "https://github.com/zunkun/gujitools/releases/tag/v99.0.1",
         "asset": {"name": "guji_setup_v99.exe",
                   "url": "https://github.com/x/guji_setup_v99.exe",
@@ -222,6 +225,49 @@ def run(st: Any) -> None:
            and st.recorder.calls[-1]["title"] == "更新已就绪"
            and st.recorder.calls[-1]["ok_text"] == menu.BUTTON_INSTALL,
            f"{[c['title'] for c in st.recorder.calls]}")
+
+        # ---- 5d2. Windows 绿色版（portable）：下的是 zip、收尾是「打开下载文件夹」
+        # （用户 2026-12-01：绿色版也要支持程序内下载，但**不能**启动安装向导）----
+        st.recorder.calls.clear()
+        st.calls.clear()
+        (tmp_updates / "pending.json").unlink(missing_ok=True)
+        portable_payload = dict(st.newer_payload)
+        portable_payload["target"] = {
+            "form": "portable", "platform": "windows", "arch": "amd64"}
+        portable_payload["asset"] = {
+            "name": "gujitools_portable_v99_windows-x86_64.zip",
+            "url": "https://github.com/x/portable.zip",
+            "size": 9, "sha256": "f" * 64,
+        }
+        update_worker.fetch_latest_release = (
+            lambda url=None, timeout=None: dict(portable_payload))
+        launched.clear()
+        st.update_action.trigger()
+        ok("绿色版：检查结果照样弹「发现新版本」（正文写明本次给的是哪种包）",
+           wait_until(st.app, lambda: len(st.recorder.calls) > 1, timeout=8.0)
+           and "绿色" in st.recorder.calls[-1]["body"]
+           and st.recorder.calls[-1]["ok_text"] == menu.BUTTON_DOWNLOAD,
+           f"{[c['title'] for c in st.recorder.calls]} "
+           f"{st.recorder.calls[-1]['body'][:60] if st.recorder.calls else ''}")
+        st.recorder.calls[-1]["on_ok"]()      # 点「下载」→ 替身 worker 落地一个 zip
+        pump(st.app, times=3)
+        ok("绿色版下完：收尾窗主按钮是「打开下载文件夹」，**没有**启动安装器",
+           wait_until(st.app, lambda: any(c["title"] == "更新已就绪"
+                                       for c in st.recorder.calls), timeout=8.0)
+           and st.recorder.calls[-1]["ok_text"] == menu.BUTTON_OPEN_DIR
+           and st.recorder.calls[-1]["cancel_text"] == menu.BUTTON_LATER
+           and launched == [],
+           f"{[c['title'] for c in st.recorder.calls]} launched={launched}")
+        ok("绿色版：落盘的是 zip（待安装记录按形态记 form=portable）",
+           (tmp_updates / "gujitools_portable_v99_windows-x86_64.zip").is_file()
+           and "portable" in (tmp_updates / "pending.json").read_text(encoding="utf-8"),
+           f"{sorted(p.name for p in tmp_updates.iterdir())}")
+        st.recorder.calls[-1]["on_ok"]()      # 「打开下载文件夹」→ 只开目录，不退出程序
+        pump(st.app, times=2)
+        ok("绿色版点「打开下载文件夹」：打开的是更新目录，程序不退出",
+           any(tmp_updates.as_posix() in url for url in browsed) and quits == [1],
+           f"browsers={browsed} quits={quits}")
+        update_worker.fetch_latest_release = st._slow_fetch
 
         # ---- 5e. 下载失败：自动换下一条可用线路，给「换条线路重试」----
         (tmp_updates / "pending.json").unlink(missing_ok=True)   # 清掉"免重下"缓存

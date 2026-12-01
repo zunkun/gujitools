@@ -51,6 +51,8 @@ from pathlib import Path
 from collections.abc import Callable
 
 from config import VERSION
+from utils.release_target import DEB_INSTALL_DIR  # deb 安装目录的**唯一来源**
+from utils.release_target import deb_arch as _release_deb_arch
 
 BUILD_ENV_NAME = "yolobuild"
 
@@ -72,10 +74,10 @@ PORTABLE_TEMPLATE = (
     else "gujitools_portable_{version}_{platform}.tar.gz"
 )
 
-#: Debian 包：安装到 /opt/gujitools，产物名 `gujitools_<版本>_<deb架构>.deb`。
+#: Debian 包：安装到 /opt/gujitools（`DEB_INSTALL_DIR` 取自 ``utils.release_target``，
+#: 运行时"我是不是 deb 装的"用的是同一个常量），产物名 `gujitools_<版本>_<架构>.deb`。
 DEB_PACKAGE_NAME = "gujitools"
 DEB_TEMPLATE = "gujitools_{version}_{arch}.deb"
-DEB_INSTALL_DIR = "/opt/gujitools"
 
 #: 安装向导右上角小图在各级 DPI 下的**显示尺寸**（Inno 官方表：100%~250% 依次
 #: 为 58/77/97/116/124/143/159）。逐尺寸各给一张原尺寸图，Inno 按当前 DPI 挑
@@ -1006,16 +1008,8 @@ def pack_tarball(project_root, dist_dir):
 
 
 def _deb_arch() -> str:
-    """Debian 架构名：x86_64 -> amd64，aarch64 -> arm64。"""
-    import platform
-
-    machine = (platform.machine() or "unknown").lower()
-    return {
-        "amd64": "amd64",
-        "x86_64": "amd64",
-        "arm64": "arm64",
-        "aarch64": "arm64",
-    }.get(machine, machine)
+    """Debian 架构名：x86_64 -> amd64，aarch64 -> arm64（唯一来源见 utils）。"""
+    return _release_deb_arch()
 
 
 def _link_or_copy(src: Path, dst: Path) -> None:

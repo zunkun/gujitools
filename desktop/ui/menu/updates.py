@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 from typing import Callable
 
@@ -12,6 +13,12 @@ from desktop.store.json_io import read_json, write_json
 from desktop.ui.toast import show_toast
 from desktop.utils.files import pending_install_file, updates_dir
 from desktop.workers import connect_queued
+from utils.release_target import (
+    FORM_PORTABLE,
+    UpdateTarget,
+    current_target,
+    target_from_mapping,
+)
 from utils.version import is_newer
 
 from ._qt import (
@@ -34,6 +41,7 @@ from .constants import (
     BUTTON_DOWNLOAD,
     BUTTON_INSTALL,
     BUTTON_LATER,
+    BUTTON_OPEN_DIR,
     BUTTON_RETRY,
     NEW_VERSION_SUFFIX,
     PROJECT_URL,
@@ -95,6 +103,10 @@ class UpdateController(QObject):
         self._auto_download = False
         #: 已知的新版本 tag（空 = 未知/已是最新）——菜单项文案与 tooltip 看它
         self._newer_tag = ""
+        #: 本次检查判定出的**程序形态**（Windows 安装版 / 绿色版 / deb…，用户
+        #: 2026-12-01）。挑包发生在 worker 里，界面照它渲染文案与收尾动作；
+        #: 结果回来前用本机判定兜底（「稍后」免重下、安装分流都要它）。
+        self._target: UpdateTarget = current_target()
 
     # ---- 触发 ----
     def check(self) -> None:
@@ -230,6 +242,12 @@ class UpdateController(QObject):
             return
         self._last_payload = dict(payload or {})
         self._scheme_index = 0
+        # 形态以 worker 的判定为准（它才是"这次按谁挑的包"）；老/替身 payload 里
+        # 没有 target 时，用本机判定兜底。
+        self._target = (
+            target_from_mapping(self._last_payload.get("target"))
+            or current_target()
+        )
         tag = str(self._last_payload.get("tag_name") or "")
         kind = RESULT_NEWER if is_newer(tag, VERSION) else RESULT_LATEST
         if self._silent:
@@ -246,8 +264,8 @@ class UpdateController(QObject):
             if pending is not None:
                 self._pending = pending
                 self.notify.emit(
-                    f"发现新版本 {tag}，安装包已下载，"
-                    "可在「帮助 → 检查更新」中重启安装。"
+                    f"发现新版本 {tag}，{self._ready_noun()}已下载，"
+                    f"{self._ready_hint()}"
                 )
                 return
             if self._auto:
@@ -259,16 +277,34 @@ class UpdateController(QObject):
                 )
             return
         if kind == RESULT_NEWER:
-            # 上次点了「稍后」、安装包还躺在用户目录里 ⇒ 直接给「立即重启安装」，
-            # 不必重下几百 MB（见 _pending_for / _ready_verdict）。
+            # 上次点了「稍后」、更新包还躺在用户目录里 ⇒ 直接给收尾窗（安装版是
+            # 「立即重启安装」，绿色版/deb 是「打开下载文件夹」），不必重下几百 MB
+            # （见 _pending_for / _ready_verdict）。
             pending = self._pending_for(tag)
             if pending is not None:
                 self._pending = pending
-                self._present(_ready_verdict(tag))
+                self._present(self._ready_verdict(tag))
                 return
             self._present(self._verdict_for_scheme(self._scheme_index))
             return
-        self._present(update_result(kind, current=VERSION, latest=self._last_payload))
+        self._present(
+            update_result(
+                kind,
+                current=VERSION,
+                latest=self._last_payload,
+                target=self._target,
+            )
+        )
+
+    def _ready_noun(self) -> str:
+        """「已下载的是个什么」——安装版叫安装包，绿色版/deb 就叫更新包。"""
+        return "安装包" if self._target.needs_installer else "更新包"
+
+    def _ready_hint(self) -> str:
+        """下好之后该怎么收尾（菜单提示条与顶部提示条共用一句话）。"""
+        if self._target.needs_installer:
+            return "可在「帮助 → 检查更新」中重启安装。"
+        return "可在「帮助 → 检查更新」中打开下载文件夹按提示安装。"
 
     def _on_failed(self, kind) -> None:
         """网络/解析失败：**静默模式**什么都不做；显式模式关窗后给中文原因。"""
@@ -338,15 +374,49 @@ class UpdateController(QObject):
                     "seconds": entry.get("seconds"),
                 }
             )
-        return update_result(RESULT_NEWER, current=VERSION, latest=payload)
+        return update_result(
+            RESULT_NEWER,
+            current=VERSION,
+            latest=payload,
+            target=self._target,
+            can_download=bool(self._scheme_download_url()),
+        )
+
+    def _primary_action(self, verdict: UpdateVerdict) -> Callable[[], None] | None:
+        """主按钮该干什么（按钮语义 → 动作，一张表看全）。
+
+        - ``BUTTON_DOWNLOAD`` / ``BUTTON_RETRY`` → 应用内下载（``_start_app_download``）；
+        - ``BUTTON_INSTALL`` → 启动安装向导并退出（``_install_and_restart``）；
+        - ``BUTTON_OPEN_DIR`` → 打开更新包所在目录（绿色版 / deb 的收尾）；
+        - ``BUTTON_BROWSER`` → 直接开下载页（release 里没有本形态的包时的降级路径）；
+        - 其余（``BUTTON_OK``）→ 只关窗。
+        """
+        if verdict.ok_text in (BUTTON_DOWNLOAD, BUTTON_RETRY):
+            return self._start_app_download
+        if verdict.ok_text == BUTTON_INSTALL:
+            return self._install_and_restart
+        if verdict.ok_text == BUTTON_OPEN_DIR:
+            return self._open_download_folder
+        if verdict.ok_text == BUTTON_BROWSER:
+            url = verdict.browser_url or PROJECT_URL
+            return lambda: self._open_page(url)
+        return None
+
+    def _open_page(self, url: str) -> None:
+        """用系统浏览器打开一个网址（自测里 ``QDesktopServices`` 是替身）。"""
+        QDesktopServices.openUrl(QUrl(url))
+
+    def _open_download_folder(self) -> None:
+        """打开更新包所在目录（绿色版解压覆盖、deb 交给软件中心都要用户自己动手）。"""
+        path = Path(str((self._pending or {}).get("path") or ""))
+        folder = path.parent if path.parent.is_dir() else updates_dir()
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
 
     def _present(self, verdict: UpdateVerdict) -> None:
-        """把结论弹出来；主按钮语义由 ``verdict.ok_text`` 决定（见 :class:`UpdateVerdict`）。
+        """把结论弹出来；主按钮语义由 ``verdict.ok_text`` 决定（见 :meth:`_primary_action`）。
 
-        - ``BUTTON_DOWNLOAD`` / ``BUTTON_RETRY`` → **应用内下载**（``_start_app_download``），
-          次按钮「前往下载页」= 开浏览器（**备用**，用户自己下）；
-        - ``BUTTON_INSTALL`` → 「立即重启安装」（``_install_and_restart``），次按钮「稍后」；
-        - 其余 → 只有「好的」。
+        次按钮：安装版/打开目录 → 「稍后」；其余有下载页 → 「前往下载页」（**备用**，
+        用户自己下）。主按钮本身就是「前往下载页」时不再重复给次按钮。
 
         ⚠️ ``shell_dialog`` 的按钮点下去**不会**自己关窗，所以回调里先 ``done(0)``，
         再 ``QTimer.singleShot(0, …)`` 把后续动作排到本次点击处理完**之后**执行；
@@ -356,11 +426,7 @@ class UpdateController(QObject):
         holder: dict = {}
         # ⚠️ 先窄化到局部变量再进闭包：直接闭包捕获 ``after``（类型含 None）会被
         #    Pyright 判成"可能不可调用"（``reportOptionalCall``）。
-        after: Callable[[], None] | None = None
-        if verdict.ok_text in (BUTTON_DOWNLOAD, BUTTON_RETRY):
-            after = self._start_app_download
-        elif verdict.ok_text == BUTTON_INSTALL:
-            after = self._install_and_restart
+        after = self._primary_action(verdict)
         on_ok = None
         if after is not None:
             action = after
@@ -376,10 +442,10 @@ class UpdateController(QObject):
         on_cancel: Callable[[], None] | None = None
         cancel_text = BUTTON_BROWSER
         show_cancel = False
-        if verdict.ok_text == BUTTON_INSTALL:
+        if verdict.ok_text in (BUTTON_INSTALL, BUTTON_OPEN_DIR):
             cancel_text = BUTTON_LATER
             show_cancel = True
-        elif verdict.browser_url:
+        elif verdict.browser_url and verdict.ok_text != BUTTON_BROWSER:
             url = verdict.browser_url
 
             def _open_browser() -> None:
@@ -413,7 +479,13 @@ class UpdateController(QObject):
 
     # ---- 应用内下载安装包 + 重启安装（用户 2026-10-16）----
     def _pending_for(self, tag: str) -> dict | None:
-        """上次「稍后」留下的安装包记录：tag 一致、文件还在，才算数（免重下）。"""
+        """上次「稍后」留下的更新包记录：tag 与**形态**都对得上、文件还在，才算数。
+
+        ⚠️ 形态也要对（用户 2026-12-01）：老记录可能是 ``guji_setup.exe``，而现在
+        跑的是绿色版——那份 exe 装上去反而会把用户的解压目录换掉。判据用后缀
+        （``.exe`` / ``.zip`` / ``.tar.gz`` / ``.deb``），老记录没有 ``form`` 字段
+        也照样能判。
+        """
         if not tag:
             return None
         data = read_json(pending_install_file(), {}) or {}
@@ -421,6 +493,9 @@ class UpdateController(QObject):
             return None
         path = Path(str(data.get("path") or ""))
         if not path.is_file():
+            return None
+        suffixes = self._target.suffixes
+        if suffixes and not path.name.lower().endswith(tuple(suffixes)):
             return None
         return data
 
@@ -441,17 +516,20 @@ class UpdateController(QObject):
         return str(payload.get("html_url") or "") or PROJECT_URL
 
     def _start_app_download(self, auto: bool = False) -> None:
-        """开始**应用内**下载安装包（走测速排名里当前那条线路）。
+        """开始**应用内**下载更新包（按本机形态挑好的那个，走测速排名当前线路）。
 
         ``auto=True``（用户 2026-11-02）表示这次是启动时自动更新发起的：**不弹
         进度窗**，下载结果只写顶部提示条；``False`` 是用户点「下载」的显式流程。
+
+        落盘名取**资产名**（``gujitools_setup_*.exe`` / ``…portable_*.zip`` /
+        ``….deb``）——绿色版与 deb 都得靠后缀判断怎么用，不能一律叫安装包。
         """
         payload = self._last_payload or {}
         asset = payload.get("asset") or {}
         url = self._scheme_download_url()
         if not url:
             return
-        name = Path(str(asset.get("name") or "")).name or "guji_setup.exe"
+        name = Path(str(asset.get("name") or "")).name or self._target.default_filename
         dest = updates_dir() / name
         self._downloading = True
         self._auto_download = bool(auto)
@@ -460,7 +538,7 @@ class UpdateController(QObject):
         self._progress = None
         if not auto:
             self._progress = _DownloadProgress(
-                self.window, "正在下载安装包", self._cancel_app_download
+                self.window, f"正在下载{self._ready_noun()}", self._cancel_app_download
             )
 
         from desktop.workers.update_worker import AppDownloadWorker
@@ -501,8 +579,10 @@ class UpdateController(QObject):
         self._progress.stage(APP_UPDATE_STAGES.get(str(code), "正在处理…"))
 
     def _on_app_downloaded(self, result) -> None:
-        """安装包下好：记一笔"待安装"记录（供「稍后」免重下），再提示重启安装。
+        """更新包下好：记一笔"待安装"记录（供「稍后」免重下），再给收尾窗。
 
+        收尾动作按形态分（用户 2026-12-01）：Windows 安装版提示重启安装；绿色版 /
+        deb 只打开下载文件夹并写清怎么装（见 :func:`_ready_verdict`）。
         ``_auto_download`` 时**不弹结果窗**，只更新顶部提示条（启动自动更新）。
         """
         was_auto = self._auto_download
@@ -515,20 +595,23 @@ class UpdateController(QObject):
             "name": str(result.get("name") or ""),
             "sha256": str(result.get("sha256") or ""),
             "size": int(result.get("size") or 0),
+            # 形态也记一笔：下载与收尾必须同源（`_pending_for` 按后缀复验）
+            "form": self._target.form,
+            "platform": self._target.platform,
         }
         try:
             updates_dir().mkdir(parents=True, exist_ok=True)
             write_json(pending_install_file(), record)
         except OSError:
-            pass      # 记不住只是"下次要重下"，不该挡住"提示重启安装"
+            pass      # 记不住只是"下次要重下"，不该挡住"提示收尾"
         self._pending = record
         self.notify.emit(
-            f"新版本 {tag or '已下载'} 已下载完成，"
-            "可在「帮助 → 检查更新」中立即重启安装。"
+            f"新版本 {tag or '已下载'}：{self._ready_noun()}已下载完成，"
+            f"{self._ready_hint()}"
         )
         if was_auto:
             return
-        self._present(_ready_verdict(tag))
+        self._present(self._ready_verdict(tag))
 
     def _on_app_failed(self, kind) -> None:
         """下载失败：关进度窗、复位菜单项；取消则静默，真失败就换线路给重试。"""
@@ -539,7 +622,8 @@ class UpdateController(QObject):
             return
         if was_auto:
             self.notify.emit(
-                "新版本安装包自动下载失败，可稍后在「帮助 → 检查更新」中重试。"
+                f"新版本{self._ready_noun()}自动下载失败，"
+                "可稍后在「帮助 → 检查更新」中重试。"
             )
             return
         schemes = self._usable_schemes()
@@ -569,6 +653,36 @@ class UpdateController(QObject):
             self.action.setEnabled(True)
             self._apply_action_text()
 
+    def _ready_verdict(self, tag: str) -> UpdateVerdict:
+        """「更新已就绪」结论：把**形态**与落盘路径一并交给纯函数（文案随之变形）。
+
+        绿色版要知道"解压到哪里"（程序目录），deb 要知道"哪个文件"（``apt install``
+        的路径），所以这两样都由控制器**当场**取真值传进去，而不是让纯函数猜。
+        """
+        path = str((self._pending or {}).get("path") or "")
+        return _ready_verdict(
+            tag,
+            self._target,
+            path=path,
+            program_dir=Path(sys.executable).parent,
+        )
+
     def _install_and_restart(self) -> None:
-        """启动安装器（分离进程）后退出本程序，让安装器接管文件替换。"""
-        install_and_restart(self.window, self._pending)
+        """收尾：安装版启动安装器；绿色版 / deb 只把文件交到用户手上。
+
+        ⚠️ 只有 Windows 安装版能"程序自己装完"（启动 Inno 向导）；绿色版要解压覆盖
+        程序目录、deb 要 root 权限，程序替用户做只会失败或半途而废——所以只打开
+        下载文件夹，具体做法写在结论文案里（``UpdateTarget.install_hint``）。
+        """
+        if self._target.needs_installer:
+            install_and_restart(self.window, self._pending)
+            return
+        self._open_download_folder()
+        show_toast(
+            self.window,
+            "info",
+            f"{self._ready_noun()}已下载",
+            "解压后覆盖当前程序目录即可完成更新。"
+            if self._target.form == FORM_PORTABLE
+            else "请按弹窗里的命令用 apt/dpkg 安装。",
+        )

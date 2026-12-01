@@ -18314,6 +18314,7 @@ Markdown 里写的是 ``screenshots/guide/xxx.png`` 这样的相对路径，
 | BUTTON_CANCEL | `"取消"` |
 | BUTTON_INSTALL | `"立即重启安装"` |
 | BUTTON_LATER | `"稍后"` |
+| BUTTON_OPEN_DIR | `"打开下载文件夹"` |
 | BUTTON_RETRY | `"换条线路重试"` |
 | RESULT_LATEST | `"latest"` |
 | RESULT_NEWER | `"newer"` |
@@ -18567,16 +18568,23 @@ PySide6 把 ``QMenuBar.addMenu("文案")`` 造出来的 ``QMenu`` **交给 Pytho
 
 | 函数 | 说明 |
 | --- | --- |
-| `update_result(kind: str, *, current: str, latest: dict \| None=None) -> UpdateVerdict` | 把一次检查结果收成 :class:`UpdateVerdict`。 |
+| `update_result(kind: str, *, current: str, latest: dict \| None=None, target: UpdateTarget \| None=None, can_download: bool=True) -> UpdateVerdict` | 把一次检查结果收成 :class:`UpdateVerdict`。 |
 | `data_package_result(kind: str, *, current: int, latest: dict \| None=None) -> UpdateVerdict` | 把一次「去底色数据包检查」结果收成 :class:`UpdateVerdict`（纯数据）。 |
 | `about_rows(window=None) -> list[tuple[str, str]]` | 「关于」弹窗的行（``(键, 值)``）。纯数据，自测直接断言。 |
 
-#### `update_result(kind: str, *, current: str, latest: dict | None=None) -> UpdateVerdict`
+#### `update_result(kind: str, *, current: str, latest: dict | None=None, target: UpdateTarget | None=None, can_download: bool=True) -> UpdateVerdict`
 
 把一次检查结果收成 :class:`UpdateVerdict`。
 
 ``kind`` 取 ``RESULT_LATEST`` / ``RESULT_NEWER`` / 失败分类串
 （``network`` / ``not_found`` / ``rate_limited`` / ``bad_json`` / ``http:<code>``）。
+
+``target``（用户 2026-12-01）：这次检查给**哪种形态**准备的包——正文照它说明
+「本次更新是 Windows 安装版 / Linux 绿色版 …」，收尾说法也随之不同（安装向导
+vs 解压覆盖 vs ``apt install``）。缺省＝本机当前形态。
+
+``can_download``：release 里**有没有**匹配本机形态的资产。没有时主按钮降级成
+:data:`BUTTON_BROWSER`（去下载页自己挑）——总比给一个"点了没反应"的「下载」好。
 
 ⚠️ 正文**不用 markdown 粗体**（``**…**``）：内容面板是普通 QLabel，星号会
 原样显示出来（与 ``_ask_overwrite`` 同款教训）。
@@ -21430,10 +21438,17 @@ JPEG，mtime 也是新的，会被上面的 :func:`cache_usable` 永久当成有
 的那条**去取数据：四条**并发**各打一次（每条都有独立超时，互不拖累），全部失败才
 报错。实测这台机器：v6 0.38s / cdn 0.44s / v4 0.69s / 直连 2.42s。
 
-⚠️ **只镜像 API 与 release 资产（.exe），不镜像 release 网页**：实测三个镜像对
+⚠️ **只镜像 API 与 release 资产（安装包/绿色版压缩包）**：实测三个镜像对
 ``https://github.com/<repo>/releases/latest`` 这种网页一律 **403**，而对 ``api.github.com``
 与 ``/releases/download/...`` 资产都正常。所以下载地址取**资产**的
 ``browser_download_url`` 再拼镜像前缀，不拿网页地址。
+
+下哪个资产：**按本机形态挑**（用户 2026-12-01）
+--------------------------------------------
+Windows 安装版挑 ``.exe``、Windows 绿色版挑 ``portable_*.zip``、Linux 绿色版挑
+``portable_*.tar.gz``、deb 装的挑 ``.deb``——规则见 ``utils/release_target.py``
+（``UpdateTarget.matches`` / ``select_asset``）。worker 把判定出的形态一并放进
+返回值（``target``），界面**照它**渲染文案与收尾动作，不自己重判。
 
 只取**原始字段**，不做判断
 --------------------------
@@ -21507,44 +21522,57 @@ worker 只"把 release 拉下来 + 归类错误 + 给出测速排名"，**不比
 
 | 函数 | 说明 |
 | --- | --- |
-| `pick_asset(payload: dict) -> dict` | release 里**安装包资产**的信息；没有可用资产时返回 ``{}``。 |
-| `probe_mirrors(url: str=RELEASE_API, timeout: float=TIMEOUT_SECONDS) -> list[dict]` | **并发**测四条线路，返回按耗时升序的排名（每条：前缀/标签/是否可用/耗时/下载地址）。 |
-| `fetch_latest_release(url: str=RELEASE_API, timeout: float=TIMEOUT_SECONDS) -> dict` | 经**最快线路**拉取最新 release；四条全败抛 :class:`UpdateCheckError`。 |
+| `pick_asset(payload: dict, target: UpdateTarget \| None=None) -> dict` | release 里**与本机形态匹配**的发布资产；挑不到时返回 ``{}``。 |
+| `probe_mirrors(url: str=RELEASE_API, timeout: float=TIMEOUT_SECONDS, target: UpdateTarget \| None=None) -> list[dict]` | **并发**测四条线路，返回按耗时升序的排名（每条：前缀/标签/是否可用/耗时/下载地址）。 |
+| `fetch_latest_release(url: str=RELEASE_API, timeout: float=TIMEOUT_SECONDS, target: UpdateTarget \| None=None) -> dict` | 经**最快线路**拉取最新 release；四条全败抛 :class:`UpdateCheckError`。 |
 
-#### `pick_asset(payload: dict) -> dict`
+#### `pick_asset(payload: dict, target: UpdateTarget | None=None) -> dict`
 
-release 里**安装包资产**的信息；没有可用资产时返回 ``{}``。
+release 里**与本机形态匹配**的发布资产；挑不到时返回 ``{}``。
 
-优先 ``.exe``（本项目发行物就是 Inno 安装包），其次第一个资产。返回::
+规则全在 ``utils/release_target.select_asset``（用户 2026-12-01）：
 
-    {"name": 文件名, "url": 直连下载地址, "size": 字节数, "sha256": 十六进制}
+- Windows 安装版 → ``gujitools_setup_*.exe``；
+- Windows 绿色版 → ``gujitools_portable_*_windows-*.zip``；
+- Linux 绿色版 → ``gujitools_portable_*_linux-*.tar.gz``；
+- Linux deb 版 → ``gujitools_<版本>_<架构>.deb``（架构要一致）。
 
-``sha256`` 取 GitHub API 资产对象的 ``digest``（形如 ``"sha256:..."``）；
-**老 release 没有这个字段** ⇒ 空串，此时下载后不做校验（不谎报"校验失败"）。
+⚠️ **不再"优先 .exe、其次第一个资产"**（老口径）：那条兜底会 Linux 挑到 exe、
+绿色版用户挑到安装包。现在挑不到就是挑不到，界面改走「前往下载页」。
 
-#### `probe_mirrors(url: str=RELEASE_API, timeout: float=TIMEOUT_SECONDS) -> list[dict]`
+返回 ``{"name", "url", "size", "sha256", "form", "platform"}``；``sha256`` 取
+GitHub API 资产对象的 ``digest``（形如 ``"sha256:..."``），**老 release 没有
+这个字段** ⇒ 空串，此时下载后不做校验（不谎报"校验失败"）。
+
+#### `probe_mirrors(url: str=RELEASE_API, timeout: float=TIMEOUT_SECONDS, target: UpdateTarget | None=None) -> list[dict]`
 
 **并发**测四条线路，返回按耗时升序的排名（每条：前缀/标签/是否可用/耗时/下载地址）。
 
 ⚠️ 并发是必须的：串行等四条，最坏 4×超时，用户点一下要瞪 24 秒。
-⚠️ 排名里**带**``download_url``（用它自己的前缀拼出来的资产地址）——界面的
-「换条线路」直接取用，不必再回头拼一次（也就不会漏同步拼接规则）。
+⚠️ 排名里**带**``download_url``（用它自己的前缀拼出来的**本形态**资产地址）——
+界面的「换条线路」直接取用，不必再回头拼一次（也就不会漏同步拼接规则）。
+⚠️ 没有匹配本形态的资产时 ``download_url`` 是空串（**不**退回 .exe）：
+界面见到没有可下地址就改走「前往下载页」，而不是给个装不上的包。
 
 一条都没通时**不抛异常**，由 :func:`fetch_latest_release` 依据排名归类报错
 （这样"哪几条怎么了"对界面也拿得到）。
 
-#### `fetch_latest_release(url: str=RELEASE_API, timeout: float=TIMEOUT_SECONDS) -> dict`
+#### `fetch_latest_release(url: str=RELEASE_API, timeout: float=TIMEOUT_SECONDS, target: UpdateTarget | None=None) -> dict`
 
 经**最快线路**拉取最新 release；四条全败抛 :class:`UpdateCheckError`。
 
 ⚠️ 刻意做成**模块级函数**（而不是 worker 的方法）：自测要能整体替换它，从而不碰
-真网络地覆盖成功/失败路径。
+真网络地覆盖成功/失败路径。所以它保留 ``(url, timeout)`` 的前两个位置参数
+——worker 只按这两个调用，``target`` 由默认值在本机判定。
 
 返回 ``{"tag_name", "html_url", "name", "published_at", "prerelease", "assets"}``
-再加三样界面要用的东西：
+再加这几样界面要用的东西：
 
+- ``asset``：**与本机形态匹配**的资产（可能为 ``{}``，见 :func:`pick_asset`）；
+- ``target``：本次判定出的形态（``form`` / ``platform`` / ``arch`` / ``label``），
+  界面**照它**渲染文案与收尾动作，不自己重判；
 - ``mirror_prefix`` / ``mirror_label``：这次用的是哪条线路（直连为空串/"直连"）；
-- ``download_url``：**拼过该线路前缀**的安装包下载地址；
+- ``download_url``：**拼过该线路前缀**的资产下载地址（没有匹配资产时为空串）；
 - ``ranking``：四条线路的测速排名（含每条的 ``download_url``，供"换条线路"）。
 
 ---

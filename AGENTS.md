@@ -89,6 +89,7 @@ core（命令定义、reporter）   →   utils（纯算法：box_geometry、ima
 | 拼版「插入/上传」的落点、重名避让、候选扫描与成页配对          | `desktop/services/imposition_insert.py`（`inserted/imposition/`；同一张图可多次上传）                                                                    |
 | InfoBar 弹出（位置/时长/兜底）                                 | `desktop/ui/toast.py::show_toast`                                                                                                                        |
 | 色距字号                                                       | `desktop/ui/theme.py`                                                                                                                                    |
+| 「检查更新」按程序形态挑包（安装版 exe / 绿色版 zip·tar.gz / deb，含形态判定与架构优先） | `utils/release_target.py::UpdateTarget` + `select_asset`（worker 只包一层 `pick_asset`；发布脚本认资产名走同一套 `asset_version`）                        |
 | JSON 落盘                                                      | `desktop/store/json_io.py`（临时文件 + `os.replace` 原子写）                                                                                             |
 
 ## 改完代码必须做的事

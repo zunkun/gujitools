@@ -274,9 +274,18 @@ HTML、安装版里退化成 `<pre>` 包裹的原始 markdown，而 `collect_sub
   绿色版还带旧手册），该步骤会额外花几分钟。
 
 发布由根目录的 `publish_release.py` 统一完成：它按「版本 + 平台」找出同版本的安装包与
-绿色版，作为同一个 Release 的资产一起上传（Linux 没有安装包，只有 tar.gz）。
-产物名不含时间戳，同版本重打会覆盖同名文件。客户端「检查更新」只认 `.exe`
-资产，多传一个 zip 不会影响自动更新。
+绿色版，作为同一个 Release 的资产一起上传（Linux 还有 `gujitools_<版本>_<架构>.deb`）。
+产物名不含时间戳，同版本重打会覆盖同名文件。
+
+客户端「检查更新」**按运行形态挑包**（规则唯一来源 `utils/release_target.py`）：
+Windows 安装版挑 `setup_*.exe`、Windows 绿色版挑 `portable_*_windows-*.zip`、
+Linux 绿色版挑 `portable_*_linux-*.tar.gz`、deb 装的挑 `.deb`（架构一致优先）。
+形态判定不写配置：Windows 看安装目录里有没有 Inno 的 `unins000.exe`，Linux 看
+可执行文件是否在 `/opt/gujitools` 下。挑不到本形态的资产时界面改走「前往下载页」，
+**绝不跨形态兜底**（不会把 .exe 下给 Linux 用户）。多传其它形态的资产不会影响
+自动更新，反而各形态用户都能各取所需；产物名模板（`PORTABLE_TEMPLATE` /
+`DEB_TEMPLATE` / 安装包名）与认名规则的一致性由
+`tests/selftests/architecture/release_assets.py` 守着。
 
 ## 体积瘦身
 

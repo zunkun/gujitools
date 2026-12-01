@@ -4,7 +4,7 @@
 流程（脚本自己判断该不该发）：
 
 1. 从 ``config.py`` 读当前版本号，在 ``dist/`` 里找**同版本**的发布资产
-   （Windows：安装包 + 绿色免安装 zip；Linux：绿色免安装 tar.gz）；
+   （Windows：安装包 exe + 绿色免安装 zip；Linux：绿色免安装 tar.gz + 安装包 deb）；
 2. 用 ``gh`` 查线上最新 Release 的 tag，按 ``utils.version`` 的规则比大小；
 3. 线上已不比本地旧 → 直接退出，不重复发布；
 4. 本地较新 → 自动提交版本号、推送分支、打 tag，
@@ -31,22 +31,18 @@ ROOT = Path(__file__).resolve().parent
 # 复用运行时的版本比较规则（纯规则模块，不拉进 cv2/torch）
 sys.path.insert(0, str(ROOT))
 
+from utils.release_target import asset_version
 from utils.version import compare, parse_version
 
 CONFIG = ROOT / "config.py"
 DIST = ROOT / "dist"
 
-#: ``dist/`` 里可上传的发布资产：``<名称>_<版本>_<平台>.<后缀>``，不含时间戳。
+#: ``dist/`` 里可上传的发布资产：``<名称>_<版本>_<平台/架构>.<后缀>``，不含时间戳。
 #: - Windows：安装包 ``gujitools_setup_*.exe`` + 绿色免安装 ``gujitools_portable_*.zip``；
-#: - Linux：绿色免安装 ``gujitools_portable_*.tar.gz``（Linux 没有安装包）。
-#: ⚠️ 绿色版命名与 ``build.py`` 的 ``PORTABLE_TEMPLATE`` 同源，
-#: 守卫见 ``tests/selftests/architecture/release_assets.py``。
-_ASSET_PATTERNS = (
-    re.compile(r"^gujitools_setup_(?P<version>.+)_(?:windows|linux)-[\w.-]+\.exe$"),
-    re.compile(
-        r"^gujitools_portable_(?P<version>.+)_(?:windows|linux)-[\w.-]+\.(?:zip|tar\.gz)$"
-    ),
-)
+#: - Linux：绿色免安装 ``gujitools_portable_*.tar.gz`` + 安装包 ``gujitools_<版本>_<架构>.deb``。
+#: ⚠️ 认得哪些名字由 ``utils.release_target.asset_version`` 一处决定（客户端「检查更新」
+#: 挑包也用它那套规则），改名必须两边一起改——守卫见
+#: ``tests/selftests/architecture/release_assets.py``。
 
 
 class ReleaseError(Exception):
@@ -91,11 +87,7 @@ def _config_version() -> str:
 
 def _parse_asset(name: str) -> str | None:
     """从发布资产的文件名解析版本号；不是资产则返回 None。"""
-    for pattern in _ASSET_PATTERNS:
-        match = pattern.match(name)
-        if match is not None:
-            return match.group("version")
-    return None
+    return asset_version(name) or None
 
 
 def _find_assets(version: str) -> list[Path]:
@@ -260,7 +252,7 @@ def _create_tag(version: str, dry_run: bool) -> str:
 
 
 def _asset_notes(assets: list[Path]) -> str:
-    """按实际上传的资产生成固定的「安装包说明」，免得用户分不清 setup / portable。"""
+    """按实际上传的资产生成固定的「安装包说明」，免得用户分不清安哪种。"""
     lines: list[str] = []
     if any(asset.name.startswith("gujitools_setup_") for asset in assets):
         lines.append("- `gujitools_setup_*.exe`：Windows 安装版（带安装向导）")
@@ -268,14 +260,20 @@ def _asset_notes(assets: list[Path]) -> str:
         asset.name.startswith("gujitools_portable_") and asset.name.endswith(".zip")
         for asset in assets
     ):
-        lines.append("- `gujitools_portable_*.zip`：绿色免安装版（解压即用，无需安装）")
+        lines.append("- `gujitools_portable_*.zip`：Windows 绿色免安装版（解压即用，无需安装）")
     if any(
         asset.name.startswith("gujitools_portable_") and asset.name.endswith(".tar.gz")
         for asset in assets
     ):
-        lines.append("- `gujitools_portable_*.tar.gz`：绿色免安装版（解压即用，无需安装）")
+        lines.append("- `gujitools_portable_*.tar.gz`：Linux 绿色免安装版（解压即用，无需安装）")
+    if any(asset.name.endswith(".deb") for asset in assets):
+        lines.append("- `gujitools_<版本>_<架构>.deb`：Linux 安装版（`sudo apt install ./<文件>`）")
     if not lines:
         return ""
+    # 客户端「检查更新」按**运行形态**挑包（用户 2026-12-01），说明里点一句，
+    # 免得上错车：绿色版用户不该下 exe，Linux 用户不该下 zip。
+    lines.append("")
+    lines.append("「检查更新」会按你当前运行的程序形态自动挑对应文件。")
     return "安装包说明：\n" + "\n".join(lines)
 
 

@@ -4,7 +4,7 @@
 
 通用工具函数：几何、排序、图像 IO、PDF、YOLO
 
-覆盖 43 个模块、29 个公开类、235 个公开函数/方法（生成于 2026-12-01）。
+覆盖 44 个模块、30 个公开类、250 个公开函数/方法（生成于 2026-12-01）。
 
 > 生成命令：`python tools/gen_api_docs.py`。签名与说明均直接取自源码，表格中标注 _—_ 表示该符号尚未编写 docstring。
 
@@ -48,6 +48,7 @@
 | [`utils.pdf_stream`](#utilspdf_stream) | 1 | 2 |
 | [`utils.proc_job`](#utilsproc_job) | 0 | 5 |
 | [`utils.proc_utils`](#utilsproc_utils) | 0 | 1 |
+| [`utils.release_target`](#utilsrelease_target) | 1 | 15 |
 | [`utils.rembg_algorithms`](#utilsrembg_algorithms) | 14 | 12 |
 | [`utils.sort_utils`](#utilssort_utils) | 0 | 1 |
 | [`utils.string_utils`](#utilsstring_utils) | 0 | 3 |
@@ -3234,6 +3235,123 @@ pid 对应的进程是否还活着。
 ⚠️ **保守优先**：任何"说不清"的情况（权限不足、psutil 不可用、平台差异）
 都返回 True（当作活着）。调用方是拿它做**删除判据**的（删暂存目录、删发现
 文件），把"不确定"当成"已死"就会误删正在用的东西；反过来只是少清一点垃圾。
+
+---
+
+## `utils.release_target`
+
+源码：[`utils/release_target.py`](../../utils/release_target.py)
+
+「我这份程序是什么形态」+「该下哪个发布资产」（**纯规则**，无 Qt / 无重依赖）。
+
+为什么需要它
+------------
+发布物不止一种（用户 2026-12-01）：
+
+==============================  ==================================================
+``gujitools_setup_<版本>_windows-<架构>.exe``     Windows 安装版（Inno Setup）
+``gujitools_portable_<版本>_windows-<架构>.zip``  Windows 绿色免安装版
+``gujitools_portable_<版本>_linux-<架构>.tar.gz`` Linux 绿色免安装版
+``gujitools_<版本>_<架构>.deb``                   Linux 安装版（dpkg/apt）
+==============================  ==================================================
+
+而「检查更新」原先**只认 ``.exe``**：Linux 上永远挑不到能用的包，Windows 绿色版
+用户也会被塞一个安装包（下下来还得走安装向导，与"解压即用"的预期不符）。所以
+先把"我是谁"和"哪个资产是我的"变成两条纯规则：
+
+1. **形态判定**（:func:`detect_form`）——用**运行时可见的事实**判断，不写配置：
+   - Windows：安装目录里有 Inno 自己的卸载程序 ``unins000.exe`` ⇒ 安装版；
+     没有 ⇒ 绿色版（zip 解出来就是那个目录，Inno 不会往里放卸载器）；
+   - Linux：可执行文件在 ``/opt/gujitools``（:data:`DEB_INSTALL_DIR`）下 ⇒
+     ``.deb`` 装的；否则 ⇒ 绿色版 tar.gz。
+2. **资产匹配**（:func:`select_asset`）——按「形态 + 平台（+ deb 架构）」挑，
+   **绝不跨形态兜底**（拿不到就返回 ``{}``，由界面改走「前往下载页」，
+   而不是把 .exe 塞给 Linux 用户）。
+
+放在 ``utils`` 而不是桌面侧的理由与 ``utils.version`` 相同：GUI 主进程要用它，
+而主进程**不许**进 cv2/torch 这类重依赖——本模块只用标准库。发布脚本
+（``publish_release.py``）也复用同一套文件名规则，避免"服务端认的名字"和
+"客户端认的名字"各写一份。
+
+⚠️ 文件名的**生产方**仍是 ``build.py``（``PORTABLE_TEMPLATE`` / ``DEB_TEMPLATE``）；
+本模块只负责"认"。两侧一致性由 ``tests/selftests/architecture/release_assets.py``
+守着——改名字必须两边一起改，否则绿色版被静默漏发/漏认。
+
+### 模块常量
+
+| 名称 | 值 |
+| --- | --- |
+| PLATFORM_WINDOWS | `"windows"` |
+| PLATFORM_LINUX | `"linux"` |
+| PLATFORM_MACOS | `"macos"` |
+| FORM_SETUP | `"setup"` |
+| FORM_PORTABLE | `"portable"` |
+| FORM_DEB | `"deb"` |
+| WINDOWS_UNINSTALLER | `"unins000.exe"` |
+| DEB_INSTALL_DIR | `"/opt/gujitools"` |
+
+### `class UpdateTarget`
+
+「本机这份程序」的平台 + 发行形态（+ deb 架构）。
+
+``form`` 决定**挑哪个资产**、以及下载完怎么收尾（安装向导 / 解压覆盖 /
+``apt install``）——两件事都从这一个对象派生，避免各处自己再判平台。
+
+#### 方法
+
+| 方法 | 说明 |
+| --- | --- |
+| `key() -> str` | ``windows-setup`` / ``windows-portable`` / ``linux-deb`` 这种稳定标识。 |
+| `label() -> str` | 给人看的一行说明（弹窗正文 / 「关于」用）。 |
+| `suffixes() -> tuple[str, ...]` | 本形态应有的文件后缀（判"上次下好的那包还能不能直接装"）。 |
+| `default_filename() -> str` | 拿不到资产名时的兜底下文件名（只影响落盘名字，不影响挑包规则）。 |
+| `needs_installer() -> bool` | 下载完能不能"启动安装程序自动装完"——只有 Windows 安装版可以。 |
+| `matches(name: str) -> bool` | 这个资产文件名是不是**本形态**该用的那个（跨形态一律不认）。 |
+| `deb_arch(name: str) -> str` | ``.deb`` 文件名里的架构段（不是 deb 或认不出时返回空串）。 |
+| `install_hint(path=None, program_dir=None) -> str` | 装这一步该怎么说、怎么做（各形态差别很大，集中在这里免得四处散落）。 |
+
+### 模块函数
+
+| 函数 | 说明 |
+| --- | --- |
+| `deb_arch(machine: str \| None=None) -> str` | 本机架构 → Debian 架构名（``x86_64`` → ``amd64``，``aarch64`` → ``arm64``）。 |
+| `current_platform(platform_name: str \| None=None) -> str` | ``sys.platform`` → 本模块的平台名（``win32`` → ``windows`` …）。 |
+| `detect_form(executable=None, platform_name: str \| None=None) -> str` | 本机这份程序的发行形态（见模块头两条判据，**只看运行时事实**）。 |
+| `current_target(executable=None, platform_name: str \| None=None) -> UpdateTarget` | 本机当前形态的 :class:`UpdateTarget`（平台 + 形态 + 架构）。 |
+| `target_from_mapping(data) -> UpdateTarget \| None` | 把 ``fetch_latest_release`` 回报的 ``target`` 字典还原成对象（给界面用）。 |
+| `select_asset(assets, target: UpdateTarget) -> dict` | 从 release 的 ``assets`` 里挑**本形态**的那一个；挑不到返回 ``{}``。 |
+| `asset_version(name: str) -> str` | 发布资产文件名里解析出的版本号（不是发布资产 ⇒ 空串）。 |
+
+#### `detect_form(executable=None, platform_name: str | None=None) -> str`
+
+本机这份程序的发行形态（见模块头两条判据，**只看运行时事实**）。
+
+``executable`` 默认取 ``sys.executable``（打包后就是 ``guji-desktop``）；
+自测可传任意路径 + 假平台名，因此判据本身可离线验证。
+
+#### `target_from_mapping(data) -> UpdateTarget | None`
+
+把 ``fetch_latest_release`` 回报的 ``target`` 字典还原成对象（给界面用）。
+
+⚠️ 界面**不能**自己再判一次形态：判定发生在 worker（子线程）里，检查与下载
+必须用同一个结论；主线程重算一次就可能与"这次挑的是哪个包"对不上。
+
+#### `select_asset(assets, target: UpdateTarget) -> dict`
+
+从 release 的 ``assets`` 里挑**本形态**的那一个；挑不到返回 ``{}``。
+
+返回 ``{"name", "url", "size", "sha256", "form", "platform"}``。
+
+- **跨形态绝不兜底**：Linux 拿不到 ``.deb``/``.tar.gz`` 时返回 ``{}``
+  （界面改走「前往下载页」），而不是把 ``.exe`` 下给用户；
+- ``.deb`` 优先架构完全一致的那份（``amd64`` 机器不装 ``arm64`` 包）；
+- 同类多份时按文件名排序取第一份，结果**稳定**（自测可断言）。
+
+#### `asset_version(name: str) -> str`
+
+发布资产文件名里解析出的版本号（不是发布资产 ⇒ 空串）。
+
+``publish_release.py`` 与自测共用；四种资产名都能认。
 
 ---
 

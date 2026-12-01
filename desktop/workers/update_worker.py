@@ -18,10 +18,17 @@
 的那条**去取数据：四条**并发**各打一次（每条都有独立超时，互不拖累），全部失败才
 报错。实测这台机器：v6 0.38s / cdn 0.44s / v4 0.69s / 直连 2.42s。
 
-⚠️ **只镜像 API 与 release 资产（.exe），不镜像 release 网页**：实测三个镜像对
+⚠️ **只镜像 API 与 release 资产（安装包/绿色版压缩包）**：实测三个镜像对
 ``https://github.com/<repo>/releases/latest`` 这种网页一律 **403**，而对 ``api.github.com``
 与 ``/releases/download/...`` 资产都正常。所以下载地址取**资产**的
 ``browser_download_url`` 再拼镜像前缀，不拿网页地址。
+
+下哪个资产：**按本机形态挑**（用户 2026-12-01）
+--------------------------------------------
+Windows 安装版挑 ``.exe``、Windows 绿色版挑 ``portable_*.zip``、Linux 绿色版挑
+``portable_*.tar.gz``、deb 装的挑 ``.deb``——规则见 ``utils/release_target.py``
+（``UpdateTarget.matches`` / ``select_asset``）。worker 把判定出的形态一并放进
+返回值（``target``），界面**照它**渲染文案与收尾动作，不自己重判。
 
 只取**原始字段**，不做判断
 --------------------------
@@ -58,6 +65,11 @@ from utils.data_package import (  # 镜像前缀/拼接规则的**唯一来源**
 )
 from utils.download import DownloadCancelled, stream_to_file
 from utils.file_utils import replace_with_retry
+from utils.release_target import (  # 「本机是什么形态 → 该下哪个资产」的唯一来源
+    UpdateTarget,
+    current_target,
+    select_asset,
+)
 
 #: 查"最新版"的 API 端点（仓库地址与 ``utils/help.py`` 里印的项目地址同源）。
 RELEASE_API = "https://api.github.com/repos/zunkun/gujitools/releases/latest"
@@ -98,50 +110,24 @@ class UpdateCheckError(Exception):
         self.kind = kind
 
 
-def _as_int(value) -> int:
-    """宽松转 int（拿不到就 0）。"""
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return 0
+def pick_asset(payload: dict, target: UpdateTarget | None = None) -> dict:
+    """release 里**与本机形态匹配**的发布资产；挑不到时返回 ``{}``。
 
+    规则全在 ``utils/release_target.select_asset``（用户 2026-12-01）：
 
-def pick_asset(payload: dict) -> dict:
-    """release 里**安装包资产**的信息；没有可用资产时返回 ``{}``。
+    - Windows 安装版 → ``gujitools_setup_*.exe``；
+    - Windows 绿色版 → ``gujitools_portable_*_windows-*.zip``；
+    - Linux 绿色版 → ``gujitools_portable_*_linux-*.tar.gz``；
+    - Linux deb 版 → ``gujitools_<版本>_<架构>.deb``（架构要一致）。
 
-    优先 ``.exe``（本项目发行物就是 Inno 安装包），其次第一个资产。返回::
+    ⚠️ **不再"优先 .exe、其次第一个资产"**（老口径）：那条兜底会 Linux 挑到 exe、
+    绿色版用户挑到安装包。现在挑不到就是挑不到，界面改走「前往下载页」。
 
-        {"name": 文件名, "url": 直连下载地址, "size": 字节数, "sha256": 十六进制}
-
-    ``sha256`` 取 GitHub API 资产对象的 ``digest``（形如 ``"sha256:..."``）；
-    **老 release 没有这个字段** ⇒ 空串，此时下载后不做校验（不谎报"校验失败"）。
+    返回 ``{"name", "url", "size", "sha256", "form", "platform"}``；``sha256`` 取
+    GitHub API 资产对象的 ``digest``（形如 ``"sha256:..."``），**老 release 没有
+    这个字段** ⇒ 空串，此时下载后不做校验（不谎报"校验失败"）。
     """
-    assets = payload.get("assets")
-    if not isinstance(assets, list) or not assets:
-        return {}
-    named = [a for a in assets if isinstance(a, dict)]
-    if not named:
-        return {}
-    exe = [a for a in named
-           if str(a.get("name") or "").lower().endswith(".exe")]
-    pick = (exe or named)[0]
-    url = str(pick.get("browser_download_url") or "")
-    if not url:
-        return {}
-    digest = str(pick.get("digest") or "")
-    if digest.lower().startswith("sha256:"):
-        digest = digest.split(":", 1)[1]
-    return {
-        "name": str(pick.get("name") or ""),
-        "url": url,
-        "size": _as_int(pick.get("size")),
-        "sha256": digest.strip().lower(),
-    }
-
-
-def _asset_url(payload: dict) -> str:
-    """安装包资产的下载地址；没有资产时退回网页地址（探测排名用）。"""
-    return pick_asset(payload).get("url") or str(payload.get("html_url") or "")
+    return select_asset((payload or {}).get("assets"), target or current_target())
 
 
 def _fetch_one(prefix: str, url: str, timeout: float) -> dict:
@@ -189,16 +175,20 @@ def _failure_kind(ranking: list[dict]) -> str:
 
 
 def probe_mirrors(url: str = RELEASE_API,
-                  timeout: float = TIMEOUT_SECONDS) -> list[dict]:
+                  timeout: float = TIMEOUT_SECONDS,
+                  target: UpdateTarget | None = None) -> list[dict]:
     """**并发**测四条线路，返回按耗时升序的排名（每条：前缀/标签/是否可用/耗时/下载地址）。
 
     ⚠️ 并发是必须的：串行等四条，最坏 4×超时，用户点一下要瞪 24 秒。
-    ⚠️ 排名里**带**``download_url``（用它自己的前缀拼出来的资产地址）——界面的
-    「换条线路」直接取用，不必再回头拼一次（也就不会漏同步拼接规则）。
+    ⚠️ 排名里**带**``download_url``（用它自己的前缀拼出来的**本形态**资产地址）——
+    界面的「换条线路」直接取用，不必再回头拼一次（也就不会漏同步拼接规则）。
+    ⚠️ 没有匹配本形态的资产时 ``download_url`` 是空串（**不**退回 .exe）：
+    界面见到没有可下地址就改走「前往下载页」，而不是给个装不上的包。
 
     一条都没通时**不抛异常**，由 :func:`fetch_latest_release` 依据排名归类报错
     （这样"哪几条怎么了"对界面也拿得到）。
     """
+    target = target or current_target()
     candidates = list(MIRROR_PREFIXES)
     results: list[dict] = []
     with ThreadPoolExecutor(max_workers=max(1, len(candidates))) as pool:
@@ -216,9 +206,8 @@ def probe_mirrors(url: str = RELEASE_API,
     for item in results:
         payload = item.get("payload")
         item["label"] = mirror_label(item["prefix"])
-        item["download_url"] = (
-            build_url(item["prefix"], _asset_url(payload)) if payload else ""
-        )
+        asset_url = str(pick_asset(payload, target).get("url") or "") if payload else ""
+        item["download_url"] = build_url(item["prefix"], asset_url) if asset_url else ""
     ok_items = sorted(
         (item for item in results if item["ok"]),
         key=lambda item: item.get("seconds", float("inf")),
@@ -227,20 +216,26 @@ def probe_mirrors(url: str = RELEASE_API,
 
 
 def fetch_latest_release(url: str = RELEASE_API,
-                         timeout: float = TIMEOUT_SECONDS) -> dict:
+                         timeout: float = TIMEOUT_SECONDS,
+                         target: UpdateTarget | None = None) -> dict:
     """经**最快线路**拉取最新 release；四条全败抛 :class:`UpdateCheckError`。
 
     ⚠️ 刻意做成**模块级函数**（而不是 worker 的方法）：自测要能整体替换它，从而不碰
-    真网络地覆盖成功/失败路径。
+    真网络地覆盖成功/失败路径。所以它保留 ``(url, timeout)`` 的前两个位置参数
+    ——worker 只按这两个调用，``target`` 由默认值在本机判定。
 
     返回 ``{"tag_name", "html_url", "name", "published_at", "prerelease", "assets"}``
-    再加三样界面要用的东西：
+    再加这几样界面要用的东西：
 
+    - ``asset``：**与本机形态匹配**的资产（可能为 ``{}``，见 :func:`pick_asset`）；
+    - ``target``：本次判定出的形态（``form`` / ``platform`` / ``arch`` / ``label``），
+      界面**照它**渲染文案与收尾动作，不自己重判；
     - ``mirror_prefix`` / ``mirror_label``：这次用的是哪条线路（直连为空串/"直连"）；
-    - ``download_url``：**拼过该线路前缀**的安装包下载地址；
+    - ``download_url``：**拼过该线路前缀**的资产下载地址（没有匹配资产时为空串）；
     - ``ranking``：四条线路的测速排名（含每条的 ``download_url``，供"换条线路"）。
     """
-    ranking = probe_mirrors(url, timeout)
+    target = target or current_target()
+    ranking = probe_mirrors(url, timeout, target)
     usable = [item for item in ranking if item["ok"] and item.get("payload")]
     if not usable:
         raise UpdateCheckError(_failure_kind(ranking))
@@ -248,7 +243,14 @@ def fetch_latest_release(url: str = RELEASE_API,
     payload = dict(best["payload"])
     result = {name: payload.get(name) for name in _FIELDS}
     result.update({
-        "asset": pick_asset(payload),
+        "asset": pick_asset(payload, target),
+        "target": {
+            "form": target.form,
+            "platform": target.platform,
+            "arch": target.arch,
+            "key": target.key,
+            "label": target.label,
+        },
         "mirror_prefix": best["prefix"],
         "mirror_label": best["label"],
         "download_url": best["download_url"],
