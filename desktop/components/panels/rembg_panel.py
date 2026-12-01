@@ -389,15 +389,16 @@ class RembgPanel(StagePanel):
         self.preprocess_section.set_expanded(True)
         self._sync_preprocess_controls()
 
-        # 后处理（可选）：默认展开。作用于现有步骤的最终结果（二值/灰度/
-        # 彩色都继续处理），而不是只给灰度图加软边。
+        # 后处理（可选）：默认展开。羽化的是掩码边界（抗锯齿）：笔画内部
+        # 与背景不动，只有边界一圈出中间灰阶；二值/灰度/彩色输出都生效。
         self.postprocess_section = _AccordionSection("后处理（可选）")
         self.feather_check = CheckBox("高斯羽化")
         self.feather_check.setFixedWidth(PREPROCESS_CHECK_WIDTH)
         self.feather_check.setToolTip(
-            "输出后对整张结果做高斯羽化（像素）：柔化笔画毛边；"
-            "二值/灰度/彩色输出都会在这份结果上继续处理"
-            "（1bit 输出存盘时会重新量化）"
+            "羽化掩码边缘（抗锯齿）：只柔化文字/印章边界一圈，笔画内部与"
+            "背景保持原样；半径≈过渡带宽度（约 ±半径 px），1≈经典抗锯齿，"
+            "越大越柔；二值/灰度/彩色输出都生效"
+            "（1bit 输出存盘时会重新量化，羽化会被抹掉）"
         )
         self.feather_slider = Slider(Qt.Orientation.Horizontal)
         self.feather_slider.setRange(1, FEATHER_SLIDER_MAX)

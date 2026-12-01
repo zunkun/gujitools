@@ -284,7 +284,7 @@ def run(ctx) -> None:
     ok("rembg_page 不再有 sharpen 参数",
        "sharpen" not in inspect.signature(image_utils.rembg_page).parameters)
 
-    # ---- 3d. 可选后处理：高斯羽化作用于最终结果（二值/灰度/彩色都生效） ----
+    # ---- 3d. 可选后处理：高斯羽化 = 掩码边界抗锯齿（二值/灰度/彩色都生效） ----
     ok("feather 默认 0 时结果与不传参数一致",
        np.array_equal(
            image_utils.rembg_page(rgb, gray, algorithm="otsu", feather=0),
@@ -321,6 +321,40 @@ def run(ctx) -> None:
     ok("彩色印章输出开启羽化会改变文字边缘",
        color_feathered.shape == color_base.shape == (700, 900, 3)
        and not np.array_equal(color_feathered, color_base))
+
+    # 羽化的语义（2026-12-01 口径）：羽化的是**掩码边界**而不是整张结果。
+    # 旧实现把最终输出整幅 GaussianBlur，笔画内部与边缘被同等糊掉（半径>3
+    # 细笔画整体发虚）。正确行为是"边缘和中间效果不同"：内部实心、背景纯白、
+    # 中间灰阶只出现在边界一圈。用受控合成页（纯白底 + 实心黑方块）逐像素钉住。
+    import cv2
+
+    sq = np.full((80, 80), 255, dtype=np.uint8)
+    sq[20:60, 20:60] = 0
+    # 4px 细笔画（300dpi 古籍文字的典型宽度）：半径 2 时也不许被糊灰。
+    sq[10:70, 70:74] = 0
+    mask_sq = (sq < 128).astype(np.uint8)
+    base_sq = image_utils._render_text_mask(_rgb(sq), sq, mask_sq > 0, None, False, 1, 0)
+    feather_sq = image_utils._render_text_mask(_rgb(sq), sq, mask_sq > 0, None, False, 1, 2)
+    ok("羽化后方块内部仍保持纯黑（不被糊灰）",
+       int(feather_sq[30:50, 30:50].max()) <= 2,
+       f"内部最大灰度={int(feather_sq[30:50, 30:50].max())}")
+    ok("4px 细笔画在半径 2 下仍保持实心（不发糊）",
+       int(feather_sq[20:60, 71:73].max()) <= 8,
+       f"细笔画中心最大灰度={int(feather_sq[20:60, 71:73].max())}")
+    ok("羽化后远离方块的背景仍是纯白",
+       int(feather_sq[0:10, 0:10].min()) == 255,
+       f"角落最小灰度={int(feather_sq[0:10, 0:10].min())}")
+    edge_cnt = int(((feather_sq > 0) & (feather_sq < 255)).sum())
+    ok("羽化后边界一圈出现中间灰阶（抗锯齿生效）",
+       edge_cnt > 0, f"中间灰阶像素={edge_cnt}")
+    # σ = 半径/3：feather=2 的过渡带只有 ±2px 左右，全部变化必须落在
+    # 边界 ±6px 内（13×13 带内），钉住"半径=过渡带宽度"的语义。
+    band = (cv2.dilate(mask_sq, np.ones((13, 13), np.uint8)) > 0) & (
+        cv2.erode(mask_sq, np.ones((13, 13), np.uint8)) == 0
+    )
+    off_band = int(((feather_sq != base_sq) & ~band).sum())
+    ok("羽化只改变边界带内的像素（边缘≠中间）",
+       off_band == 0, f"带外变化像素={off_band}")
 
     # ---- 4. 分块计算 == 整页计算（跨块边界也不能差） ----
     window, k = 25, 0.2

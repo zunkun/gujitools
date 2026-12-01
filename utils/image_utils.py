@@ -285,9 +285,12 @@ def _render_text_mask(
     这是 ``apply_otsu_whole``（旧的阈值入参形态）与 ``rembg_page``（算法族形态）
     共用的最后一步；把算法算出的掩码交给这里，四种输出类型的行为只有一份实现。
 
-    ``feather`` 是最后一步**可选后处理**（高斯羽化半径，像素；0 = 关闭）：
-    在阈值/二值化/灰度/彩色结果**之上**再整体模糊一遍，输出处理后的结果。
-    也就是说 type=1/2/3 都会生效（1bit 存盘时仍会被重新二值化）。
+    ``feather`` 是最后一步**可选后处理**（羽化半径，像素；0 = 关闭），本质是
+    **抗锯齿**：把二值掩码高斯模糊成软 alpha（σ = 半径/3，边界过渡带约
+    ±半径 px），再按 alpha 把前景混合到白底上。只有掩码**边界一圈**得到中间
+    灰阶——笔画内部 alpha 饱和为 1（二值=纯黑、灰度=原灰度、彩色=原色），
+    背景 alpha=0 保持纯白。type=1/2/3 都会生效（1bit 存盘时仍会被重新二值化，
+    羽化在 1bit 上等于白做）。
     """
     H, W = gray.shape
     if red_mask is not None:
@@ -317,11 +320,39 @@ def _render_text_mask(
         else:
             out_arr[final_text_mask] = 0
 
-    # 后处理（高斯羽化）：对**最终输出**整体模糊——不区分输出类型，
-    # 二值/灰度/彩色都在这份结果上继续处理，输出处理后的结果。
+    # 后处理（高斯羽化）＝**抗锯齿**：羽化对象是掩码边界，不是整张结果。
+    # 旧实现直接对最终输出做整幅 GaussianBlur，笔画内部与边缘被同等糊掉
+    # （看起来就是"整页糊了"），2026-12-01 改为：把二值掩码高斯模糊成软
+    # alpha，再按 alpha 把前景混到白底上——笔画内部 alpha 饱和为 1（保持
+    # 实心），背景 alpha=0（保持纯白），只有边界一圈出现中间灰阶。
+    # σ 取 radius/3（2026-12-01 第二次口径：σ 直接用半径时 radius=2 的过渡
+    # 带就有 ±6~8px，细笔画中心 alpha 掉到 0.5~0.7 整体变灰，页面发糊）。
+    # 现在半径 ≈ 边界过渡带的半宽：1 ≈ 经典 1px 抗锯齿，越大越柔。
     feather = max(0, int(feather))
     if feather > 0:
-        out_arr = cv2.GaussianBlur(out_arr, (0, 0), float(feather))
+        sigma = float(feather) / 3.0
+        if color_out:
+            # 彩色输出：前景 = 文字(黑) ∪ 印章(原色)，alpha 用联合掩码。
+            fg_mask = _mask_to_u8(final_text_mask | red_mask)
+            alpha = cv2.GaussianBlur(
+                fg_mask, (0, 0), sigma
+            ).astype(np.float32) / 255.0
+            # 边界带上的前景色取原图 RGB（文字边缘本来就是文字/纸的过渡色）。
+            fg = np.where(final_text_mask[..., None], 0, img_rgb).astype(np.float32)
+            out_arr = np.round(
+                fg * alpha[..., None] + 255.0 * (1.0 - alpha[..., None])
+            ).astype(np.uint8)
+        else:
+            alpha = cv2.GaussianBlur(
+                mask_u8, (0, 0), sigma
+            ).astype(np.float32) / 255.0
+            if img_type == 3:
+                # 灰度输出：内部 alpha=1 → 原灰度原样保留；边界用原图灰度混合。
+                fg = gray.astype(np.float32)
+            else:
+                # 二值输出：前景就是纯黑，out = 255*(1-alpha)。
+                fg = np.zeros((H, W), dtype=np.float32)
+            out_arr = np.round(fg * alpha + 255.0 * (1.0 - alpha)).astype(np.uint8)
     return out_arr
 
 
@@ -338,8 +369,9 @@ REMBG_DEFAULT_SEAL_MIN_SAT = 50
 #: 阈值前的可选预处理：0 = 关闭（默认），保证历史产物逐像素不变。
 #: ``blur`` 是高斯模糊半径（像素）。**没有 sharpen**——见 ``preprocess_gray``。
 REMBG_DEFAULT_BLUR = 0
-#: 最后一步的可选后处理：高斯羽化半径（像素，0 = 关闭）。在二值/灰度/彩色
-#: 结果之上整体模糊，输出处理后的结果；默认 0 保证历史产物逐像素不变。
+#: 最后一步的可选后处理：羽化半径（像素，0 = 关闭）。羽化的是**掩码边界**
+#: （抗锯齿，σ = 半径/3，过渡带约 ±半径 px）：笔画内部保持实心、背景保持
+#: 纯白，只有边界一圈出现中间灰阶；默认 0 保证历史产物逐像素不变。
 REMBG_DEFAULT_FEATHER = 0
 #: 预处理/后处理参数上界（命令行校验与桌面滑块共用同一份）。
 REMBG_BLUR_MAX = 10
@@ -413,8 +445,11 @@ def rembg_page(
         enable_seal / seal_color / seal_area / seal_min_sat: 印章相关参数。
         blur: 阈值前的可选去噪模糊（半径像素，0 = 关闭）。只作用于**判定
             掩码**用的灰度图；``img_type=3`` 的文字灰度仍取原图，不改明暗。
-        feather: 最后一步的可选高斯羽化（像素，0 = 关闭）。对二值/灰度/彩色
-            结果**整体**再模糊一遍，输出处理后的结果（1bit 存盘时会被重新二值化）。
+        feather: 最后一步的可选羽化（半径像素，0 = 关闭），本质是抗锯齿：
+            把二值掩码模糊成软 alpha（σ = 半径/3，边界过渡带约 ±半径 px）
+            后按 alpha 混合到白底——只有掩码边界一圈出现中间灰阶，笔画内部
+            与背景保持原样（1bit 存盘时会被重新二值化，羽化在 1bit 上等于
+            白做）。1 ≈ 经典抗锯齿，越大边界越柔。
 
     返回:
         与输入同尺寸的去底结果数组：(H, W, 3) 彩色（保留印章原色）
