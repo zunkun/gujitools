@@ -291,6 +291,23 @@ class MainWindow(FramelessMainWindow, WorkerHost):
         if not event.isAccepted():
             super().keyPressEvent(event)
 
+    def showEvent(self, event) -> None:
+        """上屏后装一个 expose 兜底（QTBUG-135335，仅原生 Wayland 生效）。
+
+        上游 bug：QtWayland 在窗口重新可见时发 expose 要求出新内容，而
+        ``QWidgetRepaintManager`` 认为"尺寸没变就不用画"把请求丢掉 ⇒ 整页停在
+        最后一帧（输入与逻辑照常）。典型触发：图片预览弹窗盖住宿主再关掉。
+        兜底做法见 ``desktop/ui/expose_repaint.py``（只在"未暴露→暴露"那一刻
+        补一次 ``update()``，平时不多画、不会闪）。
+        """
+        super().showEvent(event)
+        try:
+            from desktop.ui.expose_repaint import install
+
+            install(self)  # 幂等；xcb/Windows 上直接返回不装
+        except Exception as exc:  # noqa: BLE001 - 兜底装不上不该拦住窗口
+            print(f"[guji] expose 兜底跳过：{exc}")
+
     def closeEvent(self, event) -> None:
         """关闭窗口时让壳层收尾所有 worker 子进程与后台线程。
 

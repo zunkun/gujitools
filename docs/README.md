@@ -24,6 +24,7 @@ docs/
 │   ├── gui/             桌面端 7 份技术文档（架构/规范/设计/布局/需求/界面系统等）
 │   ├── io_path_rules.md 输入 / 输出路径规则
 │   ├── utils.md         工具模块算法说明
+│   ├── pyside6-version-lock.md  PySide6/Qt 版本锁定、Wayland 冻屏与升级须知
 │   └── refactor-modularity.md  模块化设计与解耦路线图
 ├── functions/  CLI 命令手册（⚠️ 位置固定：被 `guji help` 运行时读取）
 └── api/        自动生成的 API 参考
@@ -57,6 +58,7 @@ docs/
 | [dev/gui/gui-ui-system.md](dev/gui/gui-ui-system.md)           | 界面系统：设计令牌、基础自绘控件、全局样式                     |
 | [dev/io_path_rules.md](dev/io_path_rules.md)                   | 输入 / 输出路径规则（供开发参考）                              |
 | [dev/utils.md](dev/utils.md)                                   | 工具函数算法：Otsu 阈值、印章提取、border 解析、YOLO、PDF 渲染 |
+| [dev/pyside6-version-lock.md](dev/pyside6-version-lock.md)     | **PySide6/Qt 版本锁定**：为什么锁 6.10、Wayland 冻屏（QTBUG-135335）与两条兜底、升级检查清单与开发注意事项 |
 | [dev/refactor-modularity.md](dev/refactor-modularity.md)       | 模块化设计：独立任务页的由来、已落地项与后续解耦路线图         |
 
 ## 命令手册（functions/）

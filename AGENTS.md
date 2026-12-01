@@ -183,3 +183,4 @@ python publish_release.py             # 真发布；加 --build 会先跑 python
 | 模块化解耦历史与路线图                                           | [`docs/dev/refactor-modularity.md`](docs/dev/refactor-modularity.md)       |
 | I/O 路径规则                                                     | [`docs/dev/io_path_rules.md`](docs/dev/io_path_rules.md)                   |
 | 测试与验收规范（分层/用例契约/改什么跑什么/DoD）                 | [`docs/dev/testing-standards.md`](docs/dev/testing-standards.md)           |
+| **PySide6/Qt 版本锁定、Wayland 冻屏与升级须知**（改依赖前必读）  | [`docs/dev/pyside6-version-lock.md`](docs/dev/pyside6-version-lock.md)     |
