@@ -32,7 +32,7 @@ from utils.file_utils import write_bytes_atomic
 REMBG_PREVIEW_PARAM_KEYS: tuple[str, ...] = (
     "algorithm", "window", "k",
     "type", "offset", "seal", "sealcolor", "sealarea", "sealmin_sat",
-    "blur", "sharpen", "feather",
+    "blur", "feather",
 )
 
 
@@ -101,7 +101,6 @@ def render_page(image_path: str, args: dict, out_dir: str | Path,
         seal_area=int(args.get("sealarea", 80)),
         seal_min_sat=int(args.get("sealmin_sat", 50)),
         blur=int(args.get("blur", 0)),
-        sharpen=int(args.get("sharpen", 0)),
         feather=int(args.get("feather", 0)),
     )
     rgb = _rgb_of(final_arr)
@@ -183,12 +182,11 @@ def _shared_threshold_for(image_path: Path, gray, algorithm: str,
     if not grays:
         return None
     blur = int(args.get("blur", 0))
-    sharpen = int(args.get("sharpen", 0))
     try:
         # 组阈值与逐页掩码必须吃**同一份预处理后的灰度**（与全量执行同口径），
         # 否则预览里的同页左右裁图会与正式产物对不齐。
         base = get_algorithm(shared_algorithm).shared_threshold([
-            utils.preprocess_gray(member_gray, blur, sharpen)
+            utils.preprocess_gray(member_gray, blur)
             for member_gray in grays
         ])
     except Exception:  # noqa: BLE001 - 合并失败退回逐图

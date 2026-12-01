@@ -56,15 +56,14 @@ SEAL_AREA_SLIDER_MAX = 2000
 #: 预处理滑块范围（与 ``core.command_spec._validate_rembg`` 的上界一致）。
 #: 未勾选时参数输出 0（关闭）；勾选后才取滑块值。
 BLUR_SLIDER_MAX = 10
-SHARPEN_SLIDER_MAX = 200
 #: 后处理（高斯羽化）滑块范围：0 = 关闭，勾选后 1~10 像素（与预处理模糊同一量级，
 #: 不再人为压到 1~2；默认值见 ``FEATHER_DEFAULT_VALUE``）。
 FEATHER_SLIDER_MAX = 10
 #: 勾选时若当前值无效要落到的默认值（保证"一勾就有可见效果"）。
 BLUR_DEFAULT_VALUE = 2
-SHARPEN_DEFAULT_VALUE = 100
 FEATHER_DEFAULT_VALUE = 2
-#: 两行开关的固定宽度：让两个滑块左端对齐（勾选框文字长短不同）。
+#: 预处理/后处理两行勾选框的固定宽度：勾选框文字长短不同，固定宽度才能让
+#: 右侧滑块与数值框上下对齐。
 PREPROCESS_CHECK_WIDTH = 92
 
 
@@ -176,8 +175,10 @@ class _AccordionSection(QWidget):
 class RembgPanel(StagePanel):
     """图片去底色阶段面板：可选预处理 / 算法 / 局部窗口 / type / offset / 印章参数。
 
-    高级去底色打开后，面板顶部多「预处理（可选）」（默认展开）：可分别勾选
-    去噪模糊 / 锐化，只作用于阈值判定用的灰度图；不勾选时参数为 0，后端跳过。
+    高级去底色打开后，面板顶部多「预处理（可选）」（默认展开）：可勾选
+    去噪模糊，只作用于阈值判定用的灰度图；不勾选时参数为 0，后端跳过。
+    （这里**没有锐化**：产物是二值/原灰度上色，锐化只挪掩码边界，只会让笔画
+    变粗并把污渍/纸纹放大，见 ``utils/image_utils.preprocess_gray``。）
     底部多「后处理（可选）」（默认展开）：高斯羽化在二值/灰度/彩色结果之上
     整体再处理一遍，输出处理后的结果。
 
@@ -357,7 +358,8 @@ class RembgPanel(StagePanel):
         # 用户 2026-11-16 口径：分小分类（算法 / 印章 / 输出），标题用
         # 统一的 ``SectionTitle``（主色短竖线 + 加粗）。
         # 2026-11-30：最上方新增「预处理（可选）」，默认像手风琴一样收起——
-        # 不占用窄卡片的可视高度，展开后才出现两个独立开关。
+        # 不占用窄卡片的可视高度，展开后才出现开关。
+        # （原「锐化」行 2026-12-01 删除，只剩去噪模糊一行。）
         self.preprocess_section = _AccordionSection("预处理（可选）")
 
         self.blur_check = CheckBox("去噪模糊")
@@ -377,36 +379,11 @@ class RembgPanel(StagePanel):
             self.blur_check, self.blur_slider, self.blur_input
         )
 
-        self.sharpen_check = CheckBox("锐化")
-        self.sharpen_check.setFixedWidth(PREPROCESS_CHECK_WIDTH)
-        self.sharpen_check.setToolTip(
-            "阈值前对灰度图做反锐化（百分比）：让淡笔画更清晰；"
-            "同时勾选时顺序固定为「先模糊、后锐化」"
-        )
-        self.sharpen_slider = Slider(Qt.Orientation.Horizontal)
-        self.sharpen_slider.setRange(1, SHARPEN_SLIDER_MAX)
-        self.sharpen_slider.setValue(SHARPEN_DEFAULT_VALUE)
-        self.sharpen_input = self._number_input()
-        self.sharpen_input.setValidator(QIntValidator(1, SHARPEN_SLIDER_MAX, self))
-        self.sharpen_input.setText(str(SHARPEN_DEFAULT_VALUE))
-        self.sharpen_input.setToolTip(
-            f"可直接输入 1 ~ {SHARPEN_SLIDER_MAX}，与滑块联动"
-        )
-        sharpen_row, self._sharpen_effect = self._preprocess_row(
-            self.sharpen_check, self.sharpen_slider, self.sharpen_input
-        )
-
         self.preprocess_section.add_row(blur_row)
-        self.preprocess_section.add_row(sharpen_row)
         self.blur_check.toggled.connect(self._sync_preprocess_controls)
-        self.sharpen_check.toggled.connect(self._sync_preprocess_controls)
         self.blur_slider.valueChanged.connect(self._update_preprocess_summary)
-        self.sharpen_slider.valueChanged.connect(self._update_preprocess_summary)
         self._bind_slider_input(
             self.blur_slider, self.blur_input, str, self._parse_int
-        )
-        self._bind_slider_input(
-            self.sharpen_slider, self.sharpen_input, str, self._parse_int
         )
         form.addRow(self.preprocess_section)
         self.preprocess_section.set_expanded(True)
@@ -543,29 +520,18 @@ class RembgPanel(StagePanel):
         return row, effect
 
     def _sync_preprocess_controls(self, *_args) -> None:
-        """按两个勾选框的启用状态置灰各自的滑块与数值框。"""
-        for check, slider, line_edit, effect in (
-            (self.blur_check, self.blur_slider, self.blur_input, self._blur_effect),
-            (
-                self.sharpen_check,
-                self.sharpen_slider,
-                self.sharpen_input,
-                self._sharpen_effect,
-            ),
-        ):
-            enabled = check.isChecked()
-            slider.setEnabled(enabled)
-            line_edit.setEnabled(enabled)
-            effect.setOpacity(1.0 if enabled else 0.36)
+        """去噪模糊开关变化时，决定半径滑块/输入框是否可调。"""
+        enabled = self.blur_check.isChecked()
+        self.blur_slider.setEnabled(enabled)
+        self.blur_input.setEnabled(enabled)
+        self._blur_effect.setOpacity(1.0 if enabled else 0.36)
         self._update_preprocess_summary()
 
     def _update_preprocess_summary(self, *_args) -> None:
-        """标题右侧摘要：收起后也能看出哪些预处理仍在生效。"""
+        """标题右侧摘要：收起后也能看出预处理是否仍在生效。"""
         parts = []
         if self.blur_check.isChecked():
             parts.append(f"模糊 {self.blur_slider.value()}px")
-        if self.sharpen_check.isChecked():
-            parts.append(f"锐化 {self.sharpen_slider.value()}%")
         self.preprocess_section.set_summary(" · ".join(parts))
 
     # ---------------------------------------------------- 高级去底色（设置开关）
@@ -696,7 +662,6 @@ class RembgPanel(StagePanel):
             self.sealarea.valueChanged,
             self.sealmin_sat.valueChanged,
             self.blur_slider.valueChanged,
-            self.sharpen_slider.valueChanged,
             self.feather_slider.valueChanged,
         ]
 
@@ -825,11 +790,6 @@ class RembgPanel(StagePanel):
                 if advanced and self.blur_check.isChecked()
                 else 0
             ),
-            "sharpen": (
-                self.sharpen_slider.value()
-                if advanced and self.sharpen_check.isChecked()
-                else 0
-            ),
             # 羽化作用于最终结果，与输出类型/印章设置无关。
             "feather": (
                 self.feather_slider.value()
@@ -872,21 +832,14 @@ class RembgPanel(StagePanel):
         self.sealarea_input.setText(str(sealarea))
         self.sealmin_sat.setValue(int(default_for(parameters, d, "sealmin_sat")))
         self.sealmin_sat_input.setText(str(self.sealmin_sat.value()))
-        # 预处理：老任务没有这两个键 ⇒ 默认 0（不勾选、不参与计算）。
+        # 预处理：老任务没有这个键 ⇒ 默认 0（不勾选、不参与计算）。
+        # （老任务里的 ``sharpen`` 键已废弃：2026-12-01 删掉该参数，这里不读它。）
         blur = int(default_for(parameters, d, "blur") or 0)
-        sharpen = int(default_for(parameters, d, "sharpen") or 0)
         self.blur_check.setChecked(blur > 0)
-        self.sharpen_check.setChecked(sharpen > 0)
         self.blur_slider.setValue(
             min(max(blur, 1), BLUR_SLIDER_MAX) if blur > 0 else BLUR_DEFAULT_VALUE
         )
-        self.sharpen_slider.setValue(
-            min(max(sharpen, 1), SHARPEN_SLIDER_MAX)
-            if sharpen > 0
-            else SHARPEN_DEFAULT_VALUE
-        )
         self.blur_input.setText(str(self.blur_slider.value()))
-        self.sharpen_input.setText(str(self.sharpen_slider.value()))
         self._sync_preprocess_controls()
         # 后处理（羽化）：老任务没有这个键 ⇒ 默认 0（不勾选）。
         feather = int(default_for(parameters, d, "feather") or 0)

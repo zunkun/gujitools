@@ -258,25 +258,31 @@ def run(ctx) -> None:
        not np.array_equal(global_with, global_without),
        f"差异={int((global_with != global_without).sum())}")
 
-    # ---- 3c. 可选预处理：默认关闭逐像素不变，开启后才改变判定 ----
+    # ---- 3c. 可选预处理：只保留去噪模糊（sharpen 参数 2026-12-01 已删） ----
+    import inspect
+
     base = image_utils.rembg_page(rgb, gray, algorithm="otsu")
-    ok("blur/sharpen 默认 0 时结果与不传参数一致",
+    ok("blur 默认 0 时结果与不传参数一致",
        np.array_equal(
            image_utils.rembg_page(
-               rgb, gray, algorithm="otsu", blur=0, sharpen=0
+               rgb, gray, algorithm="otsu", blur=0
            ),
            base,
        ))
     ok("预处理全关时 preprocess_gray 原样返回（零计算）",
        image_utils.preprocess_gray(gray) is gray)
     blurred = image_utils.rembg_page(rgb, gray, algorithm="otsu", blur=2)
-    sharpened = image_utils.rembg_page(rgb, gray, algorithm="otsu", sharpen=120)
     ok("开启高斯模糊会改变判定结果",
        not np.array_equal(blurred, base),
        f"差异={int((blurred != base).sum())}")
-    ok("开启锐化会改变判定结果",
-       not np.array_equal(sharpened, base),
-       f"差异={int((sharpened != base).sum())}")
+    # 反锐化掩模已删除（用户 2026-12-01 口径：去底色阶段的锐化没有意义）：
+    # 产物像素只有 0/255（type=3 取原灰度），锐化后的细节从不落地，它唯一能
+    # 留下的是把掩码边界向外推——笔画变粗 + 污渍/纸纹被放大。要"字更实"请调
+    # offset 或换局部算法。下面两条钉住"不许悄悄加回来"。
+    ok("preprocess_gray 不再有 sharpen 参数",
+       "sharpen" not in inspect.signature(image_utils.preprocess_gray).parameters)
+    ok("rembg_page 不再有 sharpen 参数",
+       "sharpen" not in inspect.signature(image_utils.rembg_page).parameters)
 
     # ---- 3d. 可选后处理：高斯羽化作用于最终结果（二值/灰度/彩色都生效） ----
     ok("feather 默认 0 时结果与不传参数一致",
@@ -582,22 +588,24 @@ def run(ctx) -> None:
        and not panel.postprocess_section.body.isHidden())
     ok("预处理默认不参与计算",
        panel.get_args().get("blur") == 0
-       and panel.get_args().get("sharpen") == 0)
+       and "sharpen" not in panel.get_args())
     panel.blur_check.setChecked(True)
     pump(ctx.app, times=1)
     ok("勾选去噪模糊后才输出 blur 参数（默认 2）",
        panel.get_args().get("blur") == 2 and panel.blur_slider.isEnabled(),
        str(panel.get_args().get("blur")))
-    panel.sharpen_check.setChecked(True)
+    # 面板上应当**没有**「锐化」这一行（2026-12-01 删除，别再长回来）。
+    ok("预处理分区只剩去噪模糊一行（没有锐化控件）",
+       not hasattr(panel, "sharpen_check")
+       and not hasattr(panel, "sharpen_slider"),
+       "面板仍暴露 sharpen_check/sharpen_slider")
     panel.blur_slider.setValue(5)
     pump(ctx.app, times=1)
-    ok("两项可同时启用且标题摘要同步",
+    ok("标题摘要跟随模糊半径",
        panel.get_args().get("blur") == 5
-       and panel.get_args().get("sharpen") == 100
        and "模糊 5px" in panel.preprocess_section.header.summary.text(),
        panel.preprocess_section.header.summary.text())
     panel.blur_check.setChecked(False)
-    panel.sharpen_check.setChecked(False)
     pump(ctx.app, times=1)
 
     # 后处理（高斯羽化）：作用于现有步骤的**最终结果**，与输出类型无关。
@@ -628,7 +636,7 @@ def run(ctx) -> None:
        and panel.postprocess_section.isHidden()
        and panel.get_args().get("blur") == 0
        and panel.get_args().get("feather") == 0,
-       str({k: panel.get_args().get(k) for k in ("blur", "sharpen", "feather")}))
+       str({k: panel.get_args().get(k) for k in ("blur", "feather")}))
     cfg.advancedRembg.value = True
     panel.blur_check.setChecked(False)
     pump(ctx.app, times=1)
@@ -640,7 +648,8 @@ def run(ctx) -> None:
     )
 
     ok("实时预览参数快照包含预处理/后处理键",
-       {"blur", "sharpen", "feather"} <= set(REMBG_PREVIEW_PARAM_KEYS),
+       {"blur", "feather"} <= set(REMBG_PREVIEW_PARAM_KEYS)
+       and "sharpen" not in REMBG_PREVIEW_PARAM_KEYS,
        str(REMBG_PREVIEW_PARAM_KEYS))
     from PIL import Image as _Image
 

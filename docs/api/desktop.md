@@ -3471,10 +3471,8 @@ print 面板「位置」「文字方向」的固定取值（由 PrintFormMixin �
 | --- | --- |
 | SEAL_AREA_SLIDER_MAX | `2000` |
 | BLUR_SLIDER_MAX | `10` |
-| SHARPEN_SLIDER_MAX | `200` |
 | FEATHER_SLIDER_MAX | `10` |
 | BLUR_DEFAULT_VALUE | `2` |
-| SHARPEN_DEFAULT_VALUE | `100` |
 | FEATHER_DEFAULT_VALUE | `2` |
 | PREPROCESS_CHECK_WIDTH | `92` |
 
@@ -3482,8 +3480,10 @@ print 面板「位置」「文字方向」的固定取值（由 PrintFormMixin �
 
 图片去底色阶段面板：可选预处理 / 算法 / 局部窗口 / type / offset / 印章参数。
 
-高级去底色打开后，面板顶部多「预处理（可选）」（默认展开）：可分别勾选
-去噪模糊 / 锐化，只作用于阈值判定用的灰度图；不勾选时参数为 0，后端跳过。
+高级去底色打开后，面板顶部多「预处理（可选）」（默认展开）：可勾选
+去噪模糊，只作用于阈值判定用的灰度图；不勾选时参数为 0，后端跳过。
+（这里**没有锐化**：产物是二值/原灰度上色，锐化只挪掩码边界，只会让笔画
+变粗并把污渍/纸纹放大，见 ``utils/image_utils.preprocess_gray``。）
 底部多「后处理（可选）」（默认展开）：高斯羽化在二值/灰度/彩色结果之上
 整体再处理一遍，输出处理后的结果。
 

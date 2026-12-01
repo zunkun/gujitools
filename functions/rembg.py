@@ -152,7 +152,6 @@ class RembgFunction(FunctionBase):
         window = self.command_args.get("window", 25)
         k = self.command_args.get("k", 0.2)
         blur = self.command_args.get("blur", 0)
-        sharpen = self.command_args.get("sharpen", 0)
         feather = self.command_args.get("feather", 0)
 
         # 整图去底：阈值算法 + offset + 印章处理全部收在 utils.rembg_page。
@@ -171,7 +170,6 @@ class RembgFunction(FunctionBase):
             seal_area=int(seal_area),
             seal_min_sat=int(seal_min_sat),
             blur=int(blur),
-            sharpen=int(sharpen),
             feather=int(feather),
         )
 

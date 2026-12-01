@@ -161,7 +161,7 @@ class SettingsPage(QWidget):
         self.advanced_rembg_card = SwitchSettingCard(
             FIF.BRIGHTNESS,
             "高级去底色",
-            "在「图片去底色」面板显示「预处理」（去噪模糊/锐化）与"
+            "在「图片去底色」面板显示「预处理」（去噪模糊）与"
             "「后处理」（高斯羽化）；关闭时这两组参数不参与计算",
             configItem=self.cfg.advancedRembg,
             parent=self.feature_group,

@@ -114,7 +114,6 @@ def run(ctx) -> None:
         ("sealarea", image_utils.REMBG_DEFAULT_SEAL_AREA),
         ("sealmin_sat", image_utils.REMBG_DEFAULT_SEAL_MIN_SAT),
         ("blur", image_utils.REMBG_DEFAULT_BLUR),
-        ("sharpen", image_utils.REMBG_DEFAULT_SHARPEN),
         ("feather", image_utils.REMBG_DEFAULT_FEATHER),
     )
     drift = {k: (rembg_spec[k], v) for k, v in pairs if rembg_spec[k] != v}
@@ -130,9 +129,7 @@ def run(ctx) -> None:
        and "window: int = REMBG_DEFAULT_WINDOW" in text_of("utils/image_utils.py")
        and "k: float = REMBG_DEFAULT_K" in text_of("utils/image_utils.py"))
     ok("rembg_page 的预处理默认值也用同一批常量",
-       "blur: int = REMBG_DEFAULT_BLUR" in text_of("utils/image_utils.py")
-       and "sharpen: int = REMBG_DEFAULT_SHARPEN"
-       in text_of("utils/image_utils.py"))
+       "blur: int = REMBG_DEFAULT_BLUR" in text_of("utils/image_utils.py"))
     ok("rembg_page 的后处理默认值也用同一批常量",
        "feather: int = REMBG_DEFAULT_FEATHER"
        in text_of("utils/image_utils.py"))

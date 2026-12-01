@@ -27,10 +27,8 @@ from utils.image_utils import (
     REMBG_DEFAULT_SEAL_AREA,
     REMBG_DEFAULT_SEAL_COLOR,
     REMBG_DEFAULT_SEAL_MIN_SAT,
-    REMBG_DEFAULT_SHARPEN,
     REMBG_DEFAULT_TYPE,
     REMBG_FEATHER_MAX,
-    REMBG_SHARPEN_MAX,
 )
 from utils.rembg_algorithms import (
     ALGORITHM_KEYS,
@@ -257,11 +255,6 @@ def _validate_rembg(args) -> None:
     if blur is not None and not (0 <= int(blur) <= REMBG_BLUR_MAX):
         raise ValueError(
             f"blur 高斯模糊半径取值范围0‑{REMBG_BLUR_MAX}，当前={blur}"
-        )
-    sharpen = args.get("sharpen")
-    if sharpen is not None and not (0 <= int(sharpen) <= REMBG_SHARPEN_MAX):
-        raise ValueError(
-            f"sharpen 锐化强度取值范围0‑{REMBG_SHARPEN_MAX}，当前={sharpen}"
         )
     feather = args.get("feather")
     if feather is not None and not (0 <= int(feather) <= REMBG_FEATHER_MAX):
@@ -601,8 +594,9 @@ COMMAND_SPECS: Dict[str, CommandSpec] = {
             "sealarea": REMBG_DEFAULT_SEAL_AREA,
             "sealmin_sat": REMBG_DEFAULT_SEAL_MIN_SAT,
             # 阈值前的可选预处理：0 = 关闭（默认），保证历史产物不变。
+            # （没有 sharpen：产物是二值/原灰度上色，锐化只挪掩码边界，见
+            #   utils/image_utils.py::preprocess_gray 的说明。）
             "blur": REMBG_DEFAULT_BLUR,
-            "sharpen": REMBG_DEFAULT_SHARPEN,
             # 阈值后的可选高斯羽化：0 = 关闭（默认）。
             "feather": REMBG_DEFAULT_FEATHER,
         },
