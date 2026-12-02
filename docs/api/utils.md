@@ -4,7 +4,7 @@
 
 通用工具函数：几何、排序、图像 IO、PDF、YOLO
 
-覆盖 43 个模块、29 个公开类、234 个公开函数/方法（生成于 2026-11-29）。
+覆盖 44 个模块、35 个公开类、259 个公开函数/方法（生成于 2026-12-02）。
 
 > 生成命令：`python tools/gen_api_docs.py`。签名与说明均直接取自源码，表格中标注 _—_ 表示该符号尚未编写 docstring。
 
@@ -40,6 +40,7 @@
 | [`utils.page_layout.vertical`](#utilspage_layoutvertical) | 0 | 7 |
 | [`utils.path_utils`](#utilspath_utils) | 0 | 3 |
 | [`utils.pdf_draw`](#utilspdf_draw) | 1 | 9 |
+| [`utils.pdf_extract.backend`](#utilspdf_extractbackend) | 6 | 25 |
 | [`utils.pdf_extract.constants`](#utilspdf_extractconstants) | 0 | 0 |
 | [`utils.pdf_extract.djvu`](#utilspdf_extractdjvu) | 0 | 1 |
 | [`utils.pdf_extract.extract`](#utilspdf_extractextract) | 0 | 6 |
@@ -2785,6 +2786,143 @@ PDF → 图片的部分在 `utils/pdf_extract.py`。
 
 ---
 
+## `utils.pdf_extract.backend`
+
+源码：[`utils/pdf_extract/backend.py`](../../utils/pdf_extract/backend.py)
+
+PDF 渲染后端：用 pypdfium2 提供最小的 fitz 风格接口。
+
+生产代码不再依赖 PyMuPDF。本模块只包裹 ``pypdfium2``，把现有提取/预览逻辑
+需要的几个动作（页尺寸、旋转、裁切框、注释、可见文字、矢量绘制、整页渲染、
+内嵌图抽取）映射到 PDFium 的公开 API：
+
+- 页尺寸 / 裁切框 / 旋转：``PdfPage.get_size/get_cropbox/get_mediabox/get_rotation``
+  （与 MuPDF 的 ``page.rect/cropbox/mediabox/rotation`` 口径一致，旋转页的宽高
+  已交换）；
+- 整页渲染：``PdfPage.render``（``rev_byteorder`` 得到 RGB，白底、含注释）；
+- 内嵌图：``PdfImage.get_data/get_filters/get_bitmap``。JPEG/JPX 直接返回码流
+  字节，其余简单压缩流经 PDFium 解码成 PNG；
+- 可见文字 / 矢量绘制 / 注释：遍历 pageobject + 少量 raw API。
+
+⚠️ 所有对外对象都只是**轻量包装**：``Document`` 持有 ``PdfDocument``，``Page``
+持有 ``PdfPage``。请在使用完 ``Page`` 后调用 ``page.close()``（PDFium 的页
+对象不会随文档关闭自动回收全部解码缓冲）。
+
+⚠️ ``pypdfium2`` 在函数内惰性导入：``utils.pdf_extract`` 被 CLI/GUI 启动路径
+间接导入，不希望为了「导入一个包」就加载 pdfium.dll。
+
+### `class Rect`
+
+与 ``fitz.Rect`` 对齐的最小矩形（左上/右下或 PDF 的左下/右上皆可）。
+
+#### 方法
+
+| 方法 | 说明 |
+| --- | --- |
+| `__init__(x0=0.0, y0=0.0, x1=0.0, y1=0.0)` | — |
+| `width() -> float` | — |
+| `height() -> float` | — |
+
+### `class Matrix`
+
+与 ``fitz.Matrix`` 对齐的最小缩放矩阵（只用 a/d）。
+
+#### 方法
+
+| 方法 | 说明 |
+| --- | --- |
+| `__init__(a=1.0, b=0.0, c=0.0, d=1.0, e=0.0, f=0.0)` | — |
+
+### `class Pixmap`
+
+整页渲染结果：RGB 紧凑字节 + 宽高（可再编码成 jpg/png）。
+
+#### 方法
+
+| 方法 | 说明 |
+| --- | --- |
+| `__init__(width: int, height: int, samples: bytes, mode: str='RGB')` | — |
+| `to_pil()` | — |
+| `tobytes(fmt: str='png', jpg_quality: int=95) -> bytes` | 按格式编码成字节（与 MuPDF ``Pixmap.tobytes`` 用法一致）。 |
+
+### `class ImageRef`
+
+内嵌图引用：包住 PDFium 的 ``PdfImage``，供 ``Document.extract_image`` 使用。
+
+#### 方法
+
+| 方法 | 说明 |
+| --- | --- |
+| `__init__(image)` | — |
+
+### `class Page`
+
+一页 PDF（包装 ``pypdfium2.PdfPage``）。
+
+#### 方法
+
+| 方法 | 说明 |
+| --- | --- |
+| `__init__(doc: 'Document', index: int)` | — |
+| `rect() -> Rect` | — |
+| `rotation() -> int` | — |
+| `cropbox() -> Rect` | — |
+| `mediabox() -> Rect` | — |
+| `get_pixmap(matrix: Matrix \| None=None, alpha: bool=False) -> Pixmap` | 整页渲染成 RGB。``alpha`` 仅为对齐旧调用签名，恒输出白底 RGB。 |
+| `get_images(full: bool=False)` | 内嵌图列表，形状对齐 ``fitz.Page.get_images(full=True)``。 |
+| `get_texttrace()` | 可见/不可见文字对象；``type==3`` 表示不可见（不产生像素）。 |
+| `get_drawings()` | 页面上的矢量绘制（路径/渐变）。非空即视为"有可见内容"。 |
+| `annots()` | 页面注释（``/Link`` 无外观，可被 quick 忽略）。 |
+| `close() -> None` | — |
+
+##### `get_images(full: bool=False)`
+
+内嵌图列表，形状对齐 ``fitz.Page.get_images(full=True)``。
+
+每项为 ``(ImageRef, smask, width, height, bpc, colorspace, alt, name,
+filter, referencer)``；现有调用只用到 ``[0]``（引用）与 ``[1]``（SMask）。
+PDFium 不暴露 SMask，且现有 quick 判定**并未使用**该位，这里恒为 0。
+
+##### `get_texttrace()`
+
+可见/不可见文字对象；``type==3`` 表示不可见（不产生像素）。
+
+PDFium 的文字渲染模式：3（不填充不描边）与 7（仅裁剪）都不产生像素，
+其余一律按可见文字处理（宁可回退整页渲染，也别漏掉可见内容）。
+
+### `class Document`
+
+一个 PDF 文档（包装 ``pypdfium2.PdfDocument``）。
+
+#### 方法
+
+| 方法 | 说明 |
+| --- | --- |
+| `__init__(path)` | — |
+| `page_count() -> int` | — |
+| `load_page(index: int) -> Page` | — |
+| `extract_image(ref: ImageRef) -> dict` | 抽出一张内嵌图，返回 ``{"ext", "width", "height", "image"}``。 |
+| `close() -> None` | — |
+
+##### `extract_image(ref: ImageRef) -> dict`
+
+抽出一张内嵌图，返回 ``{"ext", "width", "height", "image"}``。
+
+与 MuPDF ``Document.extract_image`` 的口径对齐：
+
+- JPEG（DCTDecode）/ JPX（JPXDecode）返回**原始码流字节**，不做重编码；
+- 只经过简单压缩（Flate/LZW/...）的图由 PDFium 解码成 PNG；
+- CCITT / JBIG2 等 PDFium 能画但 PIL 未必能解的格式，报出扩展名但
+  ``image`` 为空——调用方（quick）会因「非 jpg/png」回退整页渲染。
+
+### 模块函数
+
+| 函数 | 说明 |
+| --- | --- |
+| `is_available() -> bool` | 本机是否装了 pypdfium2（自测/排障用）。 |
+
+---
+
 ## `utils.pdf_extract.constants`
 
 源码：[`utils/pdf_extract/constants.py`](../../utils/pdf_extract/constants.py)
@@ -2797,7 +2935,6 @@ PDF → 图片的部分在 `utils/pdf_extract.py`。
 
 | 名称 | 值 |
 | --- | --- |
-| JPX_REDUCE_MIN_COVERAGE | `0.9` |
 | QUICK_MIN_COVERAGE | `0.9` |
 | MAX_OUTPUT_WIDTH_PX | `6000` |
 | WIDE_PAGE_PT | `3000` |
@@ -2877,17 +3014,13 @@ DjVu 后端：djvu-rs 逐页解码（页面自带原生分辨率，不套 PDF �
 CLI（`extract_pdf_optimized`）与 GUI（`run_extract_stage`）共用这一份并发
 实现——GUI 曾经直接调 `process_page_batch` 串行跑全部页，是提取慢的主因。
 
-⚠️ 2026-09-28：并发后端从 `ThreadPoolExecutor` 换成 `ProcessPoolExecutor`。
-起因是「第一步 extract 变慢 + 界面卡」，实测（本机 6 物理核，102 页 jpx
-扫描件，见 .workbuddy/memory/2026-09-28.md）：
-
-- **线程对 PyMuPDF 渲染完全无效**：`get_pixmap` 期间持有 GIL，纯渲染
-  1→4→6 线程只有 1.15×（1085/942/972 ms/页）；端到端 4 线程与单线程持平，
-  6 线程占满物理核还把 GUI 拖卡（**这是"页面卡"的直接原因**）；
-- 同一份活交给 4 个**进程**：**1.79 页/秒 vs 0.96（1.86×）**——GIL 不再共享。
+⚠️ 并发后端是 `ProcessPoolExecutor`（历史原因：旧渲染引擎 PyMuPDF 在
+`get_pixmap` 期间持 GIL，线程池实测只有 1.15×，还把 GUI 拖卡）。换成
+PDFium 后渲染在 C 层执行、不再长期占 GIL，但**多进程仍是更稳的选择**：
+单页解码的峰值内存与崩溃都被隔离在子进程里，且实测吞吐不低于线程池。
 
 代价与约束：
-- 每个子进程要各自 `fitz.open`（Document 不可 pickle），结果再 pickle 回父进程，
+- 每个子进程要各自 `Document(...)`（Document 不可 pickle），结果再 pickle 回父进程，
   因此**只有批次多于 1 批**才开池：单批（≤ batch_size 页）开池会被 ~0.8s 的
   进程启动开销吃回去；
 - 所有 `print` / `reporter` / `progress` 都由**父进程**做（见 `_report_batch`），

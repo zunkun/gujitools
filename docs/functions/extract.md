@@ -54,7 +54,7 @@ else:
 渲染 zoom = max(上面算出的 zoom, dpi / 72)   # 仍受 6000px 封顶
 ```
 
-原因是 PDF 的页面单位是 pt（1pt = 1/72 inch），PyMuPDF 在 zoom=1 时把 1pt
+原因是 PDF 的页面单位是 pt（1pt = 1/72 inch），渲染器在 zoom=1 时把 1pt
 渲染成 1px —— 也就是 72 DPI。古籍扫描件不受影响（走内嵌图，分辨率由扫描件
 决定），但**普通矢量 PDF**没有内嵌图，只能整页渲染，zoom=1 就只有 72 DPI，
 去底色后再打回 PDF 必然发虚。补到 300 DPI 后 A4 约 2480×3509，足够打印。
@@ -85,7 +85,7 @@ DjVu 走 **djvu-rs**（纯 Rust 解码，`pip install djvu-rs`，无需安装 Dj
 2. 本页**只有一张**内嵌图；
 3. 页面上**没有其他可见内容**：无可见文字（不可见 OCR 文字层不算）、无矢量
    绘制、无注释（`/Link` 链接除外）、无旋转、无裁切框、图片铺满整页；
-4. 内嵌格式是 **jpg/png**（或可降档解码的 jpx/jp2，按目标分辨率只解所需小波层）；
+4. 内嵌格式是 **jpg/png**（jpx/jp2、jbig2、CCITT 等一律降级整页渲染）；
 5. 内嵌图像素 **不低于整页渲染尺寸的 90%**（`QUICK_MIN_COVERAGE`）——
    否则是低清缩略图/装饰图，取它只会更糊。
 
@@ -101,7 +101,7 @@ DjVu 走 **djvu-rs**（纯 Rust 解码，`pip install djvu-rs`，无需安装 Dj
 ℹ️  quick：12/12 页降级整页渲染（内嵌格式 .jpx（非 jpg/png，解码重编码不划算） ×12）
 ```
 
-**标准模式（quick=False）**：始终用 PyMuPDF 渲染整页。
+**标准模式（quick=False）**：始终用 PDFium 渲染整页。
 
 - JPEG: quality=95, subsampling=0
 - PNG: 无损
@@ -116,8 +116,8 @@ DjVu 走 **djvu-rs**（纯 Rust 解码，`pip install djvu-rs`，无需安装 Dj
   （GUI 曾经直接调 `process_page_batch()` 串行跑全部页，是提取慢的主因）
 
 实测加速（12 页、JPEG 扫描件）：单线程 0.54s → 8 线程 0.28s（约 1.9x）。
-注意 **JP2/JBIG2 压缩的 PDF 基本吃不到并行收益** —— 瓶颈在解码器本身且是串行的，
-此时提升主要来自 quick 直拷或降级判断，而不是加线程。
+注意 **JP2/JBIG2 压缩的 PDF 并行收益较小** —— 瓶颈在单页解码本身，
+此时提升主要来自多进程并行，而不是 quick 直拷（这些格式只会降级渲染）。
 
 ## 参数说明
 
@@ -162,7 +162,7 @@ DjVu 走 **djvu-rs**（纯 Rust 解码，`pip install djvu-rs`，无需安装 Dj
   ├─ 遍历找到所有 PDF / DjVu
   │
   ├─ 对每个源文件:
-  │   ├─ 打开文档，获取总页数（PDF→PyMuPDF，DjVu→djvu-rs）
+  │   ├─ 打开文档，获取总页数（PDF→PDFium，DjVu→djvu-rs）
   │   ├─ 解析页码（--pages 或 --start/--end）
   │   ├─ 计算实际缩放因子（限制 6000px；PDF 整页渲染还兜 300 DPI 下限）
   │   ├─ 切分批次

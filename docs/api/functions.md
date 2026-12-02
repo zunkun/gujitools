@@ -4,7 +4,7 @@
 
 图像处理功能模块：GUI 与 CLI 共用同一套算法
 
-覆盖 15 个模块、12 个公开类、49 个公开函数/方法（生成于 2026-11-29）。
+覆盖 15 个模块、12 个公开类、49 个公开函数/方法（生成于 2026-12-02）。
 
 > 生成命令：`python tools/gen_api_docs.py`。签名与说明均直接取自源码，表格中标注 _—_ 表示该符号尚未编写 docstring。
 
@@ -49,7 +49,7 @@ File: functions/__init__.py
 通过 `get_function(command, command_args)` 工厂方法获取对应实例。
 
 加载策略:
-- 各功能类延迟加载，`get_function('extract')` 只导入 extract.py（仅需 pymupdf/PIL），
+- 各功能类延迟加载，`get_function('extract')` 只导入 extract.py（仅需 pypdfium2/PIL），
   不会触发 crop.py 的 cv2 依赖。这使得 `guji extract` 在未安装 cv2 的环境也能运行。
 
 ### 模块函数

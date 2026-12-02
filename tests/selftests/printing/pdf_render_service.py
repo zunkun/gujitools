@@ -11,7 +11,7 @@
 
 断言线：
 
-1. **语义不变**：出进程渲出来的 JPEG 与"进程内直接 get_pixmap"**逐字节相同**
+1. **语义不变**：出进程渲出来的 JPEG 与"进程内同一后端渲染"**逐字节相同**
    （缩略图/大图/提取三处的参数口径没有被改动）；
 2. **真的出进程**：默认模式下 ``mode == "proc"`` 且 ``fallbacks == 0``；
 3. **单页失败不炸整批**：越界页返回空字节，同批其它页照常；
@@ -34,15 +34,22 @@ TITLE = "PDF 渲染出进程（GUI 不被冻）"
 
 
 def _inproc_render(pdf: Path, page: int, edge: int, quality: int) -> bytes:
-    """**旧实现**的渲染口径（本进程直接 get_pixmap），用来对齐字节。"""
-    import pymupdf as fitz
+    """**进程内**渲染口径（与子进程同一后端、同一参数），用来对齐字节。
 
-    document = fitz.open(str(pdf))
+    出进程只改变执行位置，不该改变像素与编码参数——两边逐字节一致才算
+    "语义没有变化"。
+    """
+    from utils.pdf_extract.backend import Document, Matrix
+
+    document = Document(str(pdf))
     try:
         loaded = document.load_page(page)
-        rect = loaded.rect
-        scale = edge / max(rect.width, rect.height)
-        pixmap = loaded.get_pixmap(matrix=fitz.Matrix(scale, scale), alpha=False)
+        try:
+            rect = loaded.rect
+            scale = edge / max(rect.width, rect.height)
+            pixmap = loaded.get_pixmap(matrix=Matrix(scale, scale), alpha=False)
+        finally:
+            loaded.close()
         return pixmap.tobytes("jpg", jpg_quality=quality)
     finally:
         document.close()
@@ -101,7 +108,7 @@ def run(ctx) -> None:
 
     # ---- 2. 语义不变（与旧实现逐字节相同）----
     old = _inproc_render(pdf, 1, 256, 70)
-    ok("渲染服务：与旧实现的 JPEG 逐字节一致", data == old,
+    ok("渲染服务：与进程内渲染的 JPEG 逐字节一致", data == old,
        f"new={len(data)}B old={len(old)}B")
 
     # ---- 3. 真的出进程 ----
@@ -237,7 +244,7 @@ def run(ctx) -> None:
        center.red() > 150 and center.green() < 90,
        f"rgb=({center.red()},{center.green()},{center.blue()})")
 
-    # ---- 8c. JPX 快速通道（OpenJPEG 按需降分辨率，实测 5 倍）----
+    # ---- 8c. JPX（JPEG2000）页：PDFium 直接整页渲染（无 OpenJPEG 子进程）----
     import io as _io
 
     from PIL import Image, ImageDraw
@@ -256,70 +263,41 @@ def run(ctx) -> None:
     _page.insert_image(_page.rect, stream=jpx_buf.getvalue())
     _doc.save(str(jpx_pdf))
     _doc.close()
-    _probe = _fitz.open(str(jpx_pdf))
-    _filter = _probe[0].get_images(full=True)[0][8]
+
+    from utils.pdf_extract.backend import Document as _BackendDocument
+
+    _probe = _BackendDocument(str(jpx_pdf))
+    _images = _probe.load_page(0).get_images(full=True)
+    _filter = _images[0][8] if _images else ""
     _probe.close()
     ok("JPX 用例夹具：内嵌图确实是 JPXDecode（没被重编码）",
        _filter == "JPXDecode", _filter)
+    ok("JPX：页数可读", svc.page_count(jpx_pdf) == 1, str(svc.page_count(jpx_pdf)))
 
-    ok("JPX 快速通道：目标过大时不启用（交给 MuPDF）",
-       svc._child_jpx_thumb(jpx_pdf, 0, 4096, 70, "jpg") == b""
-       and svc.JPX_FAST_MAX_EDGE < 4096)
-    ok("JPX 快速通道：要原始分辨率时不启用",
-       svc._child_jpx_thumb(jpx_pdf, 0, 0, 70, "jpg") == b"")
+    fast = svc.render_jpeg(jpx_pdf, 0, 256, 70)
+    fast_image = QImage.fromData(fast)
+    ok("JPX：缩略图出图且最长边 = 256",
+       bool(fast) and max(fast_image.width(), fast_image.height()) == 256,
+       f"{fast_image.width()}x{fast_image.height()}")
+    # 画的是横线：缩下来仍应是"有内容"的图，不是全白/全黑
+    mid = fast_image.pixelColor(fast_image.width() // 2,
+                                fast_image.height() // 2)
+    ok("JPX：画面有内容（不是空白图）", mid.value() < 250, f"value={mid.value()}")
+    ok("JPX：出进程与进程内渲染逐字节一致",
+       fast == _inproc_render(jpx_pdf, 0, 256, 70),
+       f"{len(fast)}B")
 
-    if svc.jpx_fast_available():
-        fast = svc._child_jpx_thumb(jpx_pdf, 0, 256, 70, "jpg")
-        fast_image = QImage.fromData(fast)
-        ok("JPX 快速通道：出图且最长边 = 256（走 OpenJPEG 降分辨率）",
-           bool(fast) and max(fast_image.width(), fast_image.height()) == 256,
-           f"{fast_image.width()}x{fast_image.height()}")
-        # 画的是横线：缩下来仍应是"有内容"的图，不是全白/全黑
-        mid = fast_image.pixelColor(fast_image.width() // 2,
-                                    fast_image.height() // 2)
-        ok("JPX 快速通道：画面有内容（不是空白图）",
-           mid.value() < 250, f"value={mid.value()}")
-        from desktop.workers.pdf_render_service import jpx as _svc_jpx
-
-        saved = _svc_jpx._OPJ_PATH
-        _svc_jpx._OPJ_PATH = None
-        try:
-            ok("JPX 快速通道：没有 OpenJPEG 时返回空（回落 MuPDF）",
-               svc._child_jpx_thumb(jpx_pdf, 0, 256, 70, "jpg") == b"")
-            fallback_pdf = svc._child_render_jpeg(jpx_pdf, 0, 256, 70, "jpg")
-        finally:
-            _svc_jpx._OPJ_PATH = saved
-        ok("JPX 快速通道：回落路径仍能出图",
-           bool(fallback_pdf) and not QImage.fromData(fallback_pdf).isNull())
-    else:
-        print("  [SKIP] 本机没有 opj_decompress，跳过 JPX 快速通道的正向断言")
-        ok("JPX 快速通道：没有解码器时照常出图（MuPDF）",
-           bool(svc._child_render_jpeg(jpx_pdf, 0, 256, 70, "jpg")))
-
-    # ---- 8d. opj 子进程不许弹黑窗 ----
-    # 用户 2026-11-22 报「导入 PDF 时大量黑色命令行弹窗一闪而过」：``opj_decompress``
-    # 是**控制台程序**，而每渲一页缩略图就起一次；父进程没有控制台时（打包版
-    # ``guji-desktop.exe`` 是 windowed）Windows 每次都会新开一个黑窗，一本 24 页的
-    # 首屏就是二十多个窗口接连闪烁。判据落在**启动参数**上——本机没装 OpenJPEG 时
-    # 真实调用根本不发生（8c 已 SKIP），不能靠它兜；替身替换 ``subprocess.run`` 会
-    # 波及本测试其余代码（实测：删除守卫内部也调它），所以判据收敛到唯一入口。
-    from desktop.workers.pdf_render_service import jpx as _jpx
-
-    kwargs = _jpx.opj_run_kwargs()
-    ok("opj 子进程：stdout/stderr 走管道（capture_output）",
-       kwargs.get("capture_output") is True)
-    ok("opj 子进程：有超时兜底（不会卡死渲染线程）",
-       float(kwargs.get("timeout") or 0) > 0, str(kwargs.get("timeout")))
-    if os.name == "nt":
-        ok("opj 子进程：带 CREATE_NO_WINDOW（windowed 版不再闪黑窗）",
-           bool(int(kwargs.get("creationflags") or 0) & 0x08000000),
-           f"creationflags={kwargs.get('creationflags')}")
-    else:
-        ok("opj 子进程：非 Windows 不传 creationflags",
-           "creationflags" not in kwargs)
-    jpx_src = code_of("desktop/workers/pdf_render_service/jpx.py")
-    ok("opj 子进程：启动时真的用了这份参数（不许另写一份）",
-       jpx_src.count("opj_run_kwargs") >= 2, f"出现 {jpx_src.count('opj_run_kwargs')} 次")
+    # quick 提取遇到 JPX 必须降级整页渲染（JPX 不在直拷白名单里），但产物仍完整
+    jpx_out = tmp / "extract_jpx"
+    result = svc.extract_page(jpx_pdf, 0, jpx_out, zoom=1, ext="jpg",
+                              quick=True, dpi=72)
+    target = Path(str(result.get("path") or ""))
+    ok("JPX：quick 提取仍然出图（降级整页渲染）",
+       bool(result.get("ok")) and target.is_file() and target.stat().st_size > 0,
+       str(result))
+    ok("JPX：提取尺寸与整页渲染口径一致（432×576）",
+       (int(result.get("w") or 0), int(result.get("h") or 0)) == (432, 576),
+       f"{result.get('w')}x{result.get('h')}")
 
     # ---- 9. 「正在填缓存」的在场标记：查看器不重复渲整本 ----
     from desktop.components.viewers.pdf_viewer import PdfViewerWidget

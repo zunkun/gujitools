@@ -40,7 +40,7 @@ python cli.py --help
 
 | 依赖                   | 用途          | 命令                                  |
 | ---------------------- | ------------- | ------------------------------------- |
-| PyMuPDF                | PDF 渲染      | extract                               |
+| pypdfium2              | PDF 渲染      | extract                               |
 | PyYAML                 | YAML 配置读取 | run                                   |
 | Pillow                 | 图像读写      | 所有图像命令（含 detect --save 标注） |
 | opencv-python-headless | 图像处理      | detect / rembg / crop / cropremove    |

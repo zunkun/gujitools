@@ -54,15 +54,16 @@ def run_exe(exe: Path, args: list[str], timeout: int = 900):
 
 
 def make_pdf(path: Path, pages: int = 2) -> None:
-    """用 PyMuPDF 造一个每页带一行文字的极简 PDF。"""
-    import pymupdf
+    """用 pypdfium2 造一个极简多页 PDF（只验证渲染/落盘链路，不依赖 PyMuPDF）。"""
+    import pypdfium2 as pdfium
 
-    doc = pymupdf.open()
-    for i in range(pages):
-        page = doc.new_page()
-        page.insert_text((72, 160), f"smoke page {i + 1}", fontsize=28)
-    doc.save(str(path))
-    doc.close()
+    doc = pdfium.PdfDocument.new()
+    try:
+        for _ in range(pages):
+            doc.new_page(595, 842)
+        doc.save(str(path))
+    finally:
+        doc.close()
 
 
 def main() -> int:

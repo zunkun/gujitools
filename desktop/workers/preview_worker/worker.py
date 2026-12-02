@@ -106,7 +106,7 @@ class PreviewWorker(QObject):
         """按构造参数渲染单页大图或批量页缩略图，发出 finished/thumbnail_ready。"""
         try:
             # PDF 与 DjVu 都按「按页渲染」处理（渲染服务内部分派到
-            # PyMuPDF / djvu-rs）；图片文件仍旧直接解码。
+            # PDFium / djvu-rs）；图片文件仍旧直接解码。
             source_is_document = is_source_document(self.path)
             if source_is_document and self.thumbnails:
                 self._render_all_thumbnails()

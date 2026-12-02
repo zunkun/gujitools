@@ -1,27 +1,20 @@
 # -*- coding: utf-8 -*-
-"""PDF 页渲染**出进程**（GUI 进程里只发请求，不碰 PyMuPDF 的像素）。
+"""PDF 页渲染**出进程**（GUI 进程里只发请求，不碰 PDFium 的像素）。
 
-## 为什么必须搬到子进程
+## 为什么仍然出进程
 
-PyMuPDF 的 ``page.get_pixmap()`` 在**整段解码期间持有 GIL**，而且扫描古籍常见
-的内嵌格式是 **JPX（JPEG2000）**：
+旧渲染引擎 PyMuPDF 的 ``page.get_pixmap()`` 在**整段解码期间持有 GIL**，扫描
+古籍常见的 **JPX（JPEG2000）** 一页要 ~850ms，GUI 线程拿不到一次时间片。
 
-=====  =========================  ===================  ============
-内嵌格式  内嵌图尺寸                 渲一张 256px 缩略图     备注
-=====  =========================  ===================  ============
-JPX    4285×5736（本仓样例书）      **~850 ms**          解码按像素线性增长
-JPX    1280×2688                  ~190 ms
-Flate  702×1360                   ~11 ms
-=====  =========================  ===================  ============
+现在渲染换成 PDFium（``utils.pdf_extract.backend``）：JPX 缩略图约 20ms、
+整页 300 DPI 约 0.47s，且渲染调用在 C 层执行、不再长期占 GIL。但**渲染仍然
+留在子进程**：
 
-这 850ms 里 GUI 线程**拿不到一次时间片**（实测：另一线程 1ms 心跳被拖成
-800~970ms 一整块）。于是"导入后生成整本缩略图"＝一本 28 页的书把界面冻成
-28 个 0.85 秒的卡顿块，用户感知就是「创建任务卡、进详情卡、切缩略图卡」。
+- 单页大图（2480×3509 RGB ≈ 26MB）的解码缓冲被隔离在子进程，主进程内存不涨；
+- PDFium 遇到畸形 PDF 的崩溃不会带走 GUI；
+- 多子进程可以真并行（本模块默认按 CPU 数开 2~3 个），吞吐不低于线程池。
 
-单飞锁（``render_lock``）只能把**并发**压平，压不掉**单次**的 850ms——线程
-方案对 PyMuPDF 渲染没有任何加速（见 ``utils.pdf_extract.render_pages_parallel``
-的实测：6 线程仅 1.15×）。唯一出路是**换进程**：GIL 不共享，GUI 一次都不冻，
-而且多个子进程可以真并行（本模块默认按 CPU 数开 2~3 个）。
+单飞锁（``render_lock``）只用于子进程池不可用时的进程内兜底，把并发压平。
 
 ## 用法
 
@@ -41,7 +34,7 @@ Flate  702×1360                   ~11 ms
 
 ``GUJI_PDF_RENDER=inproc`` 可强制关闭出进程（排障 / 单测用）。
 
-⚠️ 2026-11-22 起拆成子包（constants / child / jpx / thumbs / pool / inproc /
+⚠️ 2026-11-22 起拆成子包（constants / child / thumbs / pool / inproc /
 api）。本 ``__init__`` 只做重导出：既有 ``from desktop.workers.pdf_render_service
 import X`` 全部不变；子模块之间不要反过来导入本包（会形成循环）。
 """
@@ -69,18 +62,10 @@ from .constants import (
     CALL_TIMEOUT_S,
     ENV_MODE,
     EXTRACT_WORKERS,
-    JPX_FAST_MAX_EDGE,
-    JPX_FAST_MIN_REDUCE,
     MAX_WORKERS,
     POOL_FAILURE_LIMIT,
 )
 from .inproc import _inproc_render_jpeg
-from .jpx import (
-    _child_jpx_thumb,
-    _resolve_opj,
-    _run_opj_thumb,
-    jpx_fast_available,
-)
 from .pool import (
     _NoPool,
     _call,
@@ -102,10 +87,8 @@ from .thumbs import _thumb_from_page_image
 __all__ = [
     "ENV_MODE",
     "EXTRACT_WORKERS",
-    "JPX_FAST_MAX_EDGE",
     "extract_page",
     "offloaded",
-    "jpx_fast_available",
     "page_count",
     "prewarm",
     "render_jpeg",

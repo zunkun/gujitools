@@ -14,7 +14,7 @@
 
 3. **批量渲染** (`extract.process_page_batch` / `extract.render_pages_parallel`
    / `extract.extract_pdf_optimized`)
-   使用 PyMuPDF (fitz) 渲染页面，支持两种模式：
+   使用 pypdfium2（PDFium）渲染页面，支持两种模式：
    - quick=True：优先取 PDF 内嵌图片（**自适应**，不满足条件自动降级整页渲染）；
    - quick=False：直接渲染页面为高质量图片。
 
@@ -22,9 +22,13 @@
    像素不低于整页渲染尺寸」才走快路径，否则降级。这样 jp2/jbig2/CCITT 压缩、
    一页多图、内嵌缩略图这三类情况不会"为了快而变慢或变糊"。
 
-   ⚠️ 并发后端是**多进程**（`ProcessPoolExecutor`），不是线程：PyMuPDF 的
-   `get_pixmap` 期间持有 GIL，线程池对渲染**零加速**（实测 6 线程仅 1.15×，
-   还把 GUI 拖卡）。详见 `extract.render_pages_parallel` 的说明。
+   渲染与内嵌图读取统一走 `backend.py`（pypdfium2 / PDFium）。JPX 页不再走
+   额外解码通道：PDFium 的整页渲染本身按目标分辨率解码，比再用 OpenJPEG
+   降档更快。
+
+   ⚠️ 并发后端是**多进程**（`ProcessPoolExecutor`），不是线程：单页解码的
+   峰值内存与崩溃都被隔离在子进程里，且历史实测吞吐不低于线程池。详见
+   `extract.render_pages_parallel` 的说明。
 
 4. **目录遍历** (`extract.run_on_input_directory`)
    支持输入为单个 PDF/DjVu 文件或包含多个 PDF/DjVu 的目录。
@@ -34,7 +38,7 @@
    DjVu 是扫描位图，页面自带原生分辨率，因此**不套 PDF 的 DPI 下限**：
    目标尺寸 = 原生像素 × zoom，仍受 6000px 宽度封顶。
 
-依赖: PyMuPDF (pymupdf)、djvu-rs、Pillow (PIL)。
+依赖: pypdfium2（PDFium）、djvu-rs、Pillow (PIL)。
 绘制辅助（字体注册 / 竖排文字 / 左右页判定）在 `utils/pdf_draw.py`。
 
 ⚠️ 本 ``__init__`` 只做重导出：既有 ``from utils.pdf_extract import X`` 全部不变，
@@ -45,8 +49,6 @@ from utils.pdf_extract.constants import (
     DEFAULT_RENDER_DPI,
     DJVU_EXTS,
     IGNORABLE_ANNOT_TYPES,
-    JPX_REDUCE_MIN_COVERAGE,
-    JPX_SOURCE_EXTS,
     MAX_OUTPUT_WIDTH_PX,
     QUICK_MIN_COVERAGE,
     QUICK_SOURCE_EXTS,
@@ -68,12 +70,6 @@ from utils.pdf_extract.extract import (
     render_pages_parallel,
     run_on_input_directory,
 )
-from utils.pdf_extract.jpx import (
-    _decode_jpx_stream,
-    _jpx_page_source,
-    _jpx_reduce_level,
-    _render_jpx_page,
-)
 from utils.pdf_extract.pages import (
     calculate_zoom,
     is_djvu_path,
@@ -92,7 +88,6 @@ from utils.pdf_extract.render import (
     _render_page,
     _report_batch,
     _save_pil,
-    _shrink_mupdf_store,
     report_image_size,
 )
 
@@ -100,8 +95,6 @@ __all__ = [
     "DEFAULT_RENDER_DPI",
     "DJVU_EXTS",
     "IGNORABLE_ANNOT_TYPES",
-    "JPX_REDUCE_MIN_COVERAGE",
-    "JPX_SOURCE_EXTS",
     "MAX_OUTPUT_WIDTH_PX",
     "QUICK_MIN_COVERAGE",
     "QUICK_SOURCE_EXTS",
