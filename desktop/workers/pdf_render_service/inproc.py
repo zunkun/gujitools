@@ -11,7 +11,7 @@ def _inproc_render_jpeg(pdf_path: str, page_index: int, edge: int,
                         pages_dir: str | None = None) -> bytes:
     """进程内渲染（降级路径）：与子进程那份**逐字一致**，只是持单飞锁。
 
-    锁是必须的：PyMuPDF 不是线程安全的，而这条路上仍可能有别的线程在渲。
+    锁是必须的：PDFium 的文档/页对象不是线程安全的，而这条路上仍可能有别的线程在渲。
 
     ⚠️ ``pages_dir`` 必须收下并透传（2026-10-24）：``render_jpegs`` /
     ``render_stream`` 的 spec 是 6 元组，少了这个参数就是

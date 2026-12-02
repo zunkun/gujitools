@@ -6,12 +6,11 @@ from __future__ import annotations
 import io as _io
 from pathlib import Path
 
-from .jpx import _child_jpx_thumb
 from .thumbs import _thumb_from_page_image
 
 
 def _is_djvu(path) -> bool:
-    """源文件是不是 DjVu（预览/页数都走 djvu-rs 而不是 MuPDF）。"""
+    """源文件是不是 DjVu（预览/页数都走 djvu-rs 而不是 PDF 渲染）。"""
     return Path(str(path)).suffix.lower() in (".djvu", ".djv")
 
 
@@ -62,28 +61,27 @@ def _child_render_jpeg(pdf_path: str, page_index: int, edge: int,
     的 ``longest_edge=0`` 语义一致）。
 
     ``pages_dir``：**已提取的整页图目录**（``stages/extract``）。命中就用那张
-    JPEG 缩（21ms），不再回 PDF 解 JPX（~850ms）——"提取之后还得等缩略图"
-    就是缺了这一步。图读不出来时静默回落到源文件渲染。
+    JPEG 缩（21ms），不再回源文件解码——"提取之后还得等缩略图"就是缺了这一步。
+    图读不出来时静默回落到源文件渲染。
     """
     if pages_dir:
-        data = _thumb_from_page_image(pages_dir, page_index, edge, quality,fmt)
+        data = _thumb_from_page_image(pages_dir, page_index, edge, quality, fmt)
         if data:
             return data
     if _is_djvu(pdf_path):
         return _child_djvu_render_jpeg(pdf_path, page_index, edge, quality, fmt)
-    # JPX 快速通道：按需降分辨率解码（161ms vs MuPDF 871ms，见模块说明）
-    data = _child_jpx_thumb(pdf_path, page_index, edge, quality, fmt)
-    if data:
-        return data
-    import pymupdf as fitz
+    from utils.pdf_extract.backend import Document, Matrix
 
-    document = fitz.open(str(pdf_path))
+    document = Document(str(pdf_path))
     try:
         page = document.load_page(int(page_index))
-        rect = page.rect
-        longest = max(rect.width, rect.height) or 1.0
-        scale = (float(edge) / longest) if edge else 1.0
-        pixmap = page.get_pixmap(matrix=fitz.Matrix(scale, scale), alpha=False)
+        try:
+            rect = page.rect
+            longest = max(rect.width, rect.height) or 1.0
+            scale = (float(edge) / longest) if edge else 1.0
+            pixmap = page.get_pixmap(matrix=Matrix(scale, scale), alpha=False)
+        finally:
+            page.close()
         if fmt in ("jpg", "jpeg"):
             return pixmap.tobytes("jpg", jpg_quality=int(quality))
         return pixmap.tobytes(fmt)
@@ -101,9 +99,9 @@ def _child_page_count(pdf_path: str) -> int:
             return int(document.page_count())
         finally:
             document = None
-    import pymupdf as fitz
+    from utils.pdf_extract.backend import Document
 
-    document = fitz.open(str(pdf_path))
+    document = Document(str(pdf_path))
     try:
         return int(document.page_count)
     finally:
@@ -135,7 +133,7 @@ def _child_extract_page(pdf_path: str, page_index: int, out_dir: str,
 
 
 def _child_warmup() -> bool:
-    """子进程预热：把 pymupdf 的 import 提前做掉（首张缩略图不用等它）。"""
-    import pymupdf  # noqa: F401 - 纯粹为了在子进程里完成导入
+    """子进程预热：把 pypdfium2 的 import 提前做掉（首张缩略图不用等它）。"""
+    import pypdfium2  # noqa: F401 - 纯粹为了在子进程里完成导入
 
     return True

@@ -6,9 +6,41 @@
 
 import os
 import sys
+from pathlib import Path
 
 # Windows + Anaconda 环境常见 OpenMP 运行时重复，默认兜底放行
 os.environ.setdefault("KMP_DUPLICATE_LIB_OK", "TRUE")
+
+
+def _purge_stale_qt_runtime() -> None:
+    """删除覆盖安装/解压升级后残留的旧版 Qt 运行库（仅打包环境）。
+
+    旧版产物把 ``Qt6*.dll`` / ``pyside6.abi3.dll`` / ``shiboken6.abi3.dll``
+    放在 ``_internal/PySide6/``、``_internal/shiboken6/`` 下，新版统一放在
+    ``_internal/`` 根。Inno 与解压覆盖都只覆盖同名文件，不删旧位置的文件；
+    残留的旧 DLL 会被优先加载，与新 ``QtCore.pyd`` 的绑定版本不匹配，启动即报::
+
+        ImportError: DLL load failed while importing QtCore: 找不到指定的程序
+
+    判据：根目录同名文件存在，则子目录里的副本必是旧版残留（新版布局不会
+    两处都放）。只在 ``sys._MEIPASS`` 存在（frozen）时执行，源码运行不受影响。
+    """
+    base = getattr(sys, "_MEIPASS", None)
+    if not base:
+        return
+    internal = Path(base)
+    for sub in ("PySide6", "shiboken6"):
+        folder = internal / sub
+        if not folder.is_dir():
+            continue
+        for stale in folder.glob("*.dll"):
+            if not (internal / stale.name).is_file():
+                continue
+            try:
+                stale.unlink()
+            except OSError:
+                # 文件被占用时删不掉（例如旧进程还在跑），忽略即可
+                pass
 
 
 def _prepare_gui_startup() -> None:
@@ -90,6 +122,9 @@ def main() -> int:
     # 常驻服务进程自己更不需要这个开关。
     os.environ.setdefault("GUJI_YOLO_REQUIRE_SERVICE", "1")
 
+    # ⚠️ 必须在 import desktop.app（第一条 PySide6 导入）之前跑：
+    #    混在 _internal/PySide6 下的旧 Qt DLL 会让这一步直接 ImportError。
+    _purge_stale_qt_runtime()
     _prepare_gui_startup()
 
     from desktop.app import main as app_main

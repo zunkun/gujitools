@@ -103,6 +103,5 @@ def _render_djvu_batch_in_worker(payload: tuple) -> dict:
         "pages": pages,
         "reasons": {},
         "fallback": 0,
-        "jpx_fast": 0,
         "quick_direct": 0,
     }

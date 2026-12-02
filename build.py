@@ -131,7 +131,7 @@ def install_build_dependencies(conda_exe, project_root):
             # ⚠️ 探针里的包清单必须覆盖 requirements.txt 的全部运行时依赖：
             # 自检通过会**直接 return**，后面的 pip install 一次都不跑。
             # 曾经漏掉 markdown → 已有环境永远装不上它，手册在打包后静默退化。
-            "import importlib.metadata as metadata; import cv2, PyInstaller, onnxruntime, yaml, fpdf, PySide6, qfluentwidgets, markdown; has_full_opencv=any(d.metadata['Name'].lower() == 'opencv-python' for d in metadata.distributions()); raise SystemExit(has_full_opencv)",
+            "import importlib.metadata as metadata; import cv2, PyInstaller, onnxruntime, yaml, fpdf, PySide6, qfluentwidgets, markdown, pypdfium2; has_full_opencv=any(d.metadata['Name'].lower() == 'opencv-python' for d in metadata.distributions()); raise SystemExit(has_full_opencv)",
         ],
         check=False,
     )
@@ -279,27 +279,10 @@ def ensure_build_environment(project_root):
     raise SystemExit(result.returncode)
 
 
-#: 删除中途失败时残留目录的后缀（下次构建开头会再扫一次）
-_DELETING_SUFFIX = ".deleting"
-
-#: 小目录才允许直接删除的文件数阈值。2026-11-27 实测本机保护改为按
-#: 「每轮 50 次删除」计数，逐文件 os.remove 到 50 个照样被掐死；因此大目录
-#: 一律走 gio trash 整体移走，不再逐文件删。阈值取 40，留并发余量。
+#: 小目录才允许直接删除的文件数阈值。大目录优先走系统回收站（Linux 的
+#: gio trash：一次操作、不逐文件删），没有 gio（Windows）时直接 rmtree。
+#: 阈值取 40，留并发余量。
 _BULK_DELETE_THRESHOLD = 40
-
-
-def _rmtree_guard_friendly(staging: Path) -> bool:
-    """只删小目录（<= 阈值个文件）；大目录交给 gio trash，不逐文件删。"""
-    total = 0
-    for _dirpath, _dirs, files in os.walk(staging):
-        total += len(files)
-        if total > _BULK_DELETE_THRESHOLD:
-            break
-    if total > _BULK_DELETE_THRESHOLD:
-        print(f"   ⚠️ {staging.name} 有 {total} 个文件，不逐文件删（交回收站）")
-        return False
-    shutil.rmtree(staging, ignore_errors=True)
-    return not staging.exists()
 
 
 def _path_file_count(path: Path) -> int:
@@ -336,49 +319,24 @@ def remove_tree(path: Path, label: str | None = None) -> bool:
 
     ``label`` 只影响日志里怎么称呼它。
 
-    ⚠️ **大目录走系统回收站**（2026-11-27）：本机保护现在按「每轮 50 次删除」
-    计数，逐文件 ``os.remove`` 到 50 个也会被掐死（连 build.py 清理旧 build/
-    都被拦）。文件数超过阈值时改用 ``gio trash`` 整体移走：一次操作、路径立刻
-    消失、不触发计数。没有 gio 时退化为改名到 ``*.deleting`` 并告警，**绝不
-    中断构建**。小目录（<=40 文件）仍直接 rmtree，快且不触发保护。
+    大目录优先用系统回收站整体移走（Linux 的 ``gio trash``：一次操作、
+    不触发「每轮 50 次删除」的批量保护）。没有 gio（Windows）或回收站
+    不可用时直接 ``rmtree``——**不再改名成 ``*.deleting`` 留在项目里**。
+    删除失败只告警，绝不中断构建。
     """
     if not path.exists():
         return False
 
     shown = label or f"旧 {path.name}/"
-    if _path_file_count(path) > _BULK_DELETE_THRESHOLD:
-        if _trash_path(path, shown):
-            return True
-        stamp = time.strftime("%H%M%S")
-        staging = path.with_name(f"{path.name}{_DELETING_SUFFIX}_{stamp}")
-        try:
-            os.replace(str(path), str(staging))
-            print(f"   ⚠️ {shown} 已改名到 {staging.name}，但未能删除（继续构建）")
-        except OSError as exc:
-            print(f"   ⚠️ {shown} 清理失败（继续构建）: {exc}")
-        return False
-
-    # 小目录：先 rename 再删，避免 PyInstaller 撞上半删状态。
-    staging = path.with_name(f"{path.name}{_DELETING_SUFFIX}")
-    try:
-        if staging.exists():
-            if not _rmtree_guard_friendly(staging):
-                _trash_path(staging, f"上次残留 {staging.name}")
-        if staging.exists():
-            print(f"   ⚠️ {shown} 上次残留删不掉，跳过清理（继续构建）")
-            return False
-        os.replace(str(path), str(staging))
-    except OSError as exc:
-        print(f"   ⚠️ {shown} 改名失败，跳过清理（继续构建）: {exc}")
-        return False
-
-    if _rmtree_guard_friendly(staging):
-        print(f"   🗑️  {shown} 已删除")
+    if _path_file_count(path) > _BULK_DELETE_THRESHOLD and _trash_path(path, shown):
         return True
-    if _trash_path(staging, shown):
-        return True
-    print(f"   ⚠️ {shown} 未删干净，残留 {staging}（继续构建）")
-    return False
+
+    shutil.rmtree(path, ignore_errors=True)
+    if path.exists():
+        print(f"   ⚠️ {shown} 未删干净（继续构建）: {path}")
+        return False
+    print(f"   🗑️  {shown} 已删除")
+    return True
 
 
 def stage_out(path: Path, staging: Path, anchor: Path | None = None) -> bool:
@@ -493,10 +451,7 @@ def main():
     print(f"项目版本: {VERSION}")
 
     # 删掉旧产物（guji.spec 是构建输入，不动它）
-    # ⚠️ 大目录走回收站、不因删除失败中断构建：详见 remove_tree()。
-    for stale in sorted(project_root.glob("*.deleting")):
-        if stale.is_dir():
-            _trash_path(stale, f"旧残留 {stale.name}")
+    # ⚠️ 删除失败只告警、不中断构建：详见 remove_tree()。
     for target in [project_root / "build", project_root / "dist"]:
         remove_tree(target)
 

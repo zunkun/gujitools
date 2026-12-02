@@ -4,7 +4,7 @@
 
 桌面端：GUI 主进程、worker 子进程、存储、界面系统
 
-覆盖 374 个模块、325 个公开类、1624 个公开函数/方法（生成于 2026-12-02）。
+覆盖 373 个模块、325 个公开类、1622 个公开函数/方法（生成于 2026-12-02）。
 
 > 生成命令：`python tools/gen_api_docs.py`。签名与说明均直接取自源码，表格中标注 _—_ 表示该符号尚未编写 docstring。
 
@@ -369,7 +369,6 @@
 | [`desktop.workers.imposition_worker`](#desktopworkersimposition_worker) | 2 | 4 |
 | [`desktop.workers.pdf_render_service.api`](#desktopworkerspdf_render_serviceapi) | 0 | 6 |
 | [`desktop.workers.pdf_render_service.constants`](#desktopworkerspdf_render_serviceconstants) | 0 | 0 |
-| [`desktop.workers.pdf_render_service.jpx`](#desktopworkerspdf_render_servicejpx) | 0 | 2 |
 | [`desktop.workers.pdf_render_service.pool`](#desktopworkerspdf_render_servicepool) | 0 | 5 |
 | [`desktop.workers.preview_worker.compose`](#desktopworkerspreview_workercompose) | 0 | 3 |
 | [`desktop.workers.preview_worker.constants`](#desktopworkerspreview_workerconstants) | 0 | 0 |
@@ -20278,7 +20277,7 @@ doc 为拼版文档；out_dir 为目标目录（stages/imposition）。
 
 **后台**把子进程池拉起来并预热（进任务详情页时调一次，幂等）。
 
-为什么需要：首次建池 + 每个子进程 import pymupdf 约 1.5s。不预热的话，
+为什么需要：首次建池 + 每个子进程 import pypdfium2 约 1s。不预热的话，
 这笔钱会落在"用户看到的第一张缩略图"上（进详情页先愣 1.5 秒）；预热之后
 它和页面构建并行，用户感知不到。
 
@@ -20301,42 +20300,6 @@ doc 为拼版文档；out_dir 为目标目录（stages/imposition）。
 | CALL_TIMEOUT_S | `60.0` |
 | EXTRACT_WORKERS | `1` |
 | POOL_FAILURE_LIMIT | `3` |
-| JPX_FAST_MAX_EDGE | `512` |
-| JPX_FAST_MIN_REDUCE | `2` |
-
----
-
-## `desktop.workers.pdf_render_service.jpx`
-
-源码：[`desktop/workers/pdf_render_service/jpx.py`](../../desktop/workers/pdf_render_service/jpx.py)
-
-JPX 快速通道：用 OpenJPEG 按需降分辨率解码（比 MuPDF 快 5 倍）。
-
-### 模块常量
-
-| 名称 | 值 |
-| --- | --- |
-| _OPJ_PATH | `False` |
-
-### 模块函数
-
-| 函数 | 说明 |
-| --- | --- |
-| `jpx_fast_available() -> bool` | 本机有没有可用的 OpenJPEG 解码器（自测/排障用）。 |
-| `opj_run_kwargs() -> dict` | ``opj_decompress`` 的启动参数——**唯一决定"会不会闪黑窗"的地方**。 |
-
-#### `opj_run_kwargs() -> dict`
-
-``opj_decompress`` 的启动参数——**唯一决定"会不会闪黑窗"的地方**。
-
-⚠️ ``CREATE_NO_WINDOW`` 不能省（2026-11-22 用户报「导入 PDF 时大量黑色命令行
-弹窗一闪而过」）：``opj_decompress`` 是控制台程序，而**每渲一页缩略图就要起
-一次**。父进程若有控制台（源码版从终端跑）子进程就继承、看不见；但打包版
-``guji-desktop.exe`` 是 windowed、**没有控制台**，于是每次调用都由 Windows
-新开一个黑窗——导入一本书的首屏（24 页）就是二十多个窗口接连闪烁。
-
-加了标志只是不建窗口：stdout/stderr 仍是管道（``capture_output``），解码结果
-与"缺失即回落 MuPDF"的降级路径都不受影响。
 
 ---
 
@@ -20637,7 +20600,7 @@ GIL，界面直接冻住（2026-09-25 实测）。
 
 源码：[`desktop/workers/render_lock.py`](../../desktop/workers/render_lock.py)
 
-PDF 页渲染的**单飞锁**：全进程同一时刻只允许一个 PyMuPDF 页渲染。
+PDF 页渲染的**单飞锁**：全进程同一时刻只允许一个 PDFium 页渲染。
 
 ⚠️ 现状（2026-10-21 起）：渲染已经**搬到子进程**（``pdf_render_service``），
 这把锁现在只保护"**进程内兜底**"那条路——子进程池起不来、或

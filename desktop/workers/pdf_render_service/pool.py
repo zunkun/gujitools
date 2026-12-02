@@ -65,7 +65,7 @@ def _mp_context():
     Windows 上 ``multiprocessing`` **只有** spawn（新解释器 + 不继承句柄），
     所以同一份代码在那边一直没事——这就是"为什么 Windows 没这个毛病"。
 
-    代价：每个 worker 首次要重新 import（含 pymupdf），约 0.3~1.5s；``prewarm()``
+    代价：每个 worker 首次要重新 import（含 pypdfium2），约 0.3~1.5s；``prewarm()``
     本来就是为这笔开销准备的。将来若要换 ``forkserver``：它在程序**早期**
     （还没有 Qt 线程时）才 fork，同样不会抄到后来的 fd，但要注意预加载模块。
     """

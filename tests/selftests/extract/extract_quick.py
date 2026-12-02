@@ -60,9 +60,8 @@ def run(ctx) -> None:
     import tempfile
     from pathlib import Path
 
-    import pymupdf as fitz
-
     from tests.selftests._context import ok
+    from utils.pdf_extract.backend import Document
     from utils.pdf_utils import (
         QUICK_MIN_COVERAGE,
         _embedded_page_image,
@@ -75,38 +74,42 @@ def run(ctx) -> None:
 
     # ---- 1. 判定层：_embedded_page_image 的三种降级 ----
     single = _make_pdf(tmp / "single.pdf", jpg)
-    doc = fitz.open(single)
+    doc = Document(single)
     page = doc.load_page(0)
     info, why = _embedded_page_image(doc, page, page.rect, "jpg", 1.0)
     ok("单张 jpg 内嵌图可取", info is not None, str(why))
     ok("可取时原因为空", why is None, str(why))
+    page.close()
     doc.close()
 
     multi = _make_pdf(tmp / "multi.pdf", jpg, per_page=2)
-    doc = fitz.open(multi)
+    doc = Document(multi)
+    page = doc.load_page(0)
     # 注意：断言详情别打印 info —— 它含整张图的字节，会让失败输出爆炸
-    info, why = _embedded_page_image(doc, doc.load_page(0), doc.load_page(0).rect,
-                                     "jpg", 1.0)
+    info, why = _embedded_page_image(doc, page, page.rect, "jpg", 1.0)
     ok("一页多图降级", info is None, f"info={'非空' if info else 'None'}")
     ok("多图降级原因说明张数", why is not None and "2 张图" in why, str(why))
+    page.close()
     doc.close()
 
     jp2pdf = _make_pdf(tmp / "jp2.pdf", jp2)
-    doc = fitz.open(jp2pdf)
-    info, why = _embedded_page_image(doc, doc.load_page(0), doc.load_page(0).rect,
-                                     "jpg", 1.0)
+    doc = Document(jp2pdf)
+    page = doc.load_page(0)
+    info, why = _embedded_page_image(doc, page, page.rect, "jpg", 1.0)
     ok("jp2/jpx 内嵌降级", info is None, f"info={'非空' if info else 'None'}")
     ok("非 jpg/png 原因点明格式", why is not None and "非 jpg/png" in why, str(why))
+    page.close()
     doc.close()
 
     # 低清缩略图：120x90 远小于 595x842 的渲染尺寸
     thumb = _jpg_bytes(120, 90)
     lowres = _make_pdf(tmp / "lowres.pdf", thumb)
-    doc = fitz.open(lowres)
-    info, why = _embedded_page_image(doc, doc.load_page(0), doc.load_page(0).rect,
-                                     "jpg", 1.0)
+    doc = Document(lowres)
+    page = doc.load_page(0)
+    info, why = _embedded_page_image(doc, page, page.rect, "jpg", 1.0)
     ok("低清内嵌图降级", info is None, f"info={'非空' if info else 'None'}")
     ok("低清原因说明尺寸", why is not None and "小于渲染尺寸" in why, str(why))
+    page.close()
     doc.close()
 
     # 覆盖率阈值必须落在 (0, 1]，否则判定会退化成"永远/永不降级"
@@ -133,7 +136,7 @@ def run(ctx) -> None:
     ok("jpg 直拷未重编码", produced == jpg,
        f"产出 {len(produced)}B vs 源 {len(jpg)}B")
 
-    # ---- 3b. JPX 快通道：整页一张 JPX 时直接解码流，但尺寸必须跟 zoom/dpi 走 ----
+    # ---- 3b. JPX 页：不再有独立解码快通道，统一走 PDFium 整页渲染 ----
     import threading
 
     from PIL import Image
@@ -145,25 +148,25 @@ def run(ctx) -> None:
                               progress=progress, **kwargs)
         return progress
 
-    out = tmp / "out_jpx_fast"
+    out = tmp / "out_jpx"
     out.mkdir()
-    # ⚠️ 用 dpi=72 让目标(595×842)明显小于原生(1600×2400)：快通道只在
-    #    "能降档"时启用（降不下档交给 MuPDF 更快、更省内存）。
+    # JPX 不在 QUICK_SOURCE_EXTS 里：quick 判定必然降级整页渲染
     progress = _run(jp2pdf, [0, 1, 2], out, dpi=72)
-    ok("JPX 快通道：全部页直接解码流（跳过整页渲染）",
-       progress.get("jpx_fast") == 3, str(progress))
+    ok("JPX：quick 不直拷（降级整页渲染）",
+       progress.get("quick_direct") == 0 and progress.get("fallback") == 3,
+       str(progress))
     with Image.open(out / "1.jpg") as image:
-        fast_size = image.size
+        jpx_size = image.size
 
-    # 自适应解析结果必须与整页渲染**逐尺寸一致**（zoom/dpi 语义不能丢）
+    # 降级结果必须与显式 quick=False 渲染**逐尺寸一致**
     out_ref = tmp / "out_jpx_ref"
     out_ref.mkdir()
     render_pages_parallel(jp2pdf, [0], str(out_ref), 1, "jpg", quick=False,
                           workers=1, batch_size=1, dpi=72)
     with Image.open(out_ref / "1.jpg") as image:
         ref_size = image.size
-    ok("JPX 快通道：输出尺寸与整页渲染一致", fast_size == ref_size,
-       f"{fast_size} vs {ref_size}")
+    ok("JPX：输出尺寸与整页渲染一致", jpx_size == ref_size,
+       f"{jpx_size} vs {ref_size}")
 
     # zoom 必须生效：dpi=72 时 zoom 说了算（595×842 → 1190×1684）
     out_zoom = tmp / "out_jpx_zoom"
@@ -172,10 +175,12 @@ def run(ctx) -> None:
                           workers=1, batch_size=1, dpi=72)
     with Image.open(out_zoom / "1.jpg") as image:
         zoom_size = image.size
-    ok("JPX 快通道：zoom 生效", abs(zoom_size[0] - 1190) <= 2
+    ok("JPX：zoom 生效", abs(zoom_size[0] - 1190) <= 2
        and abs(zoom_size[1] - 1684) <= 2, str(zoom_size))
 
-    # 旋转页 / 一页多图：不许走快通道（会丢旋转、丢其它内容）
+    # 旋转页：PDFium 渲染按旋转后的尺寸出图（842×595）
+    import pymupdf as fitz
+
     rotated = tmp / "rotated.pdf"
     doc = fitz.open()
     page = doc.new_page(width=595, height=842)
@@ -186,14 +191,20 @@ def run(ctx) -> None:
     doc.close()
     out_rot = tmp / "out_jpx_rot"
     out_rot.mkdir()
-    ok("JPX 快通道：旋转页自动回退整页渲染",
-       _run(rotated, [0], out_rot, dpi=300).get("jpx_fast") == 0)
+    render_pages_parallel(rotated, [0], str(out_rot), 1, "jpg", quick=True,
+                          workers=1, batch_size=1, dpi=72)
+    with Image.open(out_rot / "1.jpg") as image:
+        rot_size = image.size
+    ok("JPX：旋转页按旋转后尺寸渲染", rot_size == (842, 595), str(rot_size))
 
     multi_jp2 = _make_pdf(tmp / "multi_jp2.pdf", jp2, per_page=2)
     out_multi = tmp / "out_jpx_multi"
     out_multi.mkdir()
-    ok("JPX 快通道：一页多图自动回退整页渲染",
-       _run(multi_jp2, [0, 1, 2], out_multi, dpi=300).get("jpx_fast") == 0)
+    render_pages_parallel(multi_jp2, [0, 1, 2], str(out_multi), 1, "jpg",
+                          quick=True, workers=1, batch_size=3, dpi=72)
+    ok("JPX：一页多图同样出图（一页一图）",
+       len(sorted(out_multi.glob("*.jpg"))) == 3,
+       str([p.name for p in sorted(out_multi.glob("*.jpg"))]))
 
     # ---- 3c. 纯扫描页守卫：有可见内容就必须回退整页渲染 ----
     def _scan_page(name, *, text=False, invisible=False, highlight=False,

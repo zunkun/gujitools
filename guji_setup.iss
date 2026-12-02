@@ -76,6 +76,13 @@ Type: files; Name: "{autodesktop}\guji古籍工具.lnk"
 ; 它已经不在 [Files] 的载荷里，Inno 不会替你删，于是旧版升级后
 ; {app} 里会永久留着一个旧 EXE，旧快捷方式还照样能启动它（跑的是老版本）。
 Type: files; Name: "{app}\guji-gui.exe"
+; ⚠️ 覆盖安装/同版本重装必须先清空 _internal：新旧两版的 PySide6 布局不同
+; （旧版 Qt6*.dll 在 _internal\PySide6，新版统一在 _internal 根），Inno 只覆盖
+; 同名文件、不删新载荷里没有的旧文件。残留的旧 Qt 运行库会被优先加载，与新
+; QtCore.pyd 版本不匹配，启动即报
+;   ImportError: DLL load failed while importing QtCore: 找不到指定的程序
+; 载荷会完整重建 _internal，整目录清掉最省事也最彻底。
+Type: filesandordirs; Name: "{app}\_internal"
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}"

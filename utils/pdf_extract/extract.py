@@ -36,9 +36,9 @@ def document_page_count(path) -> int:
     """源文件（PDF / DjVu）总页数。"""
     if is_djvu_path(path):
         return djvu_page_count(path)
-    import pymupdf as fitz
+    from utils.pdf_extract.backend import Document
 
-    document = fitz.open(str(path))
+    document = Document(str(path))
     try:
         return int(document.page_count)
     finally:
@@ -154,17 +154,13 @@ def render_pages_parallel(
     CLI（`extract_pdf_optimized`）与 GUI（`run_extract_stage`）共用这一份并发
     实现——GUI 曾经直接调 `process_page_batch` 串行跑全部页，是提取慢的主因。
 
-    ⚠️ 2026-09-28：并发后端从 `ThreadPoolExecutor` 换成 `ProcessPoolExecutor`。
-    起因是「第一步 extract 变慢 + 界面卡」，实测（本机 6 物理核，102 页 jpx
-    扫描件，见 .workbuddy/memory/2026-09-28.md）：
-
-    - **线程对 PyMuPDF 渲染完全无效**：`get_pixmap` 期间持有 GIL，纯渲染
-      1→4→6 线程只有 1.15×（1085/942/972 ms/页）；端到端 4 线程与单线程持平，
-      6 线程占满物理核还把 GUI 拖卡（**这是"页面卡"的直接原因**）；
-    - 同一份活交给 4 个**进程**：**1.79 页/秒 vs 0.96（1.86×）**——GIL 不再共享。
+    ⚠️ 并发后端是 `ProcessPoolExecutor`（历史原因：旧渲染引擎 PyMuPDF 在
+    `get_pixmap` 期间持 GIL，线程池实测只有 1.15×，还把 GUI 拖卡）。换成
+    PDFium 后渲染在 C 层执行、不再长期占 GIL，但**多进程仍是更稳的选择**：
+    单页解码的峰值内存与崩溃都被隔离在子进程里，且实测吞吐不低于线程池。
 
     代价与约束：
-    - 每个子进程要各自 `fitz.open`（Document 不可 pickle），结果再 pickle 回父进程，
+    - 每个子进程要各自 `Document(...)`（Document 不可 pickle），结果再 pickle 回父进程，
       因此**只有批次多于 1 批**才开池：单批（≤ batch_size 页）开池会被 ~0.8s 的
       进程启动开销吃回去；
     - 所有 `print` / `reporter` / `progress` 都由**父进程**做（见 `_report_batch`），
@@ -181,11 +177,10 @@ def render_pages_parallel(
         progress = {"lock": threading.Lock(), "done": 0, "total": len(page_indices)}
     progress.setdefault("reasons", {})
     progress.setdefault("fallback", 0)
-    progress.setdefault("jpx_fast", 0)
     progress.setdefault("quick_direct", 0)
 
     page_indices = [int(i) for i in page_indices]
-    # 子进程执行体：按源文件后缀分派（PDF → PyMuPDF，DjVu → djvu-rs）
+    # 子进程执行体：按源文件后缀分派（PDF → PDFium，DjVu → djvu-rs）
     worker = _render_batch_dispatch
     batches = [
         page_indices[i : i + batch_size]
@@ -230,16 +225,10 @@ def render_pages_parallel(
     for batch in batches[done_batches:]:
         _consume(worker(_payload(batch)))
 
-    # quick 是 PDF 专属概念（内嵌图直拷 / JPX 通道）；DjVu 每页都真解码，
+    # quick 是 PDF 专属概念（内嵌图直拷）；DjVu 每页都真解码，
     # 打这些统计只会误导（"0 页直取内嵌图"并不代表有问题）。
     if quick and not is_djvu_path(pdf_path):
-        jpx_fast = int(progress.get("jpx_fast") or 0)
         quick_direct = int(progress.get("quick_direct") or 0)
-        if jpx_fast:
-            print(
-                f"ℹ️  quick：{jpx_fast}/{len(page_indices)} 页直接解 JPX 码流"
-                "（跳过整页渲染）"
-            )
         reasons: dict = progress.get("reasons") or {}
         fallback = progress.get("fallback", 0)
         if fallback:
@@ -247,9 +236,9 @@ def render_pages_parallel(
                 f"{k} ×{v}" for k, v in sorted(reasons.items(), key=lambda kv: -kv[1])
             )
             print(f"ℹ️  quick：{fallback}/{len(page_indices)} 页降级整页渲染（{detail}）")
-        elif quick_direct + jpx_fast == len(page_indices):
+        elif quick_direct == len(page_indices):
             print(f"ℹ️  quick：全部 {len(page_indices)} 页直接取内嵌图")
-        elif not quick_direct and not jpx_fast:
+        elif not quick_direct:
             # 一页都没直取、也没有降级原因：说明 zoom≠1，自动模式没参与判断
             print(f"ℹ️  quick：zoom={zoom}≠1，全部页按整页渲染")
     return [results_by_idx.get(i, False) for i in page_indices]
@@ -314,15 +303,21 @@ def extract_pdf_optimized(
                 print(f"❌ 打开 DjVu 失败: {e}")
                 return False
         else:
+            from utils.pdf_extract.backend import Document
+
             try:
-                import pymupdf as fitz
+                doc = Document(pdf_path)
             except ImportError:
+                print("❌ 依赖缺失: pypdfium2 未安装。请运行: pip install pypdfium2")
                 return False
-            doc = fitz.open(pdf_path)
             try:
                 total_pages = len(doc)
                 # 用首页宽度计算实际缩放因子（空文档会在这里抛，保持原有失败语义）
-                page_width = doc.load_page(0).rect.width
+                page = doc.load_page(0)
+                try:
+                    page_width = page.rect.width
+                finally:
+                    page.close()
             finally:
                 doc.close()
             actual_zoom = render_zoom(page_width, zoom, dpi)

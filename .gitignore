@@ -65,11 +65,5 @@ desktop/static/manual.html
 
 _*/
 
-# 构建产物待删区（改名删除的 dist，绝不能进仓库：含 200MB 安装包）
-/dist.deleting/
-
-build.*/
-dist.*/
-
 # GitHub Pages 本地预览产物（tools/build_manual_site.py 默认输出）
 _site/

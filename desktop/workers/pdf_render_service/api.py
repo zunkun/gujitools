@@ -72,7 +72,7 @@ def render_jpegs(pdf_path, pages, edge: int, quality: int = 70,
     try:
         results = [bytes(chunk) for chunk in pool.map(_child_render_safe, specs)]
         if results and not any(results):
-            # ⚠️ **整批全空**是"子进程环境坏了"（缺 DLL / pymupdf 导不进来），
+            # ⚠️ **整批全空**是"子进程环境坏了"（缺 DLL / pypdfium2 导不进来），
             #    不是"这几页恰好都坏"。必须抛出去走进程内兜底，否则调用方
             #    会把一本正经的书当"渲染成功但一张都没有"——静默丢图。
             raise RuntimeError("子进程整批渲染为空（子进程环境异常）")
@@ -139,9 +139,9 @@ def page_count(pdf_path) -> int:
         return int(_call(_child_page_count, str(pdf_path)))
     except _NoPool:
         _fallback_count()
-        import pymupdf as fitz
+        from utils.pdf_extract.backend import Document
 
-        document = fitz.open(str(pdf_path))
+        document = Document(str(pdf_path))
         try:
             return int(document.page_count)
         finally:
@@ -174,7 +174,7 @@ def extract_page(pdf_path, page_index: int, out_dir, zoom: float = 1,
 def prewarm() -> None:
     """**后台**把子进程池拉起来并预热（进任务详情页时调一次，幂等）。
 
-    为什么需要：首次建池 + 每个子进程 import pymupdf 约 1.5s。不预热的话，
+    为什么需要：首次建池 + 每个子进程 import pypdfium2 约 1s。不预热的话，
     这笔钱会落在"用户看到的第一张缩略图"上（进详情页先愣 1.5 秒）；预热之后
     它和页面构建并行，用户感知不到。
 

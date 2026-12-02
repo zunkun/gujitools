@@ -291,7 +291,7 @@ class TaskPagesMixin:
         """把 PDF 渲染子进程池预热一次（幂等；失败无害）。
 
         ⚠️ 延迟导入：``pdf_render_service`` 在**首次真要渲染**时才 import
-        pymupdf 相关的东西，这里只碰它的池（不影响启动路径的导入量）。
+        PDF 渲染相关的东西，这里只碰它的池（不影响启动路径的导入量）。
         """
         if self._render_prewarmed:
             return

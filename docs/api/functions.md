@@ -49,7 +49,7 @@ File: functions/__init__.py
 通过 `get_function(command, command_args)` 工厂方法获取对应实例。
 
 加载策略:
-- 各功能类延迟加载，`get_function('extract')` 只导入 extract.py（仅需 pymupdf/PIL），
+- 各功能类延迟加载，`get_function('extract')` 只导入 extract.py（仅需 pypdfium2/PIL），
   不会触发 crop.py 的 cv2 依赖。这使得 `guji extract` 在未安装 cv2 的环境也能运行。
 
 ### 模块函数
