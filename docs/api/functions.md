@@ -4,7 +4,7 @@
 
 图像处理功能模块：GUI 与 CLI 共用同一套算法
 
-覆盖 15 个模块、12 个公开类、49 个公开函数/方法（生成于 2026-12-01）。
+覆盖 15 个模块、12 个公开类、49 个公开函数/方法（生成于 2026-12-02）。
 
 > 生成命令：`python tools/gen_api_docs.py`。签名与说明均直接取自源码，表格中标注 _—_ 表示该符号尚未编写 docstring。
 
@@ -49,7 +49,7 @@ File: functions/__init__.py
 通过 `get_function(command, command_args)` 工厂方法获取对应实例。
 
 加载策略:
-- 各功能类延迟加载，`get_function('extract')` 只导入 extract.py（仅需 pymupdf/PIL），
+- 各功能类延迟加载，`get_function('extract')` 只导入 extract.py（仅需 pypdfium2/PIL），
   不会触发 crop.py 的 cv2 依赖。这使得 `guji extract` 在未安装 cv2 的环境也能运行。
 
 ### 模块函数
@@ -228,7 +228,7 @@ detect + 裁剪 + 去底色`，两者都通过本模块拿框，而不是各自�
 `utils.detect_content_boxes`。GUI 的 detect 阶段同样复用这里，因此
 「CLI 与 desktop 用同一套算法、只是参数不同」在检测这一步也成立。
 
-**两类内容框**（模型 `static/weights/` 下当前生效的 `bookcontent*.pt`，两类对一页互斥）：
+**两类内容框**（模型 `static/weights/` 下当前生效的 `bookcontent*.onnx`，两类对一页互斥）：
 - `harfcontent`（半幅，原 `bookcontent` 改名）：双栏排版中的一栏，一页最多
   左右两个框 → 检测结果落在 `PageBoxes.left` / `PageBoxes.right`；
 - `fullcontent`（整幅）：整页只有一个内容区 → 落在 `PageBoxes.full`，
@@ -337,7 +337,7 @@ GUI detect 阶段当中间步骤），开启时把标注图（框 + 坐标文字
 `detect_page_content_by_path`——优先交给常驻 YOLO 服务（服务自己读图、
 模型全局只加载一次），服务不可用时它自己在本进程内加载一次单例即可
 （`utils.load_yolo_model()` 本身就有双重检查锁）。早先构造期就
-`load_yolo_model()` 会让每一次"服务可用"的检测白付 5 秒。
+`load_yolo_model()` 会让每一次"服务可用"的检测白付一次加载开销（ONNX CPU 约 0.3 秒）。
 
 ##### `execute() -> dict`
 
@@ -418,7 +418,7 @@ GUI detect 阶段当中间步骤），开启时把标注图（框 + 坐标文字
   引入服务之前**完全一致**（最坏就是慢那几秒）。
 
 ⚠️ ``GUJI_YOLO_REQUIRE_SERVICE=1`` 时**不回落**：服务没走成就抛
-``RuntimeError``。那是 GUI 主进程的保护（torch 不许进界面进程）。
+``RuntimeError``。那是 GUI 主进程的保护（onnxruntime 不许进界面进程）。
 
 ⚠️ 与 `detect_page_content` 的分工：那个是**算法入口**（吃 ndarray，
 crop/GUI 都靠它保证框一致，不要绕过）；本函数是**取图方式的选择**，
@@ -781,7 +781,7 @@ ctx 通过参数传递（而非 self 实例变量），保证 ThreadPoolExecutor
 
 ## 为什么需要它
 
-frozen 打包下 `import torch` + 首次 `YOLO(weights)` 要 **约 5.4 秒**，desktop 侧
+frozen 打包下首次 `onnxruntime.InferenceSession` + 预热约 **0.3 秒**，desktop 侧
 不常驻的话，每次点「检测」都要重付。把模型搬进独立常驻进程，desktop 的多次
 执行只加载一次。
 
@@ -793,8 +793,8 @@ frozen 打包下 `import torch` + 首次 `YOLO(weights)` 要 **约 5.4 秒**，d
    一两百毫秒可忽略。
 2. **失败一律回落**。连不上 / 握手失败 / 超时 / 协议错 / 服务报错 → 客户端返回
    `None`，调用方在本进程内加载模型继续做（见 `functions/detect.py::
-   detect_page_boxes_by_path`）。**任何情况下检测都不会不可用**，最坏就是慢那
-   5 秒——与引入本模块之前完全一致。
+   detect_page_boxes_by_path`）。**任何情况下检测都不会不可用**，最坏就是多付
+   一次约 0.3 秒的加载——与引入本模块之前完全一致。
 
 ## 发现与生命周期
 
@@ -862,7 +862,7 @@ frozen 打包下 `import torch` + 首次 `YOLO(weights)` 要 **约 5.4 秒**，d
 
 确保模型就绪，返回 ``(backend, 本次加载耗时秒)``。
 
-**单独成一步**的意义：模型加载（frozen 下约 5 秒）必须被单独计时、单独报出，
+**单独成一步**的意义：模型加载必须被单独计时、单独报出，
 否则会落到"第一张图"的耗时里，看起来像某一张特别慢。
 
 backend 为 ``"service"``（常驻服务里就绪）或 ``"in-process"``（服务不可用，
@@ -875,8 +875,8 @@ backend 为 ``"service"``（常驻服务里就绪）或 ``"in-process"``（服�
 与 :func:`warm_up` 的唯一区别是失败语义：服务连不上/拉不起时返回
 ``("unavailable", 0.0)``，而**不会**在调用进程里 `load_yolo_model()`。
 这是给 GUI 主进程（desktop 侧预加载）用的——GUI 主进程禁重依赖
-（torch/ultralytics 不许进主进程，见 AGENTS.md 分层守卫），回落加载
-等于把约 350MB 的 torch 拽进界面进程。
+（onnxruntime 不许进主进程，见 AGENTS.md 分层守卫），回落加载
+等于把 onnxruntime 拽进界面进程。
 
 返回 ``(backend, 加载耗时秒)``：backend 为 ``"service"``（服务里就绪）、
 ``"disabled"``（GUJI_YOLO_SERVICE 关闭）或 ``"unavailable"``（服务没走成）。
@@ -918,8 +918,8 @@ backend 为 ``"service"``（常驻服务里就绪）或 ``"in-process"``（服�
 是否**禁止**回落到本进程内加载模型（默认否 ⇒ CLI 行为不变）。
 
 置 ``GUJI_YOLO_REQUIRE_SERVICE=1`` 的进程里，一旦"这次没走成服务"就报错，
-而不是自己 `import torch` 载模型。给 GUI 主进程用——它不许进重依赖
-（torch/ultralytics 约 350MB，见 AGENTS.md 分层守卫）。
+而不是自己 `import onnxruntime` 载模型。给 GUI 主进程用——它不许进重依赖
+（onnxruntime，见 AGENTS.md 分层守卫）。
 
 与 :func:`_service_enabled` 同款真假解析（``0/false/no/off`` 为假）。
 

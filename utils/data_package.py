@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""去底色数据包（权重 ``bookcontent*.pt``）的命名规则、**生效判定**与本地版本记录。
+"""去底色数据包（权重 ``bookcontent*.onnx``）的命名规则、**生效判定**与本地版本记录。
 
 背景（用户 2026-10-16 / 2026-10-22）
 -----------------------------------
@@ -11,7 +11,7 @@ YOLO 权重由**另一个仓库**（``zunkun/gujitrain``）的 ``database`` rele
       "generated_at": "2026-10-16T09:22:21+08:00",
       "release": "database",
       "files": {
-        "bookcontent": {"name": "bookcontent-v105.pt", "version": 105, ...},
+        "bookcontent": {"name": "bookcontent-v105.onnx", "version": 105, ...},
         "gujiline":    {"name": "gujiline-v105.pt",    "version": 105, ...}
       }
     }
@@ -21,21 +21,23 @@ YOLO 权重由**另一个仓库**（``zunkun/gujitrain``）的 ``database`` rele
 
 权重目录的存放口径（用户 2026-10-22 定稿）
 ------------------------------------------
-``static/weights`` 下**可以同时存在多个** ``.pt``，但**只有一个生效**：
+``static/weights`` 下**可以同时存在多个**权重文件（``.onnx`` 为当前推理格式，
+``.pt`` 为旧版 torch 权重、仅用于版本解析），但**只有一个生效**：
 
-* 下载下来的文件**保留发布名**（``bookcontent-v105.pt``），**不再改名**成
-  ``bookcontent.pt``——旧版文件留在原地，出问题随时能退回；
+* 下载下来的文件**保留发布名**（``bookcontent-v105.onnx``），**不再改名**成
+  ``bookcontent.onnx``——旧版文件留在原地，出问题随时能退回；
 * "哪一份生效"由 sidecar ``bookcontent.version.json`` 的 ``name`` 字段说了算
   （下载成功后由 :func:`record_local_version` 改写这一份，等于"切换生效文件"）；
-* 安装包预置的 ``bookcontent.pt``（不带版本号，版本按 0 计）是最后的兜底。
+* 安装包预置的 ``bookcontent.onnx``（不带版本号，版本按 0 计）是最后的兜底。
 
 生效文件的解析顺序（:func:`resolve_weights`，逐条对应用户口径）::
 
     ① sidecar 存在、且它指的 name 在本地         → 用它
-    ② sidecar 不存在（或没有 name）               → 用 bookcontent.pt
+       （若记的是旧 ``.pt``，同版本 ``.onnx`` 存在时优先 ``.onnx``）
+    ② sidecar 不存在（或没有 name）               → 用 bookcontent.onnx
     ③ sidecar 在、它指的文件却不在本地            → 本地**版本号最大**的
-                                                   bookcontent-vNNN.pt
-    ④ 再退回 bookcontent.pt
+                                                   bookcontent-vNNN.onnx
+    ④ 再退回 bookcontent.onnx
     ⑤ 一个都没有                                   → ``None``（调用方联网下载最新）
 
 ⚠️ ③ 之后才轮到 ④：用户明确要求"配置文件在、但对不上文件时先挑版本最大的那个"。
@@ -43,13 +45,13 @@ YOLO 权重由**另一个仓库**（``zunkun/gujitrain``）的 ``database`` rele
    6MB（下载是最后手段，不是第一手段）。
 ⚠️ 迁移兼容：旧版下载流程是"下完 ``bookcontent-vNNN.pt`` 再改名成
    ``bookcontent.pt``"，所以升级上来的机器会出现"sidecar 写 v105、目录里只有
-   ``bookcontent.pt``"。若两者**字节数一致**，就按 sidecar 的版本算
+   ``bookcontent.onnx``"。若两者**字节数一致**，就按 sidecar 的版本算
    （:func:`effective_info` 的 ``source="legacy"``），不重复下载。
 
 为什么单列成模块（而不是塞进 ``yolo_utils``）
 --------------------------------------------
 1. 解析/判定/记录全是**纯规则**（JSON 解析 + 整数比大小 + 读一份 sidecar），没有
-   cv2 / torch；而桌面**主进程**要用它（``desktop/ui/menu.py`` 的检查/下载），主
+   cv2 / onnxruntime；而桌面**主进程**要用它（``desktop/ui/menu.py`` 的检查/下载），主
    进程**不许** import 重依赖（见 AGENTS 分层守卫）。``yolo_utils`` 模块级 import
    numpy，把纯规则塞进去等于顺带把 numpy 拽进启动。
 2. 反过来 ``yolo_utils.model_path()`` 复用本模块的 :func:`resolve_weights` /
@@ -89,14 +91,18 @@ DATA_JSON_NAME = "data.json"
 BOOKCONTENT_KEY = "bookcontent"
 
 #: 安装包预置的**兜底**权重文件名（不带版本号；版本按 0 计）。
-LOCAL_WEIGHTS_NAME = "bookcontent.pt"
+LOCAL_WEIGHTS_NAME = "bookcontent.onnx"
 
-#: 发布资产名里"带版本号"的形态：``bookcontent-v105.pt``。
+#: 发布资产名里"带版本号"的形态：``bookcontent-v105.onnx``。
 #: ⚠️ 下载后**保留**这个名字（用户 2026-10-22），不再改名成兜底名。
 VERSIONED_PREFIX = "bookcontent-v"
 
-#: 权重文件后缀。
-WEIGHTS_SUFFIX = ".pt"
+#: 权重文件后缀（推理后端已改为 ONNX Runtime，运行时只加载 ``.onnx``）。
+WEIGHTS_SUFFIX = ".onnx"
+
+#: 旧版 torch 权重后缀：仍参与**版本解析**（sidecar 里可能还记着 ``*.pt``），
+#: 但不再作为推理文件加载——``.onnx`` 与 ``.pt`` 同版本时优先 ``.onnx``。
+LEGACY_WEIGHTS_SUFFIX = ".pt"
 
 #: 本地版本 sidecar 文件名（放权重目录旁；``name`` 字段决定哪份权重生效）。
 VERSION_FILE_NAME = "bookcontent.version.json"
@@ -128,9 +134,11 @@ _HEADERS = {
     "Accept": "application/json",
 }
 
-#: 带版本号的权重文件名 → 版本号（``bookcontent-v105.pt`` → 105）。
+#: 带版本号的权重文件名 → 版本号（``bookcontent-v105.onnx`` → 105）。
+#: 旧版 ``.pt`` 也认（sidecar 迁移兼容），见 :data:`LEGACY_WEIGHTS_SUFFIX`。
 _VERSIONED_RE = re.compile(
-    rf"^{re.escape(VERSIONED_PREFIX)}(\d+){re.escape(WEIGHTS_SUFFIX)}$",
+    rf"^{re.escape(VERSIONED_PREFIX)}(\d+)"
+    rf"(?:{re.escape(WEIGHTS_SUFFIX)}|{re.escape(LEGACY_WEIGHTS_SUFFIX)})$",
     re.IGNORECASE,
 )
 
@@ -197,10 +205,10 @@ def _folder(directory=None) -> Path:
 
 
 def local_weights_path(directory=None) -> Path:
-    """**兜底**权重路径（``static/weights/bookcontent.pt``，不等于"生效的文件"）。
+    """**兜底**权重路径（``static/weights/bookcontent.onnx``，不等于"生效的文件"）。
 
     ⚠️ 要知道"当前真正生效的是哪一份"请用 :func:`resolve_weights`——本目录可能
-    同时躺着 ``bookcontent-v103.pt`` / ``bookcontent-v105.pt``，生效的那份由
+    同时躺着 ``bookcontent-v103.onnx`` / ``bookcontent-v105.onnx``，生效的那份由
     sidecar 决定。
     """
     return _folder(directory) / LOCAL_WEIGHTS_NAME
@@ -212,16 +220,16 @@ def version_file(directory=None) -> Path:
 
 
 def parse_versioned_name(name) -> int | None:
-    """从文件名解析版本号（``bookcontent-v105.pt`` → ``105``）；认不出返回 ``None``。"""
+    """从文件名解析版本号（``bookcontent-v105.onnx`` → ``105``；旧 ``.pt`` 也认）。"""
     match = _VERSIONED_RE.match(str(name or "").strip())
     return int(match.group(1)) if match else None
 
 
 def versioned_weights(directory=None) -> list[tuple[int, Path]]:
-    """目录里全部带版本号的权重，**版本号降序**（同版本按文件名）。
+    """目录里全部带版本号的权重，**版本号降序**（同版本 ``.onnx`` 优先）。
 
-    只认 ``bookcontent-v<整数>.pt`` 这个形态（发布资产名）；兜底的
-    ``bookcontent.pt`` **不在**结果里——它的版本按 0 计、由调用方单独判断。
+    认 ``bookcontent-v<整数>.onnx``（当前发布资产名）与旧 ``.pt``；兜底的
+    ``bookcontent.onnx`` **不在**结果里——它的版本按 0 计、由调用方单独判断。
     目录不存在 / 不可读时返回空列表（绝不抛：缺失是常态，不是错误）。
     """
     folder = _folder(directory)
@@ -240,7 +248,13 @@ def versioned_weights(directory=None) -> list[tuple[int, Path]]:
         except OSError:
             continue
         found.append((version, entry))
-    found.sort(key=lambda item: (-item[0], item[1].name))
+    found.sort(
+        key=lambda item: (
+            -item[0],
+            0 if item[1].suffix.lower() == WEIGHTS_SUFFIX else 1,
+            item[1].name,
+        )
+    )
     return found
 
 
@@ -261,8 +275,8 @@ def resolve_weights(directory=None) -> Path | None:
     """按"只有一个生效"的口径解析出**当前要加载**的权重文件；一份都没有返回 ``None``。
 
     顺序见模块头（① sidecar 指的文件 → ② 兜底名 → ③ 本地最大版本 → ④ 兜底名 →
-    ⑤ ``None``）。⚠️ 千万别把它简化成"有 bookcontent.pt 就用它"：下载下来的文件
-    叫 ``bookcontent-v105.pt``，兜底名可能根本不存在；反过来 sidecar 指的版本被
+    ⑤ ``None``）。⚠️ 千万别把它简化成"有 bookcontent.onnx 就用它"：下载下来的文件
+    叫 ``bookcontent-v105.onnx``，兜底名可能根本不存在；反过来 sidecar 指的版本被
     用户手动删了，也得能退到本地次新的那一份，而不是直接报"没有权重"。
     """
     folder = _folder(directory)
@@ -270,6 +284,12 @@ def resolve_weights(directory=None) -> Path | None:
     recorded = _recorded_name(read_local_info(folder))
     if recorded:
         target = folder / recorded
+        # ① 旧 sidecar 可能还记着同版本的 .pt（torch 权重）；运行期只认 .onnx，
+        #    有同名 .onnx 就用它，避免升级后明明有 onnx 却加载 torch 权重。
+        if target.suffix.lower() != WEIGHTS_SUFFIX:
+            onnx_target = target.with_suffix(WEIGHTS_SUFFIX)
+            if _is_file(onnx_target):
+                return onnx_target
         if _is_file(target):
             return target
         # ③ sidecar 在、文件不在 → 本地版本号最大的那份（不给用户"直接报错"）
@@ -290,10 +310,11 @@ def resolve_weights(directory=None) -> Path | None:
 
 
 def _base_matches_record(path: Path, info: dict) -> bool:
-    """兜底 ``bookcontent.pt`` 是否就是 sidecar 记录的那份权重（迁移判定）。
+    """兜底 ``bookcontent.onnx`` 是否就是 sidecar 记录的那份权重（迁移判定）。
 
     旧版安装流程是"下完 ``bookcontent-vNNN.pt`` 再改名成 ``bookcontent.pt``"，
-    所以升级上来的机器会出现"sidecar 写 v105、目录里却只有 ``bookcontent.pt``"
+    所以升级上来的机器会出现"sidecar 写 v105、目录里却只有兜底文件（旧版是
+    ``bookcontent.pt``，新版是 ``bookcontent.onnx``）"
     ——名字对不上但**字节数一模一样**。不认这种情况就会白下一次 5MB、还多出一份
     内容完全相同的权重。
 
@@ -321,15 +342,15 @@ def effective_info(directory=None) -> dict:
 
     ==========  ==================================================
     ``config``  sidecar 明确指定（正常情况：下载/切换之后）
-    ``default`` 落到兜底的 ``bookcontent.pt``（安装包预置）
+    ``default`` 落到兜底的 ``bookcontent.onnx``（安装包预置）
     ``latest``  sidecar 对不上文件，退到本地版本最大的那份
-    ``legacy``  落到兜底的 ``bookcontent.pt``，但**大小与 sidecar 记录一致**
+    ``legacy``  落到兜底的 ``bookcontent.onnx``，但**大小与 sidecar 记录一致**
                 （旧版安装流程把下载物改名成了它，等同 ``config`` 的版本）
     ``none``    一份都没有（``path`` 为 ``None``、版本 0）
     ==========  ==================================================
 
     版本号取法：sidecar 指的就是这份文件 ⇒ 用 sidecar 的 ``version``（下载时
-    记下的权威值）；否则从文件名解析；兜底的 ``bookcontent.pt`` 解析不出 ⇒ 0。
+    记下的权威值）；否则从文件名解析；兜底的 ``bookcontent.onnx`` 解析不出 ⇒ 0。
     """
     folder = _folder(directory)
     info = read_local_info(folder)
@@ -424,8 +445,8 @@ def read_local_info(directory=None) -> dict:
 def read_local_version(directory=None) -> int:
     """本机**当前生效**权重的版本号；无权重/无法确定一律 ``0``。
 
-    ⚠️ 不是"sidecar 里写的数字"：sidecar 指的 ``bookcontent-v105.pt`` 被用户删了
-    之后，真正在跑的是本地次新的 v103（或兜底 ``bookcontent.pt``），对外仍报 105
+    ⚠️ 不是"sidecar 里写的数字"：sidecar 指的 ``bookcontent-v105.onnx`` 被用户删了
+    之后，真正在跑的是本地次新的 v103（或兜底 ``bookcontent.onnx``），对外仍报 105
     就会让"检查更新"误判成"已是最新"。所以取 :func:`effective_info` 的口径。
     """
     return int(effective_info(directory).get("version") or 0)
@@ -555,7 +576,7 @@ def download_weights(info: dict, mirror_prefix: str = "", directory=None,
                      on_progress=None, timeout: float = WEIGHTS_TIMEOUT) -> Path:
     """把 release 里的权重下到权重目录，**保留发布名**，校验通过才写 sidecar。
 
-    流程：下到 ``<name>.part`` → 改名成发布名（``bookcontent-v105.pt``）→ 校验
+    流程：下到 ``<name>.part`` → 改名成发布名（``bookcontent-v105.onnx``）→ 校验
     sha256（不符就删掉、报错、**不切换**）→ 写 sidecar（= 启用这一份）。
 
     ⚠️ 传输期一律用 ``*.part``：半截权重绝不能以最终名出现（YOLO 服务/检测进程
@@ -607,6 +628,7 @@ __all__ = [
     "BOOKCONTENT_KEY",
     "DATA_JSON_NAME",
     "LOCAL_WEIGHTS_NAME",
+    "LEGACY_WEIGHTS_SUFFIX",
     "MANIFEST_TIMEOUT",
     "MIRROR_PREFIXES",
     "RELEASE_DOWNLOAD_BASE",

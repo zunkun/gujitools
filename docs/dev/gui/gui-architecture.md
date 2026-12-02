@@ -8,7 +8,7 @@ desktop.py（入口）
   └─ worker 子进程     python -m desktop.worker --config <json>   每阶段一个
 ```
 
-- **GUI 主进程不加载重依赖**（cv2/YOLO/PyMuPDF）：预览用已生成缩略图或
+- **GUI 主进程不加载重依赖**（cv2/YOLO/PDFium）：预览用已生成缩略图或
   worker 渲染结果；算法全部隔离在子进程。
 - worker 子进程执行完即退出，操作系统回收模型/内存，无需手动释放。
 - worker 与 GUI 通过 stdout 的 **JSON Lines** 通信（见 technical-spec）。

@@ -16,7 +16,7 @@ IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp", ".gif", ".webp"}
 
 #: 「书籍源文件」后缀（小写，含点）：`extract` 步骤的输入。
 #:
-#: PDF 走 PyMuPDF、DjVu 走 djvu-rs 后端（见 `utils/pdf_extract.py`），
+#: PDF 走 PDFium、DjVu 走 djvu-rs 后端（见 `utils/pdf_extract/`），
 #: 但对上层（CLI / 桌面选文件 / 目录遍历）来说它们是同一类源文件。
 SOURCE_DOCUMENT_EXTS = (".pdf", ".djvu", ".djv")
 

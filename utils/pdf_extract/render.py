@@ -36,32 +36,17 @@ def _save_pil(img, img_path: str, ext: str):
 
 
 def _render_page(page, out_dir: str, page_idx: int, ext: str, actual_zoom: float):
-    """整页渲染落盘，返回 (路径, 宽, 高)。quick 降级与非 quick 都走这里。"""
-    import pymupdf as fitz
-    from PIL import Image
+    """整页渲染落盘，返回 (路径, 宽, 高)。quick 降级与非 quick 都走这里。
 
-    mat = fitz.Matrix(actual_zoom, actual_zoom)
-    pix = page.get_pixmap(matrix=mat, alpha=False)
-    # ⚠️ size 必须给**元组**：PIL 的注解是 tuple[int, int]，给 list 会被
-    # 类型检查判错（运行时两者都收，但别依赖这点）。
-    img = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
+    渲染走 PDFium（见 :mod:`utils.pdf_extract.backend`），输出为白底 RGB。
+    """
+    from utils.pdf_extract.backend import Matrix
+
+    pix = page.get_pixmap(matrix=Matrix(actual_zoom, actual_zoom), alpha=False)
+    img = pix.to_pil()
     img_path = os.path.join(out_dir, f"{page_idx + 1}.{ext}")
     _save_pil(img, img_path, ext)
     return img_path, pix.width, pix.height
-
-
-def _shrink_mupdf_store(fitz) -> None:
-    """把 MuPDF 的解码图像缓存还回去（**内存**优化的关键一步）。
-
-    实测（JPX 4278×6931 连渲 4 页）：RSS 40MB → 81 → 159 → 231 → 307MB，
-    因为解出来的整页原图留在 MuPDF 的 store 里；``store_shrink(100)`` 之后
-    307MB → 63MB，只花 0.018s。批量提取是多进程 × 每批多页，不回收的话
-    峰值内存会是"每页 ~70~90MB × 页数 × 进程数"。
-    """
-    try:
-        fitz.TOOLS.store_shrink(100)
-    except Exception:  # noqa: BLE001 - 老版本/异常环境没有就算了
-        pass
 
 
 def _page_ok(page_idx: int, img_path: str, width, height,
@@ -91,7 +76,6 @@ def _fail_all_pages(page_indices, msg: str) -> dict:
         ],
         "reasons": {},
         "fallback": 0,
-        "jpx_fast": 0,
         "quick_direct": 0,
     }
 
@@ -117,9 +101,6 @@ def _report_batch(result: dict, progress: Optional[dict], reporter) -> None:
                 reasons[k] = reasons.get(k, 0) + v
             if batch_fallback:
                 progress["fallback"] = progress.get("fallback", 0) + batch_fallback
-            progress["jpx_fast"] = (
-                progress.get("jpx_fast", 0) + int(result.get("jpx_fast") or 0)
-            )
             progress["quick_direct"] = (
                 progress.get("quick_direct", 0)
                 + int(result.get("quick_direct") or 0)

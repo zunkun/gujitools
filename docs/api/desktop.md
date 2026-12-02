@@ -4,7 +4,7 @@
 
 桌面端：GUI 主进程、worker 子进程、存储、界面系统
 
-覆盖 377 个模块、327 个公开类、1650 个公开函数/方法（生成于 2026-12-01）。
+覆盖 376 个模块、327 个公开类、1649 个公开函数/方法（生成于 2026-12-02）。
 
 > 生成命令：`python tools/gen_api_docs.py`。签名与说明均直接取自源码，表格中标注 _—_ 表示该符号尚未编写 docstring。
 
@@ -356,7 +356,7 @@
 | [`desktop.ui.widgets.header`](#desktopuiwidgetsheader) | 2 | 4 |
 | [`desktop.ui.widgets.help`](#desktopuiwidgetshelp) | 1 | 1 |
 | [`desktop.ui.widgets.indicators`](#desktopuiwidgetsindicators) | 4 | 27 |
-| [`desktop.ui.widgets.text`](#desktopuiwidgetstext) | 1 | 5 |
+| [`desktop.ui.widgets.text`](#desktopuiwidgetstext) | 1 | 6 |
 | [`desktop.ui.window_size`](#desktopuiwindow_size) | 0 | 3 |
 | [`desktop.utils.files`](#desktoputilsfiles) | 0 | 33 |
 | [`desktop.utils.icon`](#desktoputilsicon) | 0 | 3 |
@@ -372,7 +372,6 @@
 | [`desktop.workers.imposition_worker`](#desktopworkersimposition_worker) | 2 | 4 |
 | [`desktop.workers.pdf_render_service.api`](#desktopworkerspdf_render_serviceapi) | 0 | 6 |
 | [`desktop.workers.pdf_render_service.constants`](#desktopworkerspdf_render_serviceconstants) | 0 | 0 |
-| [`desktop.workers.pdf_render_service.jpx`](#desktopworkerspdf_render_servicejpx) | 0 | 2 |
 | [`desktop.workers.pdf_render_service.pool`](#desktopworkerspdf_render_servicepool) | 0 | 5 |
 | [`desktop.workers.preview_worker.compose`](#desktopworkerspreview_workercompose) | 0 | 3 |
 | [`desktop.workers.preview_worker.constants`](#desktopworkerspreview_workerconstants) | 0 | 0 |
@@ -2619,11 +2618,12 @@ worker）→ 连 :attr:`page_ready` 把生成好的那条贴回左列。版面/�
 原来日志是页面底部一张常驻卡片——空闲时是一块空白卡占着位置，展开时又把
 预览区压扁。现在拆成两层：
 
-- **状态条**（常驻，高 34px，不画卡片底，只画一条上分隔线）：状态圆点 +
-  标题 + 最近一条输出，右侧是清空与展开按钮。整条可点，点击即唤出浮层。
+- **状态条**（常驻，高 28px，不画卡片底，只画一条上分隔线）：状态圆点 +
+  标题 + 最近一条输出，右侧是展开按钮。整条可点，点击即唤出浮层。
   出错时圆点与摘要变红，不打开也能看到。
 - **浮层**（按需）：从状态条上方升起，盖在预览区下缘而**不挤压**布局，内含
-  完整日志（等宽字体，方便看堆栈与路径）。Esc、点击浮层外或再点状态条关闭。
+  完整日志（等宽字体，方便看堆栈与路径）。「清空日志」**悬浮**在日志区
+  右下角、不占布局空间（用户 2026-12-01）。Esc、点击浮层外或再点状态条关闭。
 
 浮层是状态条父控件（详情页）的子控件，因此只在首次打开时才挂到页面上，
 并随状态条的位置/尺寸重排。
@@ -2632,7 +2632,7 @@ worker）→ 连 :attr:`page_ready` 把生成好的那条贴回左列。版面/�
 
 | 名称 | 值 |
 | --- | --- |
-| BAR_HEIGHT | `34` |
+| BAR_HEIGHT | `28` |
 | POPUP_HEIGHT | `260` |
 | POPUP_GAP | `6` |
 | POPUP_MIN_HEIGHT | `140` |
@@ -17986,29 +17986,24 @@ Markdown 里写的是 ``screenshots/guide/xxx.png`` 这样的相对路径，
 
 | 函数 | 说明 |
 | --- | --- |
-| `open_manual(entry: str \| None=None) -> Path` | 打开用户手册，返回被打开的 HTML 路径。 |
+| `open_manual(entry: str \| None=None) -> Path \| str` | 打开用户手册，返回被打开的 HTML 路径或在线地址。 |
 
-#### `open_manual(entry: str | None=None) -> Path`
+#### `open_manual(entry: str | None=None) -> Path | str`
 
-打开用户手册，返回被打开的 HTML 路径。
+打开用户手册，返回被打开的 HTML 路径或在线地址。
 
-**按模式分流**（见 ``prefer_static_manual``）：
+**按模式分流**（见 ``prefer_online_manual``）：
 
-- 打包版（frozen）：直接打开构建期预生成的 ``docs/guide/manual.html``——
-  不渲染、不写临时文件，点下去就只剩开浏览器那一下；万一产物里没有这个
-  文件（老包 / 构建步骤没跑到），退回现渲染，功能不受影响；
-- 开发模式：**一律现渲染**到临时目录，改完 md 立刻看到新内容，不会被仓库里
-  可能存在的旧静态文件顶掉。
+- 打包版（frozen）：打开 ``MANUAL_URL``（GitHub Pages 上的手册页）。安装包
+  不再携带约 11MB 的 ``manual.html``，手册随仓库更新；
+- 开发模式：**一律现渲染**到临时目录，改完 md 立刻看到新内容，也不会被仓库
+  里可能残留的旧静态文件顶掉。
 
-返回路径是为了调用方（或测试）能拿到产物做进一步处理。
-打不开浏览器时不抛异常——手册文件仍然在，用户可以手动打开，
-界面上会弹一个带路径的提示框。
+返回路径/地址是为了调用方（或测试）能拿到产物做进一步处理。
+打不开浏览器时不抛异常——界面上会弹一个带地址的提示框，用户可以手动打开。
 
 ⚠️ 不要给 URL 加 ``?v=<时间戳>`` 去防缓存：Windows 上最终还是要走系统 shell，
-查询串会被当成路径的一部分，实测地址栏里根本不出现。临时文件靠**文件名本身
-带时间戳**（见 ``_HTML_PREFIX``）保证 URL 唯一；静态文件靠"重装即替换"。
-
-⚠️ 不要把 ``html_path.as_uri()`` 直接丢给系统（见 ``_open_with_system``）。
+查询串会被当成路径的一部分。在线页面由 GitHub Pages 自己处理缓存。
 
 ---
 
@@ -18016,7 +18011,7 @@ Markdown 里写的是 ``screenshots/guide/xxx.png`` 这样的相对路径，
 
 源码：[`desktop/ui/help_dialog/paths.py`](../../desktop/ui/help_dialog/paths.py)
 
-手册目录、静态手册路径与模式判据（自 ``desktop/ui/help_dialog.py`` 拆出）。
+手册目录、在线手册地址与模式判据（自 ``desktop/ui/help_dialog.py`` 拆出）。
 
 ### 模块常量
 
@@ -18024,6 +18019,7 @@ Markdown 里写的是 ``screenshots/guide/xxx.png`` 这样的相对路径，
 | --- | --- |
 | _HTML_PREFIX | `"guji_manual_"` |
 | _KEEP_RECENT | `3` |
+| MANUAL_URL | `"https://zunkun.github.io/gujitools/manual.html"` |
 | STATIC_MANUAL_NAME | `"manual.html"` |
 
 ### 模块函数
@@ -18031,8 +18027,8 @@ Markdown 里写的是 ``screenshots/guide/xxx.png`` 这样的相对路径，
 | 函数 | 说明 |
 | --- | --- |
 | `manual_dir() -> Path` | 手册目录（源码与打包两种模式下都可用）。 |
-| `static_manual_path() -> Path` | 构建期预生成的自包含手册路径（**只有打包版才有**；可能不存在）。 |
-| `prefer_static_manual() -> bool` | 当前是否该走「构建期静态手册」这条路。 |
+| `static_manual_path() -> Path` | 手册页面在站点/构建目录里的默认文件名（运行期不作为本地兜底）。 |
+| `prefer_online_manual() -> bool` | 当前是否该直接打开**在线手册**（GitHub Pages）。 |
 
 #### `manual_dir() -> Path`
 
@@ -18043,19 +18039,15 @@ Markdown 里写的是 ``screenshots/guide/xxx.png`` 这样的相对路径，
 ``package_dir()`` 在 frozen 下返回 ``_MEIPASS/desktop``，再上一级同样是
 资源根，因此 ``package_dir().parent / "docs" / "guide"`` 两种模式通用。
 
-#### `prefer_static_manual() -> bool`
+#### `prefer_online_manual() -> bool`
 
-当前是否该走「构建期静态手册」这条路。
+当前是否该直接打开**在线手册**（GitHub Pages）。
 
-判据是**打包与否（frozen）**，不是「静态文件在不在」：
+判据是**打包与否（frozen）**：打包版不再携带 manual.html（省约 11MB），
+点「用户手册」直接用系统浏览器打开 ``MANUAL_URL``；开发模式仍现渲染
+``docs/guide/*.md``，改完立刻能看到效果，也方便离线调试。
 
-- 开发模式：``docs/guide/*.md`` 随时在改，必须每次现渲染，改完立刻能看到
-  效果；若按「文件存在」判断，仓库里哪天留了一个 ``manual.html``（手动生成
-  过一次、或从安装包里拷回来的），开发者就会一直看到旧内容；
-- 生产模式（PyInstaller 打包后）：手册内容在构建那一刻就定死了，直接打开
-  预生成的静态 HTML，不渲染、不写临时文件。
-
-``GUJI_MANUAL_STATIC=1`` / ``=0`` 可强制指定，供冒烟与自测用。
+``GUJI_MANUAL_ONLINE=1`` / ``=0`` 可强制指定，供冒烟与自测用。
 
 ---
 
@@ -19663,9 +19655,23 @@ qfluent 的 ``enableTransparentBackground()`` 帮不上忙——它必须在
 
 | 函数 | 说明 |
 | --- | --- |
+| `wrap_narrow(label: QWidget) -> QWidget` | 提示文案标签：自动折行，且**不向布局索取「单行完整宽度」**。 |
 | `apply_to(widget: QWidget, size: int=T.SIZE_BODY, bold: bool=False, color: str \| None=None) -> QWidget` | 给控件统一设置字体与颜色（返回原控件，便于链式书写）。 |
 | `bold_button(button: QWidget, bold: bool) -> None` | 把按钮文字加粗 / 还原（高亮用）。 |
 | `mark_input_entry(button: QWidget) -> None` | 给「给这一步喂图片」这类**输入入口**按钮加**常驻红框**。 |
+
+#### `wrap_narrow(label: QWidget) -> QWidget`
+
+提示文案标签：自动折行，且**不向布局索取「单行完整宽度」**。
+
+⚠️ 只开 ``wordWrap`` 不够：QLabel 默认水平策略 Preferred，布局仍按
+**单行 sizeHint** 分配宽度——容器一被顶到宽度上限，文字就永远轮不到
+折行，观感是"这行字把面板撑宽了"（用户 2026-12-01 截图：任务详情页
+状态行「上游已重新执行…」把四步的控制面板全顶到上限）。水平 Ignored =
+内容宽度不算进布局诉求，容器保持自己声明的舒适宽度，标签给多窄折多窄。
+
+用在**容器限宽内的提示/状态文案**上；弹窗正文、独占一屏的横幅别用
+（它们本来就该按内容要宽度）。
 
 #### `apply_to(widget: QWidget, size: int=T.SIZE_BODY, bold: bool=False, color: str | None=None) -> QWidget`
 
@@ -20343,7 +20349,7 @@ worker 在后台线程里补一份；补的期间界面照常可用。
 
 源码：[`desktop/workers/data_package_worker.py`](../../desktop/workers/data_package_worker.py)
 
-去底色数据包（``bookcontent*.pt``）的**网络** worker：查版本 + 下载并切换生效。
+去底色数据包（``bookcontent*.onnx``）的**网络** worker：查版本 + 下载并切换生效。
 
 与「检查更新」（``update_worker``）同族、同样走"直连 + 三个 gh-proxy 镜像并发
 测速"，但**对象不同**：那边查的是程序自身的 GitHub Release，这边查的是**权重
@@ -20696,7 +20702,7 @@ doc 为拼版文档；out_dir 为目标目录（stages/imposition）。
 
 **后台**把子进程池拉起来并预热（进任务详情页时调一次，幂等）。
 
-为什么需要：首次建池 + 每个子进程 import pymupdf 约 1.5s。不预热的话，
+为什么需要：首次建池 + 每个子进程 import pypdfium2 约 1s。不预热的话，
 这笔钱会落在"用户看到的第一张缩略图"上（进详情页先愣 1.5 秒）；预热之后
 它和页面构建并行，用户感知不到。
 
@@ -20719,42 +20725,6 @@ doc 为拼版文档；out_dir 为目标目录（stages/imposition）。
 | CALL_TIMEOUT_S | `60.0` |
 | EXTRACT_WORKERS | `1` |
 | POOL_FAILURE_LIMIT | `3` |
-| JPX_FAST_MAX_EDGE | `512` |
-| JPX_FAST_MIN_REDUCE | `2` |
-
----
-
-## `desktop.workers.pdf_render_service.jpx`
-
-源码：[`desktop/workers/pdf_render_service/jpx.py`](../../desktop/workers/pdf_render_service/jpx.py)
-
-JPX 快速通道：用 OpenJPEG 按需降分辨率解码（比 MuPDF 快 5 倍）。
-
-### 模块常量
-
-| 名称 | 值 |
-| --- | --- |
-| _OPJ_PATH | `False` |
-
-### 模块函数
-
-| 函数 | 说明 |
-| --- | --- |
-| `jpx_fast_available() -> bool` | 本机有没有可用的 OpenJPEG 解码器（自测/排障用）。 |
-| `opj_run_kwargs() -> dict` | ``opj_decompress`` 的启动参数——**唯一决定"会不会闪黑窗"的地方**。 |
-
-#### `opj_run_kwargs() -> dict`
-
-``opj_decompress`` 的启动参数——**唯一决定"会不会闪黑窗"的地方**。
-
-⚠️ ``CREATE_NO_WINDOW`` 不能省（2026-11-22 用户报「导入 PDF 时大量黑色命令行
-弹窗一闪而过」）：``opj_decompress`` 是控制台程序，而**每渲一页缩略图就要起
-一次**。父进程若有控制台（源码版从终端跑）子进程就继承、看不见；但打包版
-``guji-desktop.exe`` 是 windowed、**没有控制台**，于是每次调用都由 Windows
-新开一个黑窗——导入一本书的首屏（24 页）就是二十多个窗口接连闪烁。
-
-加了标志只是不建窗口：stdout/stderr 仍是管道（``capture_output``），解码结果
-与"缺失即回落 MuPDF"的降级路径都不受影响。
 
 ---
 
@@ -21064,7 +21034,7 @@ GIL，界面直接冻住（2026-09-25 实测）。
 
 源码：[`desktop/workers/render_lock.py`](../../desktop/workers/render_lock.py)
 
-PDF 页渲染的**单飞锁**：全进程同一时刻只允许一个 PyMuPDF 页渲染。
+PDF 页渲染的**单飞锁**：全进程同一时刻只允许一个 PDFium 页渲染。
 
 ⚠️ 现状（2026-10-21 起）：渲染已经**搬到子进程**（``pdf_render_service``），
 这把锁现在只保护"**进程内兜底**"那条路——子进程池起不来、或

@@ -14,7 +14,10 @@
 *.zip   -text
 *.exe   -text
 *.pt    -text
+*.onnx  -text
 *.ttf   -text
 *.otf   -text
 *.woff  -text
 *.woff2 -text
+
+

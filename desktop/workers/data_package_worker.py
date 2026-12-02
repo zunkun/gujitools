@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""去底色数据包（``bookcontent*.pt``）的**网络** worker：查版本 + 下载并切换生效。
+"""去底色数据包（``bookcontent*.onnx``）的**网络** worker：查版本 + 下载并切换生效。
 
 与「检查更新」（``update_worker``）同族、同样走"直连 + 三个 gh-proxy 镜像并发
 测速"，但**对象不同**：那边查的是程序自身的 GitHub Release，这边查的是**权重
@@ -48,7 +48,9 @@ from PySide6.QtCore import QObject, Signal, Slot
 
 from desktop.workers.update_worker import TIMEOUT_SECONDS
 from utils.data_package import (
+    LOCAL_WEIGHTS_NAME,
     MIRROR_PREFIXES,
+    WEIGHTS_SUFFIX,
     asset_url,
     build_url,
     cache_bust as _cache_bust,
@@ -347,7 +349,10 @@ class DataDownloadWorker(QObject):
         asset_name = Path(str(self.info.get("name") or "").strip()).name
         if not asset_name:
             version = int(self.info.get("version") or 0)
-            asset_name = f"bookcontent-v{version}.pt" if version else "bookcontent.pt"
+            asset_name = (
+                f"bookcontent-v{version}{WEIGHTS_SUFFIX}"
+                if version else LOCAL_WEIGHTS_NAME
+            )
         target = weights / asset_name
         temp = target.with_name(target.name + ".part")
         expected = str(self.info.get("sha256") or "").lower()

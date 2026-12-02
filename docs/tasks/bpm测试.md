@@ -197,8 +197,8 @@ worker 子进程**（非 mock）跑两条合法流程：
   规则实现），`stages/imposition` 才会有东西，print 的输入守卫也据此
   放行。
 
-⚠️ 环境注意：detect/rembg 依赖 `ultralytics`/`torch`，必须用 conda
-`py310` 环境跑（base 环境报 `No module named 'ultralytics'`）。
+⚠️ 环境注意：detect/rembg 依赖 `onnxruntime`/`cv2`，必须用 conda
+`py310` 环境跑（base 环境可能缺 `onnxruntime`）。
 
 ## 历史记录
 

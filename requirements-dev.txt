@@ -1,0 +1,10 @@
+# 开发 / 自测依赖（不进打包产物）
+# 安装: pip install -r requirements-dev.txt
+#
+# ⚠️ 运行时代码只用 requirements.txt（pypdfium2）；本文件只给测试夹具与探针用。
+#    PyMuPDF 仅用于「生成测试 PDF」和与旧实现的对照测量，**不得**在
+#    functions / utils / desktop / core 里 import——否则 PyInstaller 会把它
+#    一起打进包（体积 +17MB gzip），正是本次迁移要解决的问题。
+-r requirements.txt
+
+PyMuPDF>=1.28.2,<2        # 测试夹具 / 基准探针（生产代码禁用）

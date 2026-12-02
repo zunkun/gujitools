@@ -283,24 +283,28 @@ apply_app_style(app)
 `string.Template`（`$TOKEN`）从 `theme.py` 注入令牌，**色值不许在
 help_dialog.py 里硬编码**。
 
-### 7.0 两条路：开发现渲染，生产预生成（判据是 frozen，不是"文件在不在"）
+### 7.0 两条路：开发现渲染，打包版打开 GitHub Pages
 
 | 模式 | 渲染时机 | 产物 | 截图 |
 | --- | --- | --- | --- |
 | 开发（源码运行） | 每次点按钮现渲染 | `%TEMP%/guji_manual_<毫秒>.html` | 绝对 `file://` URL |
-| 打包（生产） | **构建期一次** | `desktop/static/manual.html` | **内联 data URI** |
+| 打包（生产） | **不渲染** | 在线 `MANUAL_URL`（GitHub Pages） | 页面自带 |
 
-判据在 `prefer_static_manual()`：看 `sys.frozen`（`GUJI_MANUAL_STATIC=1/0`
-可强制）。**不能按"静态文件在不在"判断**——那样仓库里残留一个 `manual.html`
+判据在 `prefer_online_manual()`：看 `sys.frozen`（`GUJI_MANUAL_ONLINE=1/0`
+可强制）。**不能按"本地文件在不在"判断**——那样仓库里残留一个 `manual.html`
 就会让开发者改完 md 仍看到旧内容。
 
-生产侧为什么必须预生成：`docs/guide/` 整目录**不进安装包**（md 与 6MB 截图对
-最终用户没用），安装后既没有 md 也没有 `screenshots/`，所以手册必须被压成
-**单个自包含 HTML**（12 张截图内联，约 8MB）才拿得出手；顺带把运行时的
-markdown 渲染、临时文件、防缓存文件名、旧文件清理整套绕法都省掉了。
-`guji.spec` 因此有两个配套动作：`gui_datas` **不再**收 `docs/guide`，
-`excludes` 里加上 `markdown`（只有构建环境需要它，缺了它运行时只是退化成
-占位提示，而生产根本不需要渲染）。
+生产侧为什么改成在线：`docs/guide/` 整目录**不进安装包**（md 与截图对最终用户
+没用），而把截图内联成自包含 `manual.html` 又会让安装包多约 11MB。现在安装包
+完全不带手册，点按钮直接打开
+`https://zunkun.github.io/gujitools/manual.html`；该页面由
+`.github/workflows/manual-pages.yml` 在推送 `main` 时用
+`tools/build_manual_site.py` 自动生成并部署（截图仍内联，线上只有一个 HTML）。
+
+`guji.spec` 的配套约束：`gui_datas` **不再**收 `docs/guide`；`excludes` 里加上
+`markdown`（运行时不渲染，CI 发布手册时单独安装）。**Pages 的 Source 必须选
+「GitHub Actions」**，不能选「Deploy from a branch → /docs」——后者会把
+`docs/` 下所有开发/API 文档一起公开。
 
 版式（从外到内）：
 

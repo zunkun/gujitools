@@ -1,13 +1,13 @@
 """API 参考文档生成器。
 
-用标准库 `ast` 静态解析源码（**不导入被测模块**，因此不需要 cv2/torch/PySide6
+用标准库 `ast` 静态解析源码（**不导入被测模块**，因此不需要 cv2/onnxruntime/PySide6
 等重依赖，离线和 CI 均可运行），把 `desktop` / `cli` / `functions` / `utils`
 各包与顶层入口脚本的公开 API 渲染成 Markdown，输出到 `docs/api/`。
 
 为什么用 AST 而不是 `inspect`：
 
 - `inspect.signature` 必须先 import 模块，而本项目模块在导入期就会拉起重依赖
-  （`functions` → cv2/torch，`desktop` → PySide6），生成文档不该有这种副作用；
+  （`functions` → cv2/onnxruntime，`desktop` → PySide6），生成文档不该有这种副作用；
 - AST 解析对语法错误之外的情况完全确定，且能拿到装饰器、`async def`、位置参数
   分隔符等完整签名信息。
 
@@ -499,7 +499,7 @@ def render_index(files: list[tuple[str, str, str]], generated_at: str) -> str:
         "- 无参数且无说明的 `__init__`（如多数控件）不单列，类说明已覆盖。",
         "",
         "生成器只读源码（`ast` 静态解析），**不导入任何模块**，因此离线可跑、"
-        "不会拉起 cv2 / torch / PySide6 等重依赖。",
+        "不会拉起 cv2 / onnxruntime / PySide6 等重依赖。",
         "",
         f"生成时间：{generated_at}",
         "",

@@ -40,32 +40,31 @@ python cli.py --help
 
 | 依赖                   | 用途          | 命令                                  |
 | ---------------------- | ------------- | ------------------------------------- |
-| PyMuPDF                | PDF 渲染      | extract                               |
+| pypdfium2              | PDF 渲染      | extract                               |
 | PyYAML                 | YAML 配置读取 | run                                   |
 | Pillow                 | 图像读写      | 所有图像命令（含 detect --save 标注） |
 | opencv-python-headless | 图像处理      | detect / rembg / crop / cropremove    |
 | numpy                  | 数组运算      | detect / rembg / crop / cropremove    |
-| ultralytics            | YOLO 模型推理 | detect / crop / cropremove            |
+| onnxruntime            | YOLO 模型推理 | detect / crop / cropremove            |
 | fpdf2                  | PDF 生成      | run                                   |
 
 项目不使用 OpenCV 的窗口、摄像头或 GUI 接口，因此依赖已使用
 `opencv-python-headless` 替代 `opencv-python`。它仍然提供 `import cv2` 和图像
 处理功能，但不会携带 GUI 相关库；如果以后增加 `imshow` 等窗口功能，再改回
-`opencv-python`。注意：`ultralytics` 的依赖声明可能再次安装完整的
-`opencv-python`，自动构建会在依赖安装后卸载它并重新固定为 headless 版本。
+`opencv-python`。检测推理使用 `onnxruntime`（CPU），不再有 `ultralytics`
+把完整版 `opencv-python` 重新装回来的问题。
 
 改完代码的自测命令、文档同步见仓库根 [AGENTS.md](../../AGENTS.md)。
 
-## 创建 CPU 打包环境
+## 创建独立打包环境
 
-建议使用独立的 `yolobuild` 环境打包，避免继承开发环境中的 CUDA 版 PyTorch：
+建议使用独立的 `yolobuild` 环境打包（名字沿用历史，与 YOLO 推理无关）：
+PyInstaller 会按环境里的实际依赖收集产物，专用环境能避免把开发环境的杂项包
+带进安装包，也避免 `pip install` 覆盖开发环境正在使用的 PySide6 / numpy 版本。
 
 ```bash
 conda create -n yolobuild python=3.10 -y
 conda activate yolobuild
-python -m pip install --index-url https://download.pytorch.org/whl/cpu torch torchvision torchaudio
-python -m pip install -i https://pypi.tuna.tsinghua.edu.cn/simple -r requirements.txt
-python -c "import torch; print(torch.__version__); print('torch cuda:', torch.version.cuda); print('cuda available:', torch.cuda.is_available())"
 python build.py
 ```
 
@@ -73,39 +72,26 @@ python build.py
 继续执行打包。如果没有安装 Conda，则直接使用当前 Python 环境继续打包；手动
 激活环境主要用于提前安装或检查依赖。
 
-PyTorch CPU wheel 建议使用官方 CPU 源；清华源或阿里云源用于安装其他 PyPI
-依赖。部分镜像不一定同步完整的 PyTorch CPU wheel，强行从镜像安装可能又装回
-CUDA 版本或找不到对应版本。
+检测推理已经改用 **ONNX Runtime（CPU）**，因此不再需要安装或检查 torch /
+ultralytics，也不存在 CUDA 版 PyTorch 被误打包的问题。
 
-### Windows CPU 环境与打包体积
+### 打包体积
 
-`ultralytics` 使用的是 PyTorch。`pip install ultralytics` 会根据当前 Python
-软件源和环境安装 PyTorch；如果环境中安装的是 CUDA 版 PyTorch，`build.py`
-会把 CUDA 运行库一起收集到 `dist/guji`，安装包可能达到数 GB。
+`requirements.txt` 里声明的是 `onnxruntime`（CPU wheel），PyInstaller 只会收集
+onnxruntime 的运行库和 `static/weights/bookcontent-v*.onnx`，不再有
+`torch_cpu.dll` / `torch_cuda.dll`、`cudnn*.dll` 这类大文件。
 
-可以用下面的命令确认当前环境：
+> ⚠️ **`guji.spec` 必须排除 `onnxruntime.transformers`**：onnxruntime 包里有个
+> 调试函数会 `import onnxruntime.transformers.machine_info`，而该子包依赖
+> torch / scipy / networkx。不排除时 PyInstaller 会顺着静态分析把整个 torch
+> 拖进产物（实测 torch 目录 483MB，连带 scipy/sympy/matplotlib 约 680MB）。同时显式排除
+> torch 全家桶与 matplotlib/pandas 等训练、绘图栈；`tools/check_bloat.py`
+> 会检查这些目录是否又出现。
 
-```bash
-python -c "import torch; print(torch.__version__); print('torch cuda:', torch.version.cuda); print('cuda available:', torch.cuda.is_available())"
-```
-
-如果输出的 `torch cuda` 不是 `None`，说明当前是 CUDA 版 PyTorch。仅使用 CPU
-进行 YOLO 推理时，应先安装 PyTorch CPU 版，再安装项目依赖：
-
-```bash
-python -m pip install --index-url https://download.pytorch.org/whl/cpu torch torchvision torchaudio
-python -m pip install -i https://pypi.tuna.tsinghua.edu.cn/simple -r requirements.txt
-```
-
-再次确认时，`torch cuda` 应为 `None`。CPU 版仍会包含 `torch_cpu.dll`，所以安装
-包不会变成很小，但不应再包含 `torch_cuda.dll`、`cudnn*.dll`、`cublas*.dll`、
-`cudart*.dll` 等 CUDA 文件。
-
-使用 CPU 环境重新构建：
-
-```bash
-python build.py
-```
+2026-12-02 实测（Windows）：`dist/guji` 约 **288MB**，绿色版 zip 约 **122MB**，
+安装包约 **88MB**；`guji.exe crop` 与 GUI 启动在冻结产物中均验证通过。
+`static/weights` 只保留 `bookcontent-v*.onnx`，旧 `.pt` 权重不再进安装包；
+用户手册也已移出安装包（GitHub Pages 在线访问）。
 
 `build.py` 生成 onedir 包，并在成功后调用 Inno Setup 生成按「版本 + 平台」命名的
 安装包（`gujitools_setup_<版本>_<平台>.exe`，**不带时间戳**），另加一份绿色免安装
@@ -114,15 +100,12 @@ zip（`gujitools_portable_<版本>_<平台>.zip`）。**构建只产出 `dist/` 
 `C:\Software` 之类的地方去"部署"，装到哪、PATH 指向哪，由安装包决定
 （见下文「安装后」与「绿色免安装版」）。构建前应确认 `ISCC.exe` 已安装且
 位于 Inno Setup 默认安装目录或 `PATH` 中（没装也不会让构建失败，只会跳过
-安装包，`dist/guji/` 照样可用）。不要只删除 `dist` 后重复打包；如果当前
-Python 环境使用 CUDA 版 PyTorch，PyInstaller 仍会把 CUDA 运行库收集进包中。
+安装包，`dist/guji/` 照样可用）。不要只删除 `dist` 后重复打包。
 
-> **一次完整构建约 11~15 分钟**，属正常现象：PyInstaller 约 9~10 分钟（两次
-> Analysis + COLLECT 落地 650MB），体积瘦身 1~8 分钟（视磁盘而定），Inno Setup
-> 压缩约 110 秒。（还带着「复制到 `C:\Software\guji`」那个旧步骤时实测
-> 18m32s，其中约 3.5 分钟花在那一步。）每个阶段结束会打印 `⏱️ … 耗时 …`，
-> **长时间无输出不等于卡死**。若把输出接给 `tail`/`grep` 之类的过滤器，中间
-> 过程会被缓冲到进程结束才显示，看起来像假死。
+> **一次完整构建约需数分钟**：PyInstaller（两次 Analysis + COLLECT）占大头，
+> 体积瘦身视磁盘而定，Inno Setup 压缩约两分钟。每个阶段结束会打印
+> `⏱️ … 耗时 …`，**长时间无输出不等于卡死**。若把输出接给 `tail`/`grep` 之类的
+> 过滤器，中间过程会被缓冲到进程结束才显示，看起来像假死。
 
 ## Linux / Ubuntu 打包
 
@@ -188,9 +171,9 @@ fc-cache -f
 | `cli.py`     | `dist/guji/guji.exe`         | console  | 命令行工具，安装后 PATH 中可直接用 `guji` |
 | `desktop.py` | `dist/guji/guji-desktop.exe` | windowed | 桌面 GUI，无控制台窗口，安装包建快捷方式  |
 
-两者由 `guji.spec` 的两次 `Analysis` + 一次 `COLLECT` 合并产出。这样 torch/cv2/Qt
-等数百 MB 的二进制只在 `_internal` 里落地一份；若分两次独立打包再塞进同一个
-安装包，torch 会出现两份（约 +600MB）。
+两者由 `guji.spec` 的两次 `Analysis` + 一次 `COLLECT` 合并产出。这样 onnxruntime/cv2/Qt
+等二进制只在 `_internal` 里落地一份；若分两次独立打包再塞进同一个
+安装包，这些运行库会出现两份。
 
 **不重复打包组件**：每个入口只收集自己真正用到的东西。
 
@@ -198,8 +181,8 @@ fc-cache -f
   worker 子进程要跑同样的 CLI 功能；`guji help` 读的是 `docs/functions/`）；
 - **只进 GUI**：`desktop` 子模块与 `desktop/static`——CLI 完全不碰 desktop，
   若一起收集会把 66 个 desktop 模块 + 103 个 Qt 模块白白塞进 CLI 的字节码包；
-- PYZ（纯 Python 字节码）是每个 EXE 各自内嵌的，torch 等的 `.py` 无法跨 EXE
-  共享，这属于双 EXE 结构的固有开销。
+- PYZ（纯 Python 字节码）是每个 EXE 各自内嵌的，无法跨 EXE 共享，
+  这属于双 EXE 结构的固有开销。
 
 ### 用户手册：构建期预生成一个自包含 HTML
 
@@ -214,19 +197,28 @@ fc-cache -f
 12 张截图**压进一个约 8MB 的自包含 HTML**（用户手册改版后为 13 张）。所以——
 
 - `docs/guide/` 整目录**不进安装包**（md 与 6MB 截图对最终用户没用）；
-- `markdown` 库也被 `guji.spec` 的 `excludes` 排掉：只有构建环境需要它；
-- 改了手册必须**重新打包**才会生效（开发模式则改完即见）。
+- `markdown` 库也被 `guji.spec` 的 `excludes` 排掉：运行期不渲染手册；
+- 手册**不再打进安装包**：打包版直接打开 GitHub Pages 上的在线手册。改了手册
+  推送到 `main` 后由 `.github/workflows/manual-pages.yml` 自动发布，用户无需
+  重装；开发模式仍是改完即见。
 
-自包含是硬要求：装到用户机器上既没有 md 也没有 `screenshots/`，任何外部引用
-都会变成碎图。`tools/smoke_frozen.py` 会核对「内联截图张数（13）+ 无外部引用 +
-包内没有 `docs/guide` 与 `markdown`」。
+`tools/build_manual_site.py` 会把 `docs/guide` 渲染成一个自包含的
+`manual.html`（截图内联），只上传这一个文件，所以 **Pages 的 Source 必须选
+「GitHub Actions」**，不能选「Deploy from a branch → /docs」——后者会把
+`docs/` 下所有开发文档、API 文档一起公开。
 
-调手册的文案/版式时**不必跑完整打包**（十几分钟），用这条只重生成手册并
-重压安装包（约 2.5 分钟）：
+仓库启用了自定义域名 `liuzunkun.com`：手册最终地址是
+`https://liuzunkun.com/gujitools/manual.html`，而
+`https://zunkun.github.io/gujitools/manual.html` 会 301 过去。
+
+本地预览 Pages 产物（输出到 `_site/`，已在 `.gitignore` 中）：
 
 ```bash
-python build.py --manual-only     # 改了 .py 仍然必须完整打包
+python tools/build_manual_site.py
 ```
+
+`tools/smoke_frozen.py` 会核对「安装包内没有 `manual.html`、`docs/guide`、
+`markdown`，且 `MANUAL_URL` 指向 GitHub Pages」。
 
 依赖只有 `requirements.txt` **一份**（CLI + GUI 全量）：CLI 与 GUI 打进同一个
 目录、共享同一份 `_internal`，构建环境本来就必须同时具备两边的依赖，拆两份
@@ -270,8 +262,6 @@ HTML、安装版里退化成 `<pre>` 包裹的原始 markdown，而 `collect_sub
 - **内容同源**：安装包与 zip 都是同一份瘦身后的 `dist/guji`，所以 zip 必须在
   `prune_bloat()` **之后**打，否则会把已经清掉的 100+ MB 无用文件重新压进去。
 - **必须整目录使用**：`.exe` 依赖同级的 `_internal/`，不能只拷单个 exe。
-- `python build.py --manual-only` 刷新手册时也会重压这一份（否则 Release 上的
-  绿色版还带旧手册），该步骤会额外花几分钟。
 
 发布由根目录的 `publish_release.py` 统一完成：它按「版本 + 平台」找出同版本的安装包与
 绿色版，作为同一个 Release 的资产一起上传（Linux 还有 `gujitools_<版本>_<架构>.deb`）。
@@ -292,29 +282,28 @@ Linux 绿色版挑 `portable_*_linux-*.tar.gz`、deb 装的挑 `.deb`（架构�
 `python build.py` 在 PyInstaller 结束后会执行 `prune_bloat()`，并跑
 `python tools/check_bloat.py` 复核。清理的是确定用不到的部分：
 
-| 内容                                  | 约省   | 说明                                                                                                                 |
-| ------------------------------------- | ------ | -------------------------------------------------------------------------------------------------------------------- |
-| `torch` 源码副本                      | 48 MB  | `hook-torch.py` 把整个 torch 源码树当 data 收进 `_internal`，而运行时由 FrozenImporter 从 PYZ 加载——磁盘这份是纯重复 |
-| `cv2/opencv_videoio_ffmpeg500_64.dll` | 29 MB  | 视频编解码，项目只用 `imread`/`imwrite` 等图像 API                                                                   |
-| `PySide6/opengl32sw.dll`              | 20 MB  | Qt 软件 OpenGL 回退，界面不依赖 OpenGL                                                                               |
-| `torch/bin/protoc.exe`                | 3 MB   | 构建期工具，运行期不执行                                                                                             |
-| `sqlite3.dll` / `_sqlite3.pyd`        | 1.6 MB | 旧数据迁移已移除                                                                                                     |
+| 内容                                      | 约省   | 说明                                                                 |
+| ----------------------------------------- | ------ | -------------------------------------------------------------------- |
+| `cv2/opencv_videoio_ffmpeg*_64.dll`       | 39 MB  | 视频编解码，项目只用 `imread`/`imwrite` 等图像 API                   |
+| `PySide6/opengl32sw.dll`                  | 20 MB  | Qt 软件 OpenGL 回退，界面不依赖 OpenGL                               |
+| `PySide6/Qt6Quick/Qml/Pdf/VirtualKeyboard`| ~17 MB | 界面是 QtWidgets，不用 QML；打印预览走 QtPrintSupport                 |
+| `PySide6/translations`（非中文）          | 6.4 MB | 桌面端界面为中文，只保留 `*_zh_CN/_zh_TW.qm`                          |
+| `PIL/_avif*.pyd`                          | 7.5 MB | Pillow 的 AVIF 插件；项目支持的图片格式不含 AVIF                     |
+| `sqlite3.dll` / `_sqlite3.pyd`             | 1.6 MB | 旧数据迁移已移除                                                     |
 
-删 torch 源码时**必须保留少数几个会被 `inspect.getsource()` 读回的文件**
-（任意 `config.py`、`config_comms.py`，以及 `utils/_config_module.py`、
-`_sources.py`、`fx/experimental/` 下三个内省模块）——否则 `import torch` 会
-`OSError: could not get source code`。规则见 `build.py` 的 `_keep_torch_source()`。
+> ffmpeg / Qt 的文件名会随版本变化（如 `ffmpeg500` → `ffmpeg510`），
+> `prune_bloat()` 用受限 glob 匹配，`check_bloat.py` 也会按同样的模式复核，
+> 避免升级依赖后瘦身静默失效。
 
-`guji.spec` 的 `excludes` 只额外排除了 `sqlite3` 与 pywin32
-（`win32com`/`win32api`/`pythoncom`/`pywintypes`，只在 torch 取用户目录的函数内分支用到）。
+检测推理换成 onnxruntime 后，`_internal` 里不再有 torch 源码副本、`torch_cpu.dll`
+与 `torch/bin/protoc.exe`，也不需要再为这些内容写专门的清理逻辑。
 
-> ⚠️ **不要再往 `excludes` 里加 `torch.*` 子模块**——实测一个都排不掉：
-> `torch.distributions`、`torch._prims`、`torch._inductor`、`torch.distributed`
-> 都在 `import torch` 时被顶层引用，`torch.onnx` 更是 `torchvision/ops` 引入的
-> （我们正用 `torchvision.ops.nms`）。加了会让 `guji crop` 直接
-> `ModuleNotFoundError`。新增排除项前先跑 `python tools/probe_excludes.py <模块名>`。
+`guji.spec` 的 `excludes` 只排除明确用不到的东西（`sqlite3`、构建期专用的
+`markdown`、`setuptools`、`IPython` 等）。
 
-体积下限由 `torch/lib/torch_cpu.dll`（约 292MB）锁定，不换推理引擎就无法再降。
+> ⚠️ **绝对不要把 pywin32 加进 excludes**：`qfluentwidgets → qframelesswindow →
+> win32_utils.py` 在模块顶层 `import win32api`，排掉会让 GUI 启动即崩。
+> 新增排除项前先跑 `python tools/probe_excludes.py <模块名>`。
 
 > 两个平台的包体差异（Windows ~200MB vs Linux ~500MB）、Linux 侧可优化的
 > 44MB 测试文件、OpenCV headless 为何砍不动、以及换推理引擎的收益评估，
