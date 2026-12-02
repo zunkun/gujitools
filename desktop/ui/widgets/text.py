@@ -8,7 +8,24 @@ from qfluentwidgets import FluentLabelBase
 from desktop.ui import theme as T
 from desktop.ui.fonts import ui_font
 
-from ._qt import QColor, QLabel, QPainter, QRectF, QWidget, Qt
+from ._qt import QColor, QLabel, QPainter, QRectF, QWidget, Qt, QSizePolicy
+
+
+def wrap_narrow(label: QWidget) -> QWidget:
+    """提示文案标签：自动折行，且**不向布局索取「单行完整宽度」**。
+
+    ⚠️ 只开 ``wordWrap`` 不够：QLabel 默认水平策略 Preferred，布局仍按
+    **单行 sizeHint** 分配宽度——容器一被顶到宽度上限，文字就永远轮不到
+    折行，观感是"这行字把面板撑宽了"（用户 2026-12-01 截图：任务详情页
+    状态行「上游已重新执行…」把四步的控制面板全顶到上限）。水平 Ignored =
+    内容宽度不算进布局诉求，容器保持自己声明的舒适宽度，标签给多窄折多窄。
+
+    用在**容器限宽内的提示/状态文案**上；弹窗正文、独占一屏的横幅别用
+    （它们本来就该按内容要宽度）。
+    """
+    label.setWordWrap(True)
+    label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+    return label
 
 def apply_to(
     widget: QWidget,

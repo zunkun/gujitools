@@ -25,7 +25,7 @@ from qfluentwidgets import Slider
 
 from desktop.components.common.safecomponents import SafeDoubleSpinBox
 from desktop.ui import theme as T
-from desktop.ui.widgets import Card, PanelTitle, SectionTitle, apply_to
+from desktop.ui.widgets import Card, PanelTitle, SectionTitle, apply_to, wrap_narrow
 
 #: 旋转组件的量程：-180°~180°。输入框 2 位小数（步进 0.1°）；
 #: 滑块**通栏独占一行**、按 **0.01°/格** 走（值 = 度数 × ``ANGLE_SLIDER_SCALE``）
@@ -79,7 +79,7 @@ class ImpositionPanel(Card):
         column.addWidget(self.title_row)
 
         self.status_label = CaptionLabel("尚未添加拼版页")
-        self.status_label.setWordWrap(True)
+        wrap_narrow(self.status_label)
         apply_to(self.status_label, T.SIZE_CAPTION, color=T.INK_SOFT)
         column.addWidget(self.status_label)
 
@@ -98,7 +98,7 @@ class ImpositionPanel(Card):
         whole_head = QHBoxLayout()
         whole_head.setSpacing(T.SPACE_SM)
         self.whole_caption = CaptionLabel("整体旋转（绕两图公共中心）")
-        self.whole_caption.setWordWrap(True)  # 提示文案自动换行，不把面板撑宽
+        wrap_narrow(self.whole_caption)  # 提示文案自动换行，不把面板撑宽
         apply_to(self.whole_caption, T.SIZE_CAPTION, color=T.INK_FAINT)
         whole_head.addWidget(self.whole_caption, 1)
         self.whole_spin = self._build_angle_spin()

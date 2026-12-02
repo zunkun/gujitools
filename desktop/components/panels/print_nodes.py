@@ -21,7 +21,7 @@ from qfluentwidgets import FluentIcon as FIF
 
 from desktop.components.common.safecomponents import SafeSpinBox
 from desktop.components.panels.print_params import SIDES
-from desktop.ui.widgets import combo_box
+from desktop.ui.widgets import combo_box, wrap_narrow
 
 PAGE_MIN = 1
 PAGE_MAX = 100000
@@ -116,7 +116,7 @@ class NodeListWidget(QWidget):
         self._box.setSpacing(_GAP)
 
         self._empty_hint = CaptionLabel("未配置标题切换：整本使用上方标题")
-        self._empty_hint.setWordWrap(True)
+        wrap_narrow(self._empty_hint)
         self._box.addWidget(self._empty_hint)
 
     # ------------------------------------------------------------------ 查询

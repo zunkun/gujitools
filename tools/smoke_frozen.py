@@ -26,6 +26,9 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+# 产物名跟 build.py 同源（Linux 无 .exe 后缀，spec 是唯一真源）
+from build import CLI_EXE, GUI_EXE
+
 PASSED = 0
 FAILED: list[str] = []
 
@@ -67,13 +70,13 @@ def make_pdf(path: Path, pages: int = 2) -> None:
 
 def main() -> int:
     dist = PROJECT_ROOT / "dist" / "guji"
-    cli = dist / "guji.exe"
+    cli = dist / CLI_EXE
 
     print("== 产物存在性 ==")
-    check("guji.exe 存在", cli.is_file())
-    check("guji-desktop.exe 存在", (dist / "guji-desktop.exe").is_file())
+    check(f"{CLI_EXE} 存在", cli.is_file())
+    check(f"{GUI_EXE} 存在", (dist / GUI_EXE).is_file())
     if not cli.is_file():
-        print("\n❌ 缺少 guji.exe，请先执行 python build.py")
+        print(f"\n❌ 缺少 {CLI_EXE}，请先执行 python build.py")
         return 1
 
     print("\n== CLI 基本可用 ==")
@@ -86,9 +89,9 @@ def main() -> int:
     # （qfluentwidgets → qframelesswindow → win32api 被 excludes 排除）。
     # CLI 链不导入 Qt，永远测不出这类问题。
     print("\n== GUI 启动（win32api / Qt 依赖完整性）==")
-    gui = dist / "guji-desktop.exe"
+    gui = dist / GUI_EXE
     if not gui.is_file():
-        check("guji-desktop.exe 存在", False)
+        check(f"{GUI_EXE} 存在", False)
     else:
         # GUJI_GUI_SELFTEST=1：主窗口构造后自动退出（见 desktop/app.py）。
         # 不能用"进程还活着"判定成功——windowed 程序没有控制台，导入期崩溃
@@ -123,11 +126,15 @@ def main() -> int:
         log = Path.home() / "Documents" / "guji" / "logs" / "crash.log"
         body = log.read_text(encoding="utf-8", errors="replace") if log.is_file() else ""
         check("打包产物里崩溃日志已就位", "崩溃日志开始" in body, str(log))
-        check(
-            "打包产物里原生转储钩子装上了（安装顺序对）",
-            "崩溃转储已就位" in body and "[qt:" in body,
-            "缺「崩溃转储已就位」或没有 Qt 消息",
-        )
+        # 原生转储钩子（SetUnhandledExceptionFilter/minidump）是 Windows 专属：
+        # utils/crash_dump.py 的 install() 在非 win32 上直接返回 False，
+        # Linux 产物不会有「崩溃转储已就位」这行日志——只对 win32 核对。
+        if sys.platform == "win32":
+            check(
+                "打包产物里原生转储钩子装上了（安装顺序对）",
+                "崩溃转储已就位" in body and "[qt:" in body,
+                "缺「崩溃转储已就位」或没有 Qt 消息",
+            )
 
     print("\n== 用户手册：构建期预生成的自包含 HTML ==")
     # ⚠️ 安装包**不含 docs/guide**（md + 截图都不进包），手册必须是单个自包含

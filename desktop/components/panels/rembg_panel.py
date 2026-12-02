@@ -45,7 +45,7 @@ from desktop.components.panels.rembg_params_memory import (
 from desktop.settings.config import app_config
 from desktop.ui import theme as T
 from desktop.ui.fonts import ui_font
-from desktop.ui.widgets import SectionTitle, combo_box, grouped_combo
+from desktop.ui.widgets import SectionTitle, combo_box, grouped_combo, wrap_narrow
 from utils.rembg_algorithms import LOCAL_ALGORITHM_KEYS, recommended_params
 
 #: 印章面积阈值的滑块上限。参数本身允许 1~100000，但常用值就在默认 80、
@@ -456,7 +456,8 @@ class RembgPanel(StagePanel):
         #    的窗口压缩守卫（tests/selftests/task/detail_structure.py）不受影响；
         #    高分屏字体放大或卡片变窄时折成两行，而不是把面板挤宽。
         sample_hint = QLabel("倍数越大，抗锯齿能力越强，速度越慢，生成图片体积越大")
-        sample_hint.setWordWrap(True)
+        # wrap_narrow：折行且不向布局索取单行宽度（同用户 2026-12-01 口径）
+        wrap_narrow(sample_hint)
         sample_hint.setFont(ui_font(T.SIZE_CAPTION))
         hint_palette = sample_hint.palette()
         hint_palette.setColor(QPalette.ColorRole.WindowText, QColor(T.NEUTRAL))

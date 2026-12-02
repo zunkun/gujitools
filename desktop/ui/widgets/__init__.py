@@ -22,7 +22,7 @@ from .frames import Card, Divider, RedDashFrame, SurfacePanel, set_red_frame
 from .header import PageHeader, PanelTitle
 from .help import HelpButton, _WrapFlyoutView, _wrap_help_text
 from .indicators import EmptyState, Pill, ProgressLine, StatusChip, icon_pixmap
-from .text import SectionTitle, apply_to, bold_button, mark_input_entry
+from .text import SectionTitle, apply_to, bold_button, mark_input_entry, wrap_narrow
 
 __all__ = [
     "CONTROL_HEIGHT",
@@ -49,4 +49,5 @@ __all__ = [
     "install_button_pointer_cursor",
     "set_red_frame",
     "ui_font",
+    "wrap_narrow",
 ]

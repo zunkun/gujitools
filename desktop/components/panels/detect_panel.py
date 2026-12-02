@@ -39,6 +39,7 @@ from desktop.ui.widgets import (
     SectionTitle,
     SegmentedToggle,
     apply_to,
+    wrap_narrow,
 )
 from utils.box_draw import BOX_KIND_INDEX, box_kind_name
 
@@ -154,7 +155,8 @@ class DetectPanel(StagePanel):
         # 当前取值的**文字说明**（两种状态都有文字）：面板是窄列，一行写完
         # （折行会白占一行高度）。
         self.mode_hint = QLabel()
-        self.mode_hint.setWordWrap(True)
+        # wrap_narrow：折行且不向布局索取单行宽度（同用户 2026-12-01 口径）
+        wrap_narrow(self.mode_hint)
         apply_to(self.mode_hint, T.SIZE_CAPTION, color=T.INK_SOFT)
         form.addRow(self.mode_hint)
 

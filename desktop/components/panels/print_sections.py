@@ -33,7 +33,7 @@ from desktop.components.panels.print_params import (
     PAPER_SIZES,
 )
 from desktop.services.font_catalog import catalog
-from desktop.ui.widgets import combo_box
+from desktop.ui.widgets import combo_box, wrap_narrow
 
 
 class PrintSectionsMixin(PrintInsetMixin):
@@ -88,7 +88,7 @@ class PrintSectionsMixin(PrintInsetMixin):
             "格式：20（四边）/ 20,30（上下,左右）/ 20,30,25,35（上,右,下,左）；"
             "可为负值（如 -10），负值 = 图片顶出纸边、超出部分被裁掉"
         )
-        hint.setWordWrap(True)
+        wrap_narrow(hint)
         form.addRow(hint)
         self.page_margins = self._line_edit("如 20,20,20,20（上,右,下,左）")
         self._add_row(form, "通用边距", self.page_margins)
@@ -128,7 +128,7 @@ class PrintSectionsMixin(PrintInsetMixin):
         nl.setContentsMargins(0, 0, 0, 0)
         nl.setSpacing(4)
         nodes_hint = CaptionLabel("标题切换：页码 ≥ 触发页码 时使用对应标题；侧别默认左页")
-        nodes_hint.setWordWrap(True)
+        wrap_narrow(nodes_hint)
         nl.addWidget(nodes_hint)
         # 逐行堆叠的普通控件：高度由行数撑开，无表头、无内部滚动条
         self.nodes_list = NodeListWidget()

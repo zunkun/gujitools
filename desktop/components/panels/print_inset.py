@@ -23,6 +23,7 @@ from qfluentwidgets import CaptionLabel, CheckBox
 
 from desktop.components.common.safecomponents import SafeDoubleSpinBox
 from desktop.components.panels.params_spec import INSET_SPIN_VIEW_VALUE
+from desktop.ui.widgets import wrap_narrow
 
 
 class PrintInsetMixin:
@@ -105,7 +106,7 @@ class PrintInsetMixin:
             widgets[key] = spin
 
         hint = CaptionLabel("")
-        hint.setWordWrap(True)
+        wrap_narrow(hint)
         for spin in set(spins.values()):
             spin.valueChanged.connect(lambda *_a, w=what: self._refresh_inset_hint(w))
         for spin in widgets.values():

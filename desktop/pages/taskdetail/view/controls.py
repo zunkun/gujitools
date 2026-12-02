@@ -15,7 +15,7 @@ from qfluentwidgets import FluentIcon as FIF
 
 from desktop.ui import theme as T
 from desktop.ui.icons import PDF_FILE
-from desktop.ui.widgets import ProgressLine, SectionTitle, apply_to, combo_box
+from desktop.ui.widgets import ProgressLine, SectionTitle, apply_to, combo_box, wrap_narrow
 
 from desktop.pages.taskdetail.submit import SUBMIT_TEXT
 from desktop.pages.taskdetail.view._qt import (
@@ -44,7 +44,7 @@ class DetailControlsMixin(DetailViewHost):
         block.addWidget(SectionTitle("执行记录"))
         self.history_caption = CaptionLabel("历史执行配置（选择后回填到表单）")
         # 控制列所有提示文案一律自动换行（用户 2026-12-01）：不许撑宽面板
-        self.history_caption.setWordWrap(True)
+        wrap_narrow(self.history_caption)
         apply_to(self.history_caption, T.SIZE_CAPTION, color=T.INK_FAINT)
         block.addWidget(self.history_caption)
         self.history_combo = self._make_history_combo()
@@ -52,7 +52,9 @@ class DetailControlsMixin(DetailViewHost):
         control.addWidget(self.history_block)
 
         self.stage_status = CaptionLabel("未执行")
-        self.stage_status.setWordWrap(True)  # 状态文案（如「产物需要重新生成」）窄面板下折行
+        # 状态文案（如「产物需要重新生成」）窄面板下折行——Ignored 策略保证
+        # 长文案（「上游已重新执行…」）不会把面板顶宽（用户 2026-12-01 截图）
+        wrap_narrow(self.stage_status)
         apply_to(self.stage_status, T.SIZE_CAPTION, color=T.INK_SOFT)
         control.addWidget(self.stage_status)
         # 细进度条：只表达"执行到多少页"，不抢视觉
@@ -93,7 +95,7 @@ class DetailControlsMixin(DetailViewHost):
         action.addWidget(self.submit_button, 1)
         # 新版本提示：检测框/结果变化后、提交前常驻提醒（位于提交按钮下方）
         self.submit_hint = CaptionLabel("")
-        self.submit_hint.setWordWrap(True)
+        wrap_narrow(self.submit_hint)
         apply_to(self.submit_hint, T.SIZE_CAPTION)
         self.submit_hint.hide()
         control.addWidget(self.action_row)
