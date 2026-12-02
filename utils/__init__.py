@@ -27,7 +27,7 @@
 - `path_utils`、`file_utils`、`sort_utils` 无重依赖，在包初始化时直接导入，
   以同时支持 `from utils import xxx` 与 `utils.xxx` 两种取用方式；
 - 其余模块一律通过 `from utils.<module> import <name>` 直接导入；
-- `yolo_utils`（依赖 cv2/ultralytics）和 `image_utils`（依赖 cv2/numpy）
+- `yolo_utils`（依赖 cv2/onnxruntime）和 `image_utils`（依赖 cv2/numpy）
   使用 `__getattr__` 延迟加载，避免 `from utils.help import ...` 时触发不必要的导入。
 """
 
@@ -99,7 +99,7 @@ _LAZY = {
 
 
 def __getattr__(name):
-    """延迟加载重依赖模块的函数，首次访问时才导入 cv2/numpy/ultralytics。"""
+    """延迟加载重依赖模块的函数，首次访问时才导入 cv2/numpy/onnxruntime。"""
     entry = _LAZY.get(name)
     if entry is not None:
         import importlib

@@ -31,7 +31,7 @@ core（命令定义、reporter）   →   utils（纯算法：box_geometry、ima
 
 - 严格单向：`utils ← core ← {cli, functions, desktop}`；跨层白名单见
   `tests/selftests/architecture/layering.py`（函数内延迟导入放行）。
-- **GUI 主进程不许进重依赖**（cv2/torch）：主进程要用的纯规则放 `utils`；
+- **GUI 主进程不许进重依赖**（cv2/onnxruntime）：主进程要用的纯规则放 `utils`；
   重活全部走 worker 子进程（`functions.detect.detect_page_content` 是唯一检测入口）。
 - 中文路径禁止直接 `cv2.imread/imwrite`，一律走 `utils.image_io`。
 
@@ -177,7 +177,7 @@ python publish_release.py             # 真发布；加 --build 会先跑 python
 | 全仓架构（入口/分层/进程模型/BPM 演进）                          | [`docs/dev/architecture.md`](docs/dev/architecture.md)                     |
 | 桌面端细节（模块树、数据区、编辑生效链）                         | [`docs/dev/gui/gui-architecture.md`](docs/dev/gui/gui-architecture.md)     |
 | Worker 协议 / JSON 格式 / area 几何                              | [`docs/dev/gui/gui-technical-spec.md`](docs/dev/gui/gui-technical-spec.md) |
-| 用户操作手册（改了要 `build.py --manual-only` 才进安装包）       | [`docs/guide/user-guide.md`](docs/guide/user-guide.md)                     |
+| 用户操作手册（推送 main 后 GitHub Pages 自动发布，不进安装包）   | [`docs/guide/user-guide.md`](docs/guide/user-guide.md)                     |
 | CLI 手册（`guji help` 运行时读 `docs/functions/`，**位置固定**） | [`docs/functions/`](docs/functions/overview.md)                            |
 | API 参考（自动生成）                                             | [`docs/api/`](docs/api/README.md)                                          |
 | 模块化解耦历史与路线图                                           | [`docs/dev/refactor-modularity.md`](docs/dev/refactor-modularity.md)       |

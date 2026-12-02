@@ -17,7 +17,7 @@
 
 ## 为什么需要它
 
-frozen 打包下 `import torch` + 首次 `YOLO(weights)` 要 **约 5.4 秒**，desktop 侧
+frozen 打包下首次 `onnxruntime.InferenceSession` + 预热约 **0.3 秒**，desktop 侧
 不常驻的话，每次点「检测」都要重付。把模型搬进独立常驻进程，desktop 的多次
 执行只加载一次。
 
@@ -29,8 +29,8 @@ frozen 打包下 `import torch` + 首次 `YOLO(weights)` 要 **约 5.4 秒**，d
    一两百毫秒可忽略。
 2. **失败一律回落**。连不上 / 握手失败 / 超时 / 协议错 / 服务报错 → 客户端返回
    `None`，调用方在本进程内加载模型继续做（见 `functions/detect.py::
-   detect_page_boxes_by_path`）。**任何情况下检测都不会不可用**，最坏就是慢那
-   5 秒——与引入本模块之前完全一致。
+   detect_page_boxes_by_path`）。**任何情况下检测都不会不可用**，最坏就是多付
+   一次约 0.3 秒的加载——与引入本模块之前完全一致。
 
 ## 发现与生命周期
 
@@ -340,7 +340,7 @@ def detect_boxes_via_service(image_path) -> ServiceDetect | None:
 def warm_up() -> tuple[str, float]:
     """确保模型就绪，返回 ``(backend, 本次加载耗时秒)``。
 
-    **单独成一步**的意义：模型加载（frozen 下约 5 秒）必须被单独计时、单独报出，
+    **单独成一步**的意义：模型加载必须被单独计时、单独报出，
     否则会落到"第一张图"的耗时里，看起来像某一张特别慢。
 
     backend 为 ``"service"``（常驻服务里就绪）或 ``"in-process"``（服务不可用，
@@ -379,8 +379,8 @@ def warm_up_service_only() -> tuple[str, float]:
     与 :func:`warm_up` 的唯一区别是失败语义：服务连不上/拉不起时返回
     ``("unavailable", 0.0)``，而**不会**在调用进程里 `load_yolo_model()`。
     这是给 GUI 主进程（desktop 侧预加载）用的——GUI 主进程禁重依赖
-    （torch/ultralytics 不许进主进程，见 AGENTS.md 分层守卫），回落加载
-    等于把约 350MB 的 torch 拽进界面进程。
+    （onnxruntime 不许进主进程，见 AGENTS.md 分层守卫），回落加载
+    等于把 onnxruntime 拽进界面进程。
 
     返回 ``(backend, 加载耗时秒)``：backend 为 ``"service"``（服务里就绪）、
     ``"disabled"``（GUJI_YOLO_SERVICE 关闭）或 ``"unavailable"``（服务没走成）。

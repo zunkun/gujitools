@@ -28,7 +28,7 @@ def _compose_document(
     image_mode: str,
     generated_note: str,
 ) -> str:
-    """拼出整份手册 HTML（两个入口共用：运行时临时文件 / 构建期预生成）。
+    """拼出整份手册 HTML（两个入口共用：开发时临时文件 / Pages 发布产物）。
 
     差别只在图片来源，由 ``image_mode`` 决定，避免两套模板各自漂移；
     ``<base>`` 只有绝对路径模式才必须（临时文件得靠它把相对路径拼回手册目录），
@@ -141,7 +141,7 @@ def generate_static_manual(output_path: Path | None = None) -> Path:
         guide_dir,
         MANUAL_ENTRIES[0][0],
         image_mode="inline",
-        generated_note="构建时预生成（自包含，无需 docs/guide）",
+        generated_note="由 GitHub Pages 发布（自包含，无需 docs/guide）",
     )
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(document, encoding="utf-8")

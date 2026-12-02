@@ -22,11 +22,11 @@
 用法（本机用 anaconda python，见项目记忆）::
 
     python tools/dump_detect.py 某页.jpg
-    python tools/dump_detect.py 某目录 --imgsz 1280        # 试不同推理尺寸
+    python tools/dump_detect.py 某目录 --conf 0.25
     python tools/dump_detect.py 某页.jpg --save out/       # 另存标注图
 
-⚠️ ``--imgsz`` 只影响**模型原始**那一栏；`消解结果` 永远走生产设置（640，
-= 训练 `train_common.IMGSZ`）。实测把 imgsz 调大更容易让模型判错，别拿它当修复手段。
+⚠️ 推理后端是 ONNX Runtime（CPU），输入尺寸由模型决定（当前 640），
+本工具不再提供 ``--imgsz``：改输入尺寸会改变模型原始输出，容易误导排查。
 
 ⚠️ 本工具**只读**：不改任何配置、不写除 ``--save`` 以外的文件。
 """
@@ -67,22 +67,16 @@ def main() -> int:
     parser.add_argument("target", help="图片文件或目录")
     parser.add_argument("--conf", type=float, default=0.25,
                         help="置信度阈值（默认 0.25，与项目一致）")
-    parser.add_argument("--imgsz", type=int, default=640,
-                        help="**模型原始**那一栏的推理尺寸（默认 640 = 生产/训练设置）")
     parser.add_argument("--save", default=None, help="把标注图另存到该目录（可选）")
     args = parser.parse_args()
 
     import utils
     from functions.detect import detect_page_content
-    from ultralytics import YOLO
 
     weights = utils.model_path()
-    model = YOLO(str(weights))
+    model = utils.load_yolo_model()
     names = model.names
-    print(f"权重: {weights}\n类别: {names}\nconf={args.conf}  imgsz={args.imgsz}\n" + "=" * 80)
-    if args.imgsz != 640:
-        print("⚠️ --imgsz 不是生产设置：`模型原始:` 是本设置下的输出，"
-              "`消解结果:` 仍是生产设置（640），两者不可直接比。\n")
+    print(f"权重: {weights}\n类别: {names}\nconf={args.conf}\n" + "=" * 80)
 
     save_dir = Path(args.save) if args.save else None
     if save_dir:
@@ -96,14 +90,7 @@ def main() -> int:
             exit_code = 1
             continue
         h, w = img.shape[:2]
-        boxes = model(img, conf=args.conf, imgsz=args.imgsz, verbose=False)[0].boxes
-        raw = []
-        for i in range(len(boxes)):
-            raw.append((
-                int(boxes.cls[i].cpu().numpy()),
-                float(boxes.conf[i].cpu().numpy()),
-                [float(v) for v in boxes.xyxy[i].cpu().numpy()],
-            ))
+        raw = model.raw_boxes(img, conf_threshold=args.conf)
 
         # 生产代码的完整链路：检测 → 互斥消解 → 取最大框 → 槽位
         page = detect_page_content(img, model)
@@ -111,7 +98,7 @@ def main() -> int:
         print(f"\n{path.name}  {w}x{h}")
         if not raw:
             print("  模型原始: 未检出任何框")
-        for cls, conf, box in raw:
+        for cls, conf, *box in raw:
             print(f"  模型原始: {names.get(cls, cls):12s} conf={conf:.2f}  {_fmt(box, w)}")
         print(f"  消解结果: left={page.left} right={page.right} full={page.full}")
         print(f"            slots={page.slots()}")

@@ -19,7 +19,7 @@
 ``guji_setup.iss`` 的 ``DefaultDirName`` 决定，PATH 也随之指向实际安装
 目录）；只想就地跑一下，双击 ``dist/guji/guji-desktop.exe`` 即可。
 
-两者共享同一份 dist/guji/_internal：torch/cv2 等大二进制只落地一份。
+两者共享同一份 dist/guji/_internal：onnxruntime/cv2 等二进制只落地一份。
 
 ⚠️ **PyInstaller 不能交叉编译**，所以 Linux 产物只能在 Linux 上构建
 （物理机 / WSL2 / CI runner），Windows 上怎么配置都变不出 ELF。同一份
@@ -36,10 +36,10 @@ Inno Setup 仍是 Windows 专属。另外 Linux 目标机往往没有中文字�
 见 ``utils/font_setup.py``）。
 
 注意：Linux 与 Windows 一样，统一在 ``yolobuild`` 构建环境里安装 **CPU 版**
-PyTorch（见 ``install_build_dependencies``），避免把 CUDA 运行库打进包里；
+onnxruntime（见 ``install_build_dependencies``）——检测推理已从 torch 换成
+ONNX Runtime，产物里不再有 torch / ultralytics 那一大套依赖。
 GUI 依赖（PySide6 / qfluentwidgets）也在同一环境内安装，因为两个 EXE 必须
-同一次构建产出才能合并 _internal。除非显式设置 ``GUJI_ALLOW_CUDA_TORCH=1``，
-否则检测到 CUDA 版 torch 会直接拒绝打包。
+同一次构建产出才能合并 _internal。
 """
 
 import sys
@@ -131,20 +131,20 @@ def install_build_dependencies(conda_exe, project_root):
             # ⚠️ 探针里的包清单必须覆盖 requirements.txt 的全部运行时依赖：
             # 自检通过会**直接 return**，后面的 pip install 一次都不跑。
             # 曾经漏掉 markdown → 已有环境永远装不上它，手册在打包后静默退化。
-            "import importlib.metadata as metadata; import cv2, PyInstaller, torch, ultralytics, yaml, fpdf, PySide6, qfluentwidgets, markdown, scipy; has_full_opencv=any(d.metadata['Name'].lower() == 'opencv-python' for d in metadata.distributions()); raise SystemExit(torch.version.cuda is not None or has_full_opencv)",
+            "import importlib.metadata as metadata; import cv2, PyInstaller, onnxruntime, yaml, fpdf, PySide6, qfluentwidgets, markdown; has_full_opencv=any(d.metadata['Name'].lower() == 'opencv-python' for d in metadata.distributions()); raise SystemExit(has_full_opencv)",
         ],
         check=False,
     )
     if check.returncode == 0:
         return
 
-    print("安装 yolobuild 依赖（CPU PyTorch）...")
+    print("安装 yolobuild 依赖（CPU ONNX Runtime）...")
     # ⚠️ 本机批量删除保护会在「覆盖已有文件」时掐死 pip（2026-11-27 实测：
     # pip 升级卸载旧版、PySide6 元包与拆分包互相覆盖同名 .pyi 都中招）。
     # 因此这里**一次**装齐、全程 --no-deps、不升级/卸载任何东西：
-    #   - CPU torch 取自 download.pytorch.org（+cpu 版本优先于镜像的 CUDA 版）
+    #   - 检测推理改用 onnxruntime（CPU），不再安装 torch / ultralytics
     #   - requirements.txt 去掉 PySide6 元包（只装拆分包，实测可正常 import）
-    #   - 传递依赖显式列全，避免 ultralytics 拉 CUDA torch / 完整版 opencv-python
+    #   - onnxruntime 的传递依赖显式列全（--no-deps 下不会自动装）
     req_lines = []
     for raw in (project_root / "requirements.txt").read_text(encoding="utf-8").splitlines():
         line = raw.split("#", 1)[0].strip()
@@ -160,22 +160,16 @@ def install_build_dependencies(conda_exe, project_root):
         req_lines.append(line)
 
     packages = [
-        # CPU PyTorch
-        "torch", "torchvision", "torchaudio",
-        # torch 传递依赖（--no-deps 下需显式列出）
-        "filelock", "typing-extensions", "sympy", "networkx", "jinja2",
-        "fsspec", "mpmath", "MarkupSafe",
-        # requirements.txt 全量（已去掉 PySide6 元包）
+        # requirements.txt 全量（已去掉 PySide6 元包；含 onnxruntime）
         *req_lines,
-        # ultralytics / pyinstaller / GUI 传递依赖
-        "matplotlib", "pandas", "seaborn", "psutil", "py-cpuinfo",
-        # ⚠️ 只装 ultralytics-thop：它与 thop 提供同一份 thop/ 模块，
-        # 两个都装会让 pip 覆盖同名文件、触发批量删除保护。
-        "ultralytics-thop", "requests", "tqdm", "scipy",
+        # onnxruntime 传递依赖（--no-deps 下需显式列出；sympy→mpmath）
+        "onnxruntime", "protobuf", "flatbuffers", "coloredlogs",
+        "humanfriendly", "pyreadline3", "sympy", "mpmath", "typing-extensions",
+        # pyinstaller / 项目自身 / GUI 传递依赖
+        "psutil", "requests", "tqdm",
         "charset-normalizer", "idna", "urllib3", "certifi",
         # tzdata 由 conda 基础环境提供，pip 再装会覆盖 zoneinfo 文件。
         "python-dateutil", "pytz",
-        "contourpy", "cycler", "fonttools", "kiwisolver", "pyparsing",
         "wcwidth", "altgraph", "packaging", "pyinstaller-hooks-contrib",
         "setuptools", "darkdetect",
         # qfluentwidgets 的间接依赖，分发名 PySideSix-Frameless-Window
@@ -187,8 +181,7 @@ def install_build_dependencies(conda_exe, project_root):
         [
             "run", "-n", BUILD_ENV_NAME, "python", "-m", "pip", "install",
             "--no-deps",
-            "--index-url", "https://download.pytorch.org/whl/cpu",
-            "--extra-index-url", "https://mirrors.aliyun.com/pypi/simple/",
+            "--index-url", "https://mirrors.aliyun.com/pypi/simple/",
             *packages,
         ],
     )
@@ -224,12 +217,12 @@ def install_build_dependencies(conda_exe, project_root):
     # `pip install -r requirements.txt` 已包含 PySide6 / markdown 等 GUI 依赖。
     #
     # ⚠️⚠️ 不要再在下面补一份「GUI 增量」手写清单。曾经有过：怕 pip 重解析把
-    # CPU 版 torch 顶掉，所以只手写 PySide6 + qfluentwidgets 两个包、不装
+    # 已装好的重依赖顶掉，所以只手写 PySide6 + qfluentwidgets 两个包、不装
     # requirements.gui.txt 整表。代价是那份手写清单成了**第二处事实来源**——
     # 漏掉 markdown 时源码模式正常、打包后手册退化成 <pre> 包裹的原始 markdown
     # （`_md_to_fragment` 的 ImportError 兜底），而 `collect_submodules('markdown')`
     # 对缺失的包**静默返回空**，PyInstaller 全程不报错，只有用户点了「用户手册」
-    # 才看见。现在一次装全，torch 的风险由「只跑一次 -r requirements.txt」规避。
+    # 才看见。现在一次装全，重解析的风险由「只跑一次 -r requirements.txt」规避。
     # 护栏：tests/selftests/ui/manual_dialog.py 从 help_dialog.py 的 import 反推
     # 依赖，逐个比对 requirements.txt。
 
@@ -284,31 +277,6 @@ def ensure_build_environment(project_root):
         env=child_environment,
     )
     raise SystemExit(result.returncode)
-
-
-def _assert_cpu_torch():
-    """防止误用 CUDA 版 torch 环境打包（Linux / Windows 统一口径）。
-
-    正常路径下 ``ensure_build_environment`` 会切到 ``yolobuild`` 的 CPU torch；
-    这里兜住手动设置 ``GUJI_BUILD_ENV_READY=1`` 跳过环境切换的情况。确实需要
-    打 CUDA 大包时，显式设置 ``GUJI_ALLOW_CUDA_TORCH=1`` 才能放行。
-    """
-    if os.environ.get("GUJI_ALLOW_CUDA_TORCH") == "1":
-        return
-    try:
-        import torch
-    except ImportError:
-        return
-    cuda = getattr(torch.version, "cuda", None)
-    if cuda is None:
-        return
-    print(
-        f"❌ 当前构建环境是 CUDA 版 torch {torch.__version__}（CUDA {cuda}）。\n"
-        "   Windows/Linux 打包统一使用 CPU 版 torch：请直接运行 `python build.py`，\n"
-        "   让脚本切到 yolobuild 环境；若确实要打 CUDA 大包，请显式设置\n"
-        "   GUJI_ALLOW_CUDA_TORCH=1。"
-    )
-    raise SystemExit(2)
 
 
 #: 删除中途失败时残留目录的后缀（下次构建开头会再扫一次）
@@ -416,7 +384,7 @@ def remove_tree(path: Path, label: str | None = None) -> bool:
 def stage_out(path: Path, staging: Path, anchor: Path | None = None) -> bool:
     """把待删的单个文件**改名**进暂存目录（rename，不复制数据），成功返回 True。
 
-    瘦身一次要清掉 2000+ 个 torch 源文件：逐个 ``unlink`` 是最慢、也最容易撞上
+    瘦身一次要清掉成百上千个文件：逐个 ``unlink`` 是最慢、也最容易撞上
     批量删除阈值的做法（实测 count=50 就红过），而 rename 只是改一个目录项。
     搬完再对暂存目录调**一次** :func:`remove_tree`，删除动作就收敛成「一次整目录删除」。
 
@@ -518,48 +486,9 @@ def elapsed(start: float, label: str) -> None:
         print(f"⏱️  {label} 耗时 {int(secs // 60)}m{secs % 60:04.1f}s")
 
 
-def refresh_manual_only(project_root) -> int:
-    """只重生成手册并刷新发布产物（`python build.py --manual-only`）。
-
-    为什么单开一条：完整打包要 19 分钟（PyInstaller 7m + 瘦身 8m），而调手册
-    版式/文案时 Python 侧一个字节都没变——重生成 `manual.html`、重压安装包
-    **与绿色版 zip**（两者必须同一时间戳，发布脚本按它认「同一批」）。
-    **改了 `.py` 仍然必须完整打包。**
-    """
-    dist_dir = project_root / "dist" / "guji"
-    if not dist_dir.is_dir():
-        print("❌ 没有 dist/guji，请先跑一次完整打包：python build.py")
-        return 1
-
-    steps: list[tuple[str, Callable[[], object]]] = [("预生成手册", lambda: build_manual_html(dist_dir))]
-    if IS_WINDOWS:
-        icon = project_root / "desktop" / "static" / "icon.ico"
-        wizard_images = prepare_wizard_small_images(project_root)
-        # ⚠️ 这里曾经还有一步「复制到 C:\Software」把产物部署一份出去。
-        # 已删除：构建只产出安装包，部署由安装包负责（否则本机同时存在
-        # dist/、C:\Software\guji、安装目录三份，跑的是哪一份都说不清）。
-        # 产物名不含时间戳：安装包与绿色版都按「版本 + 平台」命名，重打直接覆盖。
-        steps += [
-            ("打绿色版 zip",
-             lambda: pack_portable_zip(project_root, dist_dir)),
-            ("生成安装包",
-             lambda: build_installer(project_root, icon, wizard_images)),
-        ]
-    for label, fn in steps:
-        mark = time.monotonic()
-        print(f"\n▶ {label} ...")
-        fn()
-        elapsed(mark, label)
-    print("\n✅ 手册已刷新（Python 代码未变，无需完整重建）")
-    return 0
-
-
 def main():
     project_root = Path(__file__).resolve().parent
-    if "--manual-only" in sys.argv:
-        return refresh_manual_only(project_root)
     ensure_build_environment(project_root)
-    _assert_cpu_torch()
 
     print(f"项目版本: {VERSION}")
 
@@ -580,7 +509,7 @@ def main():
         sys.exit(1)
 
     # 用 spec 构建：一个目录内同时产出 guji.exe(CLI) 与 guji-desktop.exe(GUI)，
-    # 共享同一份 _internal（torch 等大二进制只落地一次）。
+    # 共享同一份 _internal（onnxruntime 等二进制只落地一次）。
     # ⚠️ 不再加 --clean：它会 rmtree 掉整个 workpath（上千项，会被批量删除
     # 钩子拦下）。改成每次用一个新的 workpath，天然干净、无须清理。
     workpath = project_root / "build" / f"pyi_{time.strftime('%Y%m%d_%H%M%S')}"
@@ -621,7 +550,6 @@ def main():
 
         steps: list[tuple[str, Callable[[], object]]] = [
             ("校验产物", lambda: verify_outputs(dist_dir)),
-            ("预生成手册", lambda: build_manual_html(dist_dir)),
             ("体积瘦身", lambda: prune_bloat(dist_dir)),
             ("瘦身检查", lambda: run_bloat_check(project_root)),
         ]
@@ -651,40 +579,17 @@ def main():
 
 
 # ------------------------------------------------------------------ 瘦身
-# hook-torch.py 在 Windows 上把整个 torch 源码树当成 data 收进 _internal，
-# 而同样的模块已经进了 PYZ（运行时由 FrozenImporter 从 PYZ 加载）。磁盘上
-# 这份 .py 纯属重复，且本项目只做推理，用不到需要读源码的 torch.compile。
-# 这些是 hook 的 datas，不是模块，excludes 管不到，只能在构建后清掉。
-# torch 里有少数文件会在运行时被 `inspect.getsource()` 读回源码（主要是
-# torch/utils/_config_module.py 给各个 config 模块装属性的那套机制），删掉会
-# 让 `import torch` 直接 OSError: could not get source code。因此按规则保留：
-#   - 任意名为 config.py / config_comms.py 的文件（覆盖未来的 config 模块）
-#   - 下面这份显式清单
-# 实测（tools/smoke_frozen.py 的 crop/YOLO 用例）只需 13 个文件即可正常工作。
-TORCH_SOURCE_KEEP = {
-    "utils/_config_module.py",
-    "utils/serialization/config.py",
-    "_sources.py",
-    "fx/experimental/_config.py",
-    "fx/experimental/symbolic_shapes.py",
-    "fx/experimental/sym_node.py",
-}
-
-
-def _keep_torch_source(rel: str) -> bool:
-    """判断 _internal/torch 下的相对路径是否要保留源码（不被瘦身删除）。"""
-    name = rel.rsplit("/", 1)[-1]
-    if name in ("config.py", "config_comms.py"):
-        return True
-    return rel in TORCH_SOURCE_KEEP
+# 检测推理已改用 onnxruntime，产物里不再有 torch 源码副本；这里只需要清掉
+# 明确用不到、又体积可观的运行期文件（视频编解码、软件 OpenGL 回退等）。
 
 
 def prune_bloat(dist_dir):
     """删除打包产物里确定用不到的大块内容，并打印节省的体积。
 
-    只删“加载路径上用不到”的东西：视频编解码、软件 OpenGL 回退、构建工具、
-    以及被 hook 重复收集的 torch 源码。删错会导致 import 失败，因此这里
-    逐个目录/文件显式列出，不做通配递归删除。
+    只删“加载路径上用不到”的东西：视频编解码、软件 OpenGL 回退、QML/PDF
+    运行库、其它语言翻译、Pillow 的 AVIF 插件等。删错会导致 import 失败或界面
+    异常，因此这里逐个文件/目录显式列出；仅对**文件名随版本变化**的少量项
+    （cv2 的 ffmpeg dll、Qt 的 Quick/Qml 系列）用受限 glob。
     """
     if not dist_dir.is_dir():
         print("⚠️ 未找到输出目录，跳过瘦身")
@@ -695,42 +600,70 @@ def prune_bloat(dist_dir):
     removed_files = 0
 
     targets = []
+
+    def add_glob(folder, pattern, reason):
+        """把 folder 下匹配 pattern 的文件加入删除清单（只匹配文件）。"""
+        for path in sorted(folder.glob(pattern)):
+            if path.is_file():
+                targets.append((path, reason))
+
     if IS_WINDOWS:
-        # Windows 特有：视频编解码、软件 OpenGL 回退、构建工具、SQLite
+        # Windows 特有：视频编解码、软件 OpenGL 回退、SQLite
         targets += [
-            (
-                internal / "cv2" / "opencv_videoio_ffmpeg500_64.dll",
-                "cv2 视频编解码（项目只用 imread/imwrite 等图像 API）",
-            ),
             (
                 internal / "PySide6" / "opengl32sw.dll",
                 "Qt 软件 OpenGL 回退（界面不依赖 OpenGL）",
             ),
-            (
-                internal / "torch" / "bin" / "protoc.exe",
-                "protobuf 编译器（构建期工具，运行期不执行）",
-            ),
             (internal / "sqlite3.dll", "SQLite（旧数据迁移已移除）"),
             (internal / "_sqlite3.pyd", "SQLite（旧数据迁移已移除）"),
         ]
+        # 文件名随 opencv 版本变化（ffmpeg500 → ffmpeg510），不能写死
+        add_glob(
+            internal / "cv2",
+            "opencv_videoio_ffmpeg*_64.dll",
+            "cv2 视频编解码（项目只用 imread/imwrite 等图像 API）",
+        )
 
-    # 2) torch 源码副本：只删 .py，保留 lib/bin/share 下的二进制与数据，
-    #    以及会被 inspect.getsource 读回的那几个 config/内省文件
-    torch_dir = internal / "torch"
-    if torch_dir.is_dir():
-        kept = 0
-        for py in torch_dir.rglob("*.py"):
-            rel = py.relative_to(torch_dir).as_posix()
-            if _keep_torch_source(rel):
-                kept += 1
-                continue
-            targets.append((py, "torch 源码副本"))
-        if kept:
-            print(f"   保留 {kept} 个 torch 源文件（运行时需读回源码）")
+    pyside = internal / "PySide6"
+    if pyside.is_dir():
+        # 界面全部是 QtWidgets，不用 QML；打印预览走 QtPrintSupport，不用 QtPdf。
+        # 这些 DLL 是被 Qt 插件（虚拟键盘、qpdf 图片格式）作为依赖拉进来的，
+        # 插件本体一并清掉（否则 Qt 仍可能在启动时加载）。
+        for pattern, reason in (
+            ("Qt6Quick*.dll", "QML Quick 运行库（界面不用 QML）"),
+            ("Qt6Qml*.dll", "QML 运行库（界面不用 QML）"),
+            ("Qt6Pdf*.dll", "Qt PDF（打印预览走 QtPrintSupport）"),
+            ("Qt6VirtualKeyboard*.dll", "虚拟键盘运行库（桌面端不需要）"),
+        ):
+            add_glob(pyside, pattern, reason)
+        add_glob(
+            pyside / "plugins" / "platforminputcontexts", "*.dll",
+            "虚拟键盘插件（桌面端不需要）",
+        )
+        add_glob(
+            pyside / "plugins" / "imageformats", "qpdf*.dll",
+            "Qt PDF 图片格式插件（项目不读 PDF 图片流）",
+        )
+        add_glob(
+            pyside / "plugins" / "platforms", "qdirect2d.dll",
+            "Qt Direct2D 平台插件（默认使用 qwindows）",
+        )
+        # 只保留中文翻译；其它语言每个几百 KB，合计约 6MB
+        translations = pyside / "translations"
+        if translations.is_dir():
+            for qm in sorted(translations.glob("*.qm")):
+                if "_zh_CN" not in qm.name and "_zh_TW" not in qm.name:
+                    targets.append((qm, "Qt 非中文翻译（界面为中文）"))
+
+    # Pillow 的 AVIF 插件约 7.5MB；项目支持的图片格式里没有 AVIF
+    add_glob(
+        internal / "PIL", "_avif*.pyd",
+        "Pillow AVIF 插件（项目不支持 AVIF）",
+    )
 
     saved = 0
-    # 待删文件先 rename 进暂存夹（同盘、秒级），最后对暂存夹删一把就完事——
-    # 2000+ 次 unlink 收敛成一次目录删除。详见 stage_out()。
+    # 待删文件先 rename 进暂存夹（同盘、秒级），最后对暂存夹删一把就完事。
+    # 详见 stage_out()。
     run_staging = dist_dir.parent.parent / "build" / f"_pruned_{time.strftime('%Y%m%d_%H%M%S')}"
     for path, reason in targets:
         if not path.exists():
@@ -746,20 +679,9 @@ def prune_bloat(dist_dir):
             print(f"   ⚠️ 移入暂存失败（跳过）{path}")
     remove_tree(run_staging, label="瘦身暂存文件")
 
-    # 删完 .py 后剩下的空目录也一并清理；清不掉无所谓，空目录不占体积
-    removed_dirs = 0
-    if torch_dir.is_dir():
-        for d in sorted(torch_dir.rglob("*"), key=lambda p: -len(p.parts)):
-            if d.is_dir() and not any(d.iterdir()):
-                try:
-                    d.rmdir()
-                    removed_dirs += 1
-                except OSError:
-                    pass
-
     if saved:
         print(
-            f"🧹 瘦身完成：删除 {removed_files} 个文件、清理 {removed_dirs} 个空目录，"
+            f"🧹 瘦身完成：删除 {removed_files} 个文件，"
             f"腾出 {saved / MB:.1f} MB"
         )
     else:
@@ -887,43 +809,6 @@ def _manual_image_reference_count():
         return total
     except Exception:  # noqa: BLE001
         return None
-
-
-def build_manual_html(dist_dir):
-    """把用户手册预渲染成**自包含**静态 HTML 放进产物（`_internal/desktop/static/`）。
-
-    为什么在构建期做：运行时渲染要先读 md、跑 markdown 库、写临时文件、再开
-    浏览器；手册内容是构建那一刻就定死的，运行时再算一遍毫无意义。
-    ⚠️ 截图必须**内联**（data URI）：安装包不含 ``docs/guide``，任何外部引用
-    在用户机器上都会变成碎图（详见 ``desktop/ui/help_dialog.py``）。
-
-    失败只警告：程序运行时会退回"现渲染到临时目录"，功能不受影响。
-    """
-    static_dir = dist_dir / "_internal" / "desktop" / "static"
-    if not static_dir.is_dir():
-        print("⚠️ 产物里没有 desktop/static，跳过手册预生成")
-        return
-    try:
-        from desktop.ui.help_dialog import generate_static_manual
-
-        out = generate_static_manual(static_dir / "manual.html")
-    except Exception as exc:  # 打包脚本不该因为手册而整体失败
-        print(f"⚠️ 手册预生成失败（程序会退回运行时渲染）: {exc}")
-        return
-
-    document = out.read_text(encoding="utf-8")
-    inlined = document.count("data:image/")
-    problems = []
-    expected = _manual_image_reference_count()
-    if expected is not None and inlined != expected:
-        problems.append(f"内联截图 {inlined} 张（源引用 {expected} 张）")
-    if 'src="file:' in document or 'src="screenshots/' in document:
-        problems.append("仍存在外部图片引用（装机后会碎图）")
-    size_mb = out.stat().st_size / 1024 / 1024
-    if problems:
-        print(f"   ⚠️ 手册自包含检查异常：{'；'.join(problems)}")
-    print(f"   手册已预生成为自包含 HTML：manual.html（{size_mb:.1f} MB，"
-          f"内联 {inlined} 张截图）")
 
 
 def _platform_tag() -> str:

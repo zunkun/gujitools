@@ -146,7 +146,8 @@ def machine_worker_budget() -> int:
 def _physical_core_count() -> int:
     """物理核数（不含超线程）；探测失败返回 0，调用方回落逻辑核。
 
-    psutil 由 ultralytics 带入（检测环境必有）；纯 CLI 环境没有它也能活。"""
+    psutil 在 requirements.txt 中显式声明（早先靠 ultralytics 传递带入，检测后端
+    换成 onnxruntime 后不再有这条传递链）；纯 CLI 环境没有它也能活。"""
     try:
         import psutil  # noqa: PLC0415
 

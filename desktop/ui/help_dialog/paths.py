@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""手册目录、静态手册路径与模式判据（自 ``desktop/ui/help_dialog.py`` 拆出）。"""
+"""手册目录、在线手册地址与模式判据（自 ``desktop/ui/help_dialog.py`` 拆出）。"""
 
 from __future__ import annotations
 
@@ -59,41 +59,36 @@ def manual_dir() -> Path:
     return package_dir().parent / "docs" / "guide"
 
 
-#: 构建期预生成的自包含手册 HTML，**落在 ``desktop/static/`` 下**。
+#: 在线手册地址（GitHub Pages，随 main 分支自动发布）。
 #:
-#: 生产与开发两条路（判据见 ``prefer_static_manual``）：
+#: 仓库启用了自定义域名 ``liuzunkun.com``，``zunkun.github.io/gujitools/`` 会
+#: 301 到 ``liuzunkun.com/gujitools/``；这里保留 GitHub 原生地址，换自定义域名
+#: 时链接不会失效。
 #:
-#: - **开发模式**：``docs/guide/*.md`` 随时在改，每次点按钮现渲染到 %TEMP%，
-#:   改完立刻能看到效果；
-#: - **打包模式（生产）**：手册内容在构建那一刻就定死了，构建期把它连**截图
-#:   一起内联**渲染成单个 HTML 放进包里，运行时直接打开——不渲染、不写临时
-#:   文件、不依赖任何外部文件。
-#:
-#: 内联（data URI）是必须的：``docs/guide/`` 整目录**不进安装包**（md 与截图
-#: 对最终用户都没用，还占体积），所以既不能写相对路径、也不能写构建机的绝对
-#: ``file://`` 路径。一个自包含文件 = 换台机器/复制出去都不碎图。
+#: ⚠️ 不要改用 ``raw.githubusercontent.com`` 直链：GitHub raw 对 .html 返回
+#: ``text/plain``，浏览器只会显示源码，不会渲染页面。GitHub Pages 才会按
+#: ``text/html`` 提供，地址见 ``.github/workflows/manual-pages.yml``。
+MANUAL_URL = "https://zunkun.github.io/gujitools/manual.html"
+
+#: 生成 Pages 站点时使用的文件名（运行期不再从安装包里读取）。
 STATIC_MANUAL_NAME = "manual.html"
 
 
 def static_manual_path() -> Path:
-    """构建期预生成的自包含手册路径（**只有打包版才有**；可能不存在）。"""
+    """手册页面在站点/构建目录里的默认文件名（运行期不作为本地兜底）。"""
     return package_dir() / "static" / STATIC_MANUAL_NAME
 
 
-def prefer_static_manual() -> bool:
-    """当前是否该走「构建期静态手册」这条路。
+def prefer_online_manual() -> bool:
+    """当前是否该直接打开**在线手册**（GitHub Pages）。
 
-    判据是**打包与否（frozen）**，不是「静态文件在不在」：
+    判据是**打包与否（frozen）**：打包版不再携带 manual.html（省约 11MB），
+    点「用户手册」直接用系统浏览器打开 ``MANUAL_URL``；开发模式仍现渲染
+    ``docs/guide/*.md``，改完立刻能看到效果，也方便离线调试。
 
-    - 开发模式：``docs/guide/*.md`` 随时在改，必须每次现渲染，改完立刻能看到
-      效果；若按「文件存在」判断，仓库里哪天留了一个 ``manual.html``（手动生成
-      过一次、或从安装包里拷回来的），开发者就会一直看到旧内容；
-    - 生产模式（PyInstaller 打包后）：手册内容在构建那一刻就定死了，直接打开
-      预生成的静态 HTML，不渲染、不写临时文件。
-
-    ``GUJI_MANUAL_STATIC=1`` / ``=0`` 可强制指定，供冒烟与自测用。
+    ``GUJI_MANUAL_ONLINE=1`` / ``=0`` 可强制指定，供冒烟与自测用。
     """
-    override = os.environ.get("GUJI_MANUAL_STATIC")
+    override = os.environ.get("GUJI_MANUAL_ONLINE")
     if override is not None and override.strip() != "":
         return override.strip().lower() not in ("0", "false", "no")
     return bool(getattr(sys, "frozen", False))

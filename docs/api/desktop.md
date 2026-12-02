@@ -4,7 +4,7 @@
 
 桌面端：GUI 主进程、worker 子进程、存储、界面系统
 
-覆盖 374 个模块、325 个公开类、1624 个公开函数/方法（生成于 2026-11-29）。
+覆盖 374 个模块、325 个公开类、1624 个公开函数/方法（生成于 2026-12-02）。
 
 > 生成命令：`python tools/gen_api_docs.py`。签名与说明均直接取自源码，表格中标注 _—_ 表示该符号尚未编写 docstring。
 
@@ -17811,29 +17811,24 @@ Markdown 里写的是 ``screenshots/guide/xxx.png`` 这样的相对路径，
 
 | 函数 | 说明 |
 | --- | --- |
-| `open_manual(entry: str \| None=None) -> Path` | 打开用户手册，返回被打开的 HTML 路径。 |
+| `open_manual(entry: str \| None=None) -> Path \| str` | 打开用户手册，返回被打开的 HTML 路径或在线地址。 |
 
-#### `open_manual(entry: str | None=None) -> Path`
+#### `open_manual(entry: str | None=None) -> Path | str`
 
-打开用户手册，返回被打开的 HTML 路径。
+打开用户手册，返回被打开的 HTML 路径或在线地址。
 
-**按模式分流**（见 ``prefer_static_manual``）：
+**按模式分流**（见 ``prefer_online_manual``）：
 
-- 打包版（frozen）：直接打开构建期预生成的 ``docs/guide/manual.html``——
-  不渲染、不写临时文件，点下去就只剩开浏览器那一下；万一产物里没有这个
-  文件（老包 / 构建步骤没跑到），退回现渲染，功能不受影响；
-- 开发模式：**一律现渲染**到临时目录，改完 md 立刻看到新内容，不会被仓库里
-  可能存在的旧静态文件顶掉。
+- 打包版（frozen）：打开 ``MANUAL_URL``（GitHub Pages 上的手册页）。安装包
+  不再携带约 11MB 的 ``manual.html``，手册随仓库更新；
+- 开发模式：**一律现渲染**到临时目录，改完 md 立刻看到新内容，也不会被仓库
+  里可能残留的旧静态文件顶掉。
 
-返回路径是为了调用方（或测试）能拿到产物做进一步处理。
-打不开浏览器时不抛异常——手册文件仍然在，用户可以手动打开，
-界面上会弹一个带路径的提示框。
+返回路径/地址是为了调用方（或测试）能拿到产物做进一步处理。
+打不开浏览器时不抛异常——界面上会弹一个带地址的提示框，用户可以手动打开。
 
 ⚠️ 不要给 URL 加 ``?v=<时间戳>`` 去防缓存：Windows 上最终还是要走系统 shell，
-查询串会被当成路径的一部分，实测地址栏里根本不出现。临时文件靠**文件名本身
-带时间戳**（见 ``_HTML_PREFIX``）保证 URL 唯一；静态文件靠"重装即替换"。
-
-⚠️ 不要把 ``html_path.as_uri()`` 直接丢给系统（见 ``_open_with_system``）。
+查询串会被当成路径的一部分。在线页面由 GitHub Pages 自己处理缓存。
 
 ---
 
@@ -17841,7 +17836,7 @@ Markdown 里写的是 ``screenshots/guide/xxx.png`` 这样的相对路径，
 
 源码：[`desktop/ui/help_dialog/paths.py`](../../desktop/ui/help_dialog/paths.py)
 
-手册目录、静态手册路径与模式判据（自 ``desktop/ui/help_dialog.py`` 拆出）。
+手册目录、在线手册地址与模式判据（自 ``desktop/ui/help_dialog.py`` 拆出）。
 
 ### 模块常量
 
@@ -17849,6 +17844,7 @@ Markdown 里写的是 ``screenshots/guide/xxx.png`` 这样的相对路径，
 | --- | --- |
 | _HTML_PREFIX | `"guji_manual_"` |
 | _KEEP_RECENT | `3` |
+| MANUAL_URL | `"https://zunkun.github.io/gujitools/manual.html"` |
 | STATIC_MANUAL_NAME | `"manual.html"` |
 
 ### 模块函数
@@ -17856,8 +17852,8 @@ Markdown 里写的是 ``screenshots/guide/xxx.png`` 这样的相对路径，
 | 函数 | 说明 |
 | --- | --- |
 | `manual_dir() -> Path` | 手册目录（源码与打包两种模式下都可用）。 |
-| `static_manual_path() -> Path` | 构建期预生成的自包含手册路径（**只有打包版才有**；可能不存在）。 |
-| `prefer_static_manual() -> bool` | 当前是否该走「构建期静态手册」这条路。 |
+| `static_manual_path() -> Path` | 手册页面在站点/构建目录里的默认文件名（运行期不作为本地兜底）。 |
+| `prefer_online_manual() -> bool` | 当前是否该直接打开**在线手册**（GitHub Pages）。 |
 
 #### `manual_dir() -> Path`
 
@@ -17868,19 +17864,15 @@ Markdown 里写的是 ``screenshots/guide/xxx.png`` 这样的相对路径，
 ``package_dir()`` 在 frozen 下返回 ``_MEIPASS/desktop``，再上一级同样是
 资源根，因此 ``package_dir().parent / "docs" / "guide"`` 两种模式通用。
 
-#### `prefer_static_manual() -> bool`
+#### `prefer_online_manual() -> bool`
 
-当前是否该走「构建期静态手册」这条路。
+当前是否该直接打开**在线手册**（GitHub Pages）。
 
-判据是**打包与否（frozen）**，不是「静态文件在不在」：
+判据是**打包与否（frozen）**：打包版不再携带 manual.html（省约 11MB），
+点「用户手册」直接用系统浏览器打开 ``MANUAL_URL``；开发模式仍现渲染
+``docs/guide/*.md``，改完立刻能看到效果，也方便离线调试。
 
-- 开发模式：``docs/guide/*.md`` 随时在改，必须每次现渲染，改完立刻能看到
-  效果；若按「文件存在」判断，仓库里哪天留了一个 ``manual.html``（手动生成
-  过一次、或从安装包里拷回来的），开发者就会一直看到旧内容；
-- 生产模式（PyInstaller 打包后）：手册内容在构建那一刻就定死了，直接打开
-  预生成的静态 HTML，不渲染、不写临时文件。
-
-``GUJI_MANUAL_STATIC=1`` / ``=0`` 可强制指定，供冒烟与自测用。
+``GUJI_MANUAL_ONLINE=1`` / ``=0`` 可强制指定，供冒烟与自测用。
 
 ---
 
@@ -19933,7 +19925,7 @@ worker 在后台线程里补一份；补的期间界面照常可用。
 
 源码：[`desktop/workers/data_package_worker.py`](../../desktop/workers/data_package_worker.py)
 
-去底色数据包（``bookcontent*.pt``）的**网络** worker：查版本 + 下载并切换生效。
+去底色数据包（``bookcontent*.onnx``）的**网络** worker：查版本 + 下载并切换生效。
 
 与「检查更新」（``update_worker``）同族、同样走"直连 + 三个 gh-proxy 镜像并发
 测速"，但**对象不同**：那边查的是程序自身的 GitHub Release，这边查的是**权重

@@ -7,7 +7,7 @@ detect + 裁剪 + 去底色`，两者都通过本模块拿框，而不是各自�
 `utils.detect_content_boxes`。GUI 的 detect 阶段同样复用这里，因此
 「CLI 与 desktop 用同一套算法、只是参数不同」在检测这一步也成立。
 
-**两类内容框**（模型 `static/weights/` 下当前生效的 `bookcontent*.pt`，两类对一页互斥）：
+**两类内容框**（模型 `static/weights/` 下当前生效的 `bookcontent*.onnx`，两类对一页互斥）：
 - `harfcontent`（半幅，原 `bookcontent` 改名）：双栏排版中的一栏，一页最多
   左右两个框 → 检测结果落在 `PageBoxes.left` / `PageBoxes.right`；
 - `fullcontent`（整幅）：整页只有一个内容区 → 落在 `PageBoxes.full`，
@@ -216,7 +216,7 @@ def detect_page_content_by_path(image_path, model=None) -> PageBoxes:
       引入服务之前**完全一致**（最坏就是慢那几秒）。
 
     ⚠️ ``GUJI_YOLO_REQUIRE_SERVICE=1`` 时**不回落**：服务没走成就抛
-    ``RuntimeError``。那是 GUI 主进程的保护（torch 不许进界面进程）。
+    ``RuntimeError``。那是 GUI 主进程的保护（onnxruntime 不许进界面进程）。
 
     ⚠️ 与 `detect_page_content` 的分工：那个是**算法入口**（吃 ndarray，
     crop/GUI 都靠它保证框一致，不要绕过）；本函数是**取图方式的选择**，
@@ -368,7 +368,7 @@ class DetectFunction(FunctionBase):
         `detect_page_content_by_path`——优先交给常驻 YOLO 服务（服务自己读图、
         模型全局只加载一次），服务不可用时它自己在本进程内加载一次单例即可
         （`utils.load_yolo_model()` 本身就有双重检查锁）。早先构造期就
-        `load_yolo_model()` 会让每一次"服务可用"的检测白付 5 秒。
+        `load_yolo_model()` 会让每一次"服务可用"的检测白付一次加载开销（ONNX CPU 约 0.3 秒）。
         """
         super().__init__(command_args, reporter)
         self.save = bool(command_args.get("save", False))

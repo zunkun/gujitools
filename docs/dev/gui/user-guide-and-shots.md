@@ -48,7 +48,8 @@ CLI 手册是另一份：`docs/guide/cli.md`。两者在应用内以分段开关
 2. 覆盖 `docs/guide/screenshots/` 下的同名文件（**文件名不要改**，手册按名引用）；
 3. 跑护栏 `tests/gui_selftest.py --only gui_guide`：它核对
    「手册引用的图都存在（无裂图）」+「截图目录无孤儿图」+「按钮文案与界面一致」；
-4. 让**打包版**生效：`python build.py --manual-only`（约 2.5 分钟，见 gui-ui-system §7）。
+4. 推送 `docs/guide` 到 `main`：GitHub Actions 自动发布 GitHub Pages，
+   用户下次打开在线手册即可看到；**不需要重新打包**。
 
 历史经验仍适用：同一屏要核对交互态真的生效（历史事故：三张检测截图完全相同，
 根因是 `ImageViewerWidget` 的递归回调导致两个 `PreviewWorker` 抢着 `set_image()`）。

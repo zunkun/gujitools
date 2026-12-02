@@ -1,0 +1,61 @@
+name: 用户手册 Pages
+
+# 只发布手册：Actions 生成 _site（manual.html + index.html）后上传为 Pages
+# artifact。不要改成「Deploy from a branch /docs」——那会把 docs 下所有开发
+# 文档、API 文档一起公开。
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "docs/guide/**"
+      - "desktop/ui/help_dialog/**"
+      - "tools/build_manual_site.py"
+      - ".github/workflows/manual-pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: manual-pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出仓库
+        uses: actions/checkout@v4
+
+      - name: 安装 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: 安装渲染依赖
+        run: python -m pip install --disable-pip-version-check markdown
+
+      - name: 生成手册站点
+        run: python tools/build_manual_site.py _site
+
+      - name: 配置 Pages
+        uses: actions/configure-pages@v5
+
+      - name: 上传 Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: 部署到 GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

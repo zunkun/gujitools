@@ -10,7 +10,7 @@ import webbrowser
 from pathlib import Path
 
 from .document import generate_manual_html
-from .paths import prefer_static_manual, static_manual_path
+from .paths import MANUAL_URL, prefer_online_manual
 
 #: ``cmd /c start`` 用到的进程创建标志：不继承控制台、不进 Job，
 #: 关掉主程序时不会把浏览器一起带走。
@@ -69,11 +69,51 @@ def _open_with_system(path: Path) -> bool:
         return False
 
 
-def _notify_open_failed(path: Path) -> None:
-    """所有打开方式都失败时，把路径摆在用户面前（可选中复制），别让人干瞪眼。
+def _open_url(url: str) -> bool:
+    """把 http(s) 地址交给系统默认浏览器，成功返回 True。
+
+    与 :func:`_open_with_system` 同样先走 ``os.startfile``（HTTP 地址会走
+    ShellExecute 的 URL 关联，不会碰 file: 协议处理器），失败再退到 Qt 与
+    ``cmd /c start``；非 Windows 用 ``webbrowser``。
+    """
+    if sys.platform == "win32":
+        try:
+            os.startfile(url)  # type: ignore[attr-defined]
+            return True
+        except OSError:
+            pass
+
+    try:
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+
+        if QDesktopServices.openUrl(QUrl(url)):
+            return True
+    except Exception:
+        pass  # 无 Qt / 无平台插件 → 继续回退
+
+    if sys.platform == "win32":
+        try:
+            subprocess.Popen(
+                ["cmd", "/c", "start", "", url],
+                creationflags=_NO_WINDOW_FLAGS,
+                close_fds=True,
+            )
+            return True
+        except Exception:
+            return False
+
+    try:
+        return bool(webbrowser.open(url))
+    except Exception:
+        return False
+
+
+def _notify_open_failed(target) -> None:
+    """所有打开方式都失败时，把路径/URL 摆在用户面前（可选中复制），别让人干瞪眼。
 
     只在真有 QApplication 时弹（纯命令行/自测里调用不弹），弹不出来就算了——
-    手册文件已经生成好了，路径也写在返回值和日志里。
+    手册已经生成好/地址也写在返回值和日志里。
     """
     try:
         from PySide6.QtCore import Qt
@@ -85,45 +125,39 @@ def _notify_open_failed(path: Path) -> None:
     box = QMessageBox(
         QMessageBox.Icon.Warning,
         "用户手册",
-        "没能唤起系统浏览器，手册已经生成好了。\n"
-        "可以复制下面的路径，手动粘到浏览器地址栏（或双击文件）打开：",
+        "没能唤起系统浏览器。\n"
+        "可以复制下面的地址，手动粘到浏览器地址栏打开：",
         QMessageBox.StandardButton.Ok,
     )
     # 标准按钮文字由系统语言决定（英文环境显示 "OK"），显式改成中文
     box.button(QMessageBox.StandardButton.Ok).setText("知道了")
-    box.setInformativeText(str(path))
+    box.setInformativeText(str(target))
     box.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
     box.exec()
 
 
-def open_manual(entry: str | None = None) -> Path:
-    """打开用户手册，返回被打开的 HTML 路径。
+def open_manual(entry: str | None = None) -> Path | str:
+    """打开用户手册，返回被打开的 HTML 路径或在线地址。
 
-    **按模式分流**（见 ``prefer_static_manual``）：
+    **按模式分流**（见 ``prefer_online_manual``）：
 
-    - 打包版（frozen）：直接打开构建期预生成的 ``docs/guide/manual.html``——
-      不渲染、不写临时文件，点下去就只剩开浏览器那一下；万一产物里没有这个
-      文件（老包 / 构建步骤没跑到），退回现渲染，功能不受影响；
-    - 开发模式：**一律现渲染**到临时目录，改完 md 立刻看到新内容，不会被仓库里
-      可能存在的旧静态文件顶掉。
+    - 打包版（frozen）：打开 ``MANUAL_URL``（GitHub Pages 上的手册页）。安装包
+      不再携带约 11MB 的 ``manual.html``，手册随仓库更新；
+    - 开发模式：**一律现渲染**到临时目录，改完 md 立刻看到新内容，也不会被仓库
+      里可能残留的旧静态文件顶掉。
 
-    返回路径是为了调用方（或测试）能拿到产物做进一步处理。
-    打不开浏览器时不抛异常——手册文件仍然在，用户可以手动打开，
-    界面上会弹一个带路径的提示框。
+    返回路径/地址是为了调用方（或测试）能拿到产物做进一步处理。
+    打不开浏览器时不抛异常——界面上会弹一个带地址的提示框，用户可以手动打开。
 
     ⚠️ 不要给 URL 加 ``?v=<时间戳>`` 去防缓存：Windows 上最终还是要走系统 shell，
-    查询串会被当成路径的一部分，实测地址栏里根本不出现。临时文件靠**文件名本身
-    带时间戳**（见 ``_HTML_PREFIX``）保证 URL 唯一；静态文件靠"重装即替换"。
-
-    ⚠️ 不要把 ``html_path.as_uri()`` 直接丢给系统（见 ``_open_with_system``）。
+    查询串会被当成路径的一部分。在线页面由 GitHub Pages 自己处理缓存。
     """
-    html_path = None
-    if prefer_static_manual():
-        static = static_manual_path()
-        if static.exists():
-            html_path = static
-    if html_path is None:
-        html_path = generate_manual_html(entry)
+    if prefer_online_manual():
+        if not _open_url(MANUAL_URL):
+            _notify_open_failed(MANUAL_URL)
+        return MANUAL_URL
+
+    html_path = generate_manual_html(entry)
     if not _open_with_system(html_path):
         _notify_open_failed(html_path)
     return html_path

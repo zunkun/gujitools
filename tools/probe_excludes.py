@@ -5,16 +5,20 @@
 导入阻塞器，让指定的模块名抛 ModuleNotFoundError，效果和 PyInstaller 排除后
 运行时找不到模块基本一致，然后跑**两条真实链路**验证：
 
-  CLI 链：import torch → torchvision → ultralytics → YOLO 推理
+  CLI 链：import onnxruntime → 加载 ONNX 权重 → 一次推理
   GUI 链：import qfluentwidgets → qframelesswindow → win32_utils（win32api！）
 
 ⚠️ **两条链都必须跑**。曾经只跑 CLI 链，把 pywin32（win32api）判成"可安全排除"
 写进 guji.spec，结果 GUI 启动即崩 ModuleNotFoundError: No module named 'win32api'
-——因为 qframelesswindow/utils/win32_utils.py 第 9 行顶层 `import win32api`，
-而 torch 那边的 pywin32 只是函数内导入、确实不触发。
+——因为 qframelesswindow/utils/win32_utils.py 第 9 行顶层 `import win32api`。
 
-关键：每个候选项都在**独立子进程**里测。同一个进程里第二次 `import torch`
-会命中 sys.modules 缓存，导致后续测试形同虚设。
+关键：每个候选项都在**独立子进程**里测。同一个进程里第二次 import 会命中
+sys.modules 缓存，导致后续测试形同虚设。
+
+⚠️ 推理后端已换成 onnxruntime（CPU），torch 相关的候选排除项已失效；
+onnxruntime 目前不需要额外 excludes，因此默认候选项为空。确实要试时显式传名字::
+
+    python tools/probe_excludes.py some.module,another.module
 
 用法：
     python tools/probe_excludes.py                     # 测 guji.spec 里的排除项
@@ -28,20 +32,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-DEFAULT_CANDIDATES = [
-    "torch.testing",
-    "torch._inductor",
-    "torch.distributed",
-    "torch._dynamo",
-    "torch.onnx",
-    "torch._export",
-    "torch._functorch",
-    "torch.profiler",
-    "torch.distributions",
-    "torch._higher_order_ops",
-    "torch._prims",
-    "torch._refs",
-]
+DEFAULT_CANDIDATES: list[str] = []
 
 
 class Blocker:
@@ -93,17 +84,19 @@ def run_chain() -> tuple[bool, str]:
     """跑 CLI 链 + GUI 链，返回（是否成功, 说明）。两条都必须过。"""
     try:
         import numpy as np
-        import torch  # noqa: F401
-        import torchvision  # noqa: F401
-        from ultralytics import YOLO
+        import onnxruntime  # noqa: F401
 
-        weights = (
-            Path(__file__).resolve().parents[1]
-            / "static" / "weights" / "bookcontent.pt"
+        weights = next(
+            iter(sorted((Path(__file__).resolve().parents[1]
+                         / "static" / "weights").glob("bookcontent*.onnx"))),
+            None,
         )
-        if weights.is_file():
-            model = YOLO(str(weights))
-            model.predict(np.zeros((640, 640, 3), dtype=np.uint8), verbose=False)
+        if weights is not None:
+            from utils import load_yolo_model
+
+            load_yolo_model().raw_boxes(
+                np.zeros((256, 256, 3), dtype=np.uint8)
+            )
     except ModuleNotFoundError as exc:
         return False, f"[CLI 链] ModuleNotFoundError: {exc}"
     except Exception as exc:  # noqa: BLE001
@@ -145,6 +138,10 @@ def main() -> int:
         if args
         else list(DEFAULT_CANDIDATES)
     )
+    if not candidates:
+        print("没有待测排除项（onnxruntime 不需要额外 excludes）。")
+        print("如需验证某个模块，请显式传入：python tools/probe_excludes.py a.b,c.d")
+        return 0
 
     print(f"待测排除项（{len(candidates)} 个），每项独立子进程：")
     print(f"  {', '.join(candidates)}\n")
