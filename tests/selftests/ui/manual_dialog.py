@@ -33,8 +33,10 @@ def run(ctx) -> None:
     root = Path(__file__).resolve().parents[3]
 
     # ---- 1. 入口代码必须存在 ----
-    help_dialog_py = root / "desktop" / "ui" / "help_dialog.py"
-    ok("desktop/ui/help_dialog.py 存在", help_dialog_py.exists(), str(help_dialog_py))
+    help_dialog_pkg = root / "desktop" / "ui" / "help_dialog"
+    help_dialog_py = help_dialog_pkg / "__init__.py"
+    ok("desktop/ui/help_dialog 包存在", help_dialog_pkg.is_dir(), str(help_dialog_pkg))
+    ok("help_dialog 包入口存在", help_dialog_py.is_file(), str(help_dialog_py))
 
     # 任务列表页 PageHeader 必须接出按钮
     tasklist_page = root / "desktop" / "pages" / "tasklist" / "page" / "view.py"
@@ -117,8 +119,8 @@ def run(ctx) -> None:
        (guide_dir / "cli.md").exists(),
        "命令行说明缺失")
     # ⚠️ 期望数**按源文档推导**，不写死张数、也不假定存在 ``screenshots/guide/``
-    #    子目录（此前两条都写死/写错，截图一增、目录一挪，护栏就假红——构建期那份
-    #    自包含检查早已改成同一个口径，见 build.py::build_manual_html）。
+    #    子目录（此前两条都写死/写错，截图一增、目录一挪，护栏就假红——Pages
+    #    发布产物也按同一个口径检查，见 tools/build_manual_site.py）。
     guide_md_text = (guide_dir / "user-guide.md").read_text(encoding="utf-8")
     shot_names = re.findall(r"!\[[^\]]*\]\(([^)]+)\)", guide_md_text)
     shot_paths = [guide_dir / name for name in shot_names]
@@ -145,7 +147,10 @@ def run(ctx) -> None:
     import ast
     import sys
 
-    help_src = help_dialog_py.read_text(encoding="utf-8")
+    help_src = "\n".join(
+        path.read_text(encoding="utf-8")
+        for path in sorted(help_dialog_pkg.glob("*.py"))
+    )
     third_party: set[str] = set()
     for node in ast.walk(ast.parse(help_src)):
         if isinstance(node, ast.Import):
@@ -168,33 +173,31 @@ def run(ctx) -> None:
            re.search(rf"^\s*{re.escape(pkg)}[\s><=]", req_src, re.M | re.I) is not None,
            f"requirements.txt 缺 {pkg}")
 
-    # build.py 的环境自检探针必须覆盖同一批包：探针通过就直接 return，
-    # 后面的 pip install 一次都不跑 —— 漏一个包，老环境永远装不上它。
-    build_py = root / "build.py"
-    build_src = build_py.read_text(encoding="utf-8") if build_py.exists() else ""
-    ok("build.py 存在", bool(build_src), str(build_py))
-    for pkg in sorted(third_party):
-        ok(f"build.py 环境自检探针含 {pkg}",
-           re.search(rf"import[^;\"']*\b{re.escape(pkg)}\b", build_src) is not None,
-           f"探针缺 {pkg} —— 已有 yolobuild 环境会跳过安装")
+    # 手册渲染已移到 CI（GitHub Actions），CI 只装 markdown，不装 PySide6。
+    # 因此不再要求 build.py 的环境探针覆盖这些包，改为检查 workflow。
+    workflow_file = root / ".github" / "workflows" / "manual-pages.yml"
+    workflow_text = workflow_file.read_text(encoding="utf-8") if workflow_file.is_file() else ""
+    ok("Pages workflow 安装 markdown 渲染依赖",
+       "pip install" in workflow_text and re.search(r"\bmarkdown\b", workflow_text) is not None,
+       "workflow 没安装 markdown")
 
-    # ---- 3. 打包策略：**docs/guide 不进包**，手册改成构建期预生成的自包含 HTML ----
-    # 方案演进（2026-09-19）：原先把 docs/guide 整目录（md + 6MB 截图）打进包、
-    # 运行时再渲染。现在改成构建期渲染一次、截图内联成 data URI，产物只有一个
-    # desktop/static/manual.html；md 与截图对最终用户没用，不再进安装包。
+    # ---- 3. 打包策略：**docs/guide 不进包**，手册改为 GitHub Pages 在线访问 ----
+    # 方案演进（2026-12-02）：原先构建期把手册连截图内联成 desktop/static/
+    # manual.html 放进包（约 11MB）。现在安装包完全不携带手册，打包版直接打开
+    # GitHub Pages；md 与截图只留在仓库里，由 Actions 发布。
     spec = root / "guji.spec"
     spec_src = spec.read_text(encoding="utf-8") if spec.exists() else ""
     ok("guji.spec 存在", spec.exists(), str(spec))
-    ok("gui_datas 不再打包 docs/guide（改由构建期预生成自包含手册）",
+    ok("gui_datas 不再打包 docs/guide（手册改由 Pages 发布）",
        "('docs/guide', 'docs/guide')" not in spec_src,
-       "spec 仍在打包 docs/guide —— 安装包会白带 6MB 截图")
-    ok("gui_datas 收 desktop/static（预生成的手册落在这里）",
+       "spec 仍在打包 docs/guide —— 安装包会白带截图")
+    ok("gui_datas 收 desktop/static（图标等静态资源）",
        "('desktop/static', 'desktop/static')" in spec_src)
     # 只看代码行：注释里会解释"为什么不再收集 markdown"，别把注释当代码
     spec_code = "\n".join(
         ln for ln in spec_src.splitlines() if not ln.lstrip().startswith("#")
     )
-    ok("excludes 排掉了 markdown（只有构建期渲染需要它）",
+    ok("excludes 排掉了 markdown（运行时不渲染手册）",
        "'markdown'" in spec_code
        and "collect_submodules('markdown')" not in spec_code,
        "spec 仍在收集 markdown")
@@ -210,12 +213,22 @@ def run(ctx) -> None:
        f"CLI datas 多带了 {cli_docs_guide} 条 docs/guide")
 
     build_src = (root / "build.py").read_text(encoding="utf-8")
-    ok("build.py 在构建流程里预生成手册",
-       "build_manual_html" in build_src and "generate_static_manual" in build_src,
-       "build.py 没有调用 generate_static_manual —— 打包版会退化成运行时渲染")
-    ok("build.py 预生成的是自包含版本（落 desktop/static）",
-       '"desktop" / "static"' in build_src.replace("_internal", ""),
-       "预生成路径不在 desktop/static 下")
+    ok("build.py 不再预生成/打包 manual.html",
+       "build_manual_html" not in build_src,
+       "build.py 仍在生成 manual.html —— 安装包会白带约 11MB")
+    paths_src = (root / "desktop" / "ui" / "help_dialog" / "paths.py").read_text(encoding="utf-8")
+    ok("在线手册地址指向 GitHub Pages",
+       "https://zunkun.github.io/gujitools/manual.html" in paths_src,
+       "MANUAL_URL 不是 GitHub Pages 地址")
+    ok("打包版按 frozen 切换到在线手册",
+       "prefer_online_manual" in paths_src and 'getattr(sys, "frozen"' in paths_src,
+       "prefer_online_manual 没有基于 frozen 判断")
+    ok("Pages 生成脚本存在", (root / "tools" / "build_manual_site.py").is_file())
+    workflow = root / ".github" / "workflows" / "manual-pages.yml"
+    ok("Pages 自动发布 workflow 存在", workflow.is_file(), str(workflow))
+    workflow_src = workflow.read_text(encoding="utf-8") if workflow.is_file() else ""
+    ok("workflow 使用 actions/deploy-pages 部署",
+       "actions/deploy-pages" in workflow_src and "actions/upload-pages-artifact" in workflow_src)
 
     # ---- 4. 真跑一遍 HTML 生成：这是行为断言，静态检查抓不到 ----
     # ⚠️ 一定要断言「扩展类能静态导入」而不是只断言 import markdown：
@@ -450,11 +463,12 @@ def run(ctx) -> None:
     import sys as _sys
 
     from desktop.ui import help_dialog as _hd
+    import desktop.ui.help_dialog.opener as _opener
 
     if _sys.platform == "win32" and hasattr(_os, "startfile"):
         calls: dict[str, str] = {}
-        real_startfile = _hd.os.startfile
-        real_wb_open = _hd.webbrowser.open
+        real_startfile = _opener.os.startfile
+        real_wb_open = _opener.webbrowser.open
 
         def _fake_startfile(target, *a, **kw):
             calls["startfile"] = str(target)
@@ -463,13 +477,13 @@ def run(ctx) -> None:
             calls["webbrowser"] = str(url)
             return True
 
-        _hd.os.startfile = _fake_startfile
-        _hd.webbrowser.open = _fake_wb_open
+        _opener.os.startfile = _fake_startfile
+        _opener.webbrowser.open = _fake_wb_open
         try:
             opened_path = _hd.open_manual()
         finally:
-            _hd.os.startfile = real_startfile
-            _hd.webbrowser.open = real_wb_open
+            _opener.os.startfile = real_startfile
+            _opener.webbrowser.open = real_wb_open
 
         target = calls.get("startfile", "")
         ok("Windows 上第一跳是 os.startfile", bool(target), "压根没调用 os.startfile")
@@ -490,47 +504,46 @@ def run(ctx) -> None:
            True, _sys.platform)
 
 
-    # ---- 14. 生产/开发分流：打包版打开**预生成的静态手册** ----
-    # 开发时 docs 随时在改，必须每次现渲染；打包后内容已定死，直接打开静态页。
-    # 判据是 frozen（不是"静态文件在不在"），否则仓库里残留一个 manual.html
-    # 就会让开发者一直看到旧内容。
+    # ---- 14. 生产/开发分流：打包版打开 GitHub Pages 在线手册 ----
+    # 开发时 docs 随时在改，必须每次现渲染；打包后不再携带 manual.html（约
+    # 11MB），直接打开 MANUAL_URL。判据是 frozen（不是"文件在不在"）。
     import os
     import tempfile
 
     from desktop.ui import help_dialog as hd
 
-    ok("开发（非 frozen）模式不启用静态手册", hd.prefer_static_manual() is False,
+    ok("开发（非 frozen）模式不启用在线手册", hd.prefer_online_manual() is False,
        f"frozen={getattr(__import__('sys'), 'frozen', False)}")
-    os.environ["GUJI_MANUAL_STATIC"] = "1"
+    os.environ["GUJI_MANUAL_ONLINE"] = "1"
     try:
-        ok("GUJI_MANUAL_STATIC=1 可强制走静态（冒烟/自测用）",
-           hd.prefer_static_manual() is True)
+        ok("GUJI_MANUAL_ONLINE=1 可强制走在线（冒烟/自测用）",
+           hd.prefer_online_manual() is True)
     finally:
-        os.environ.pop("GUJI_MANUAL_STATIC", None)
+        os.environ.pop("GUJI_MANUAL_ONLINE", None)
 
     tmpdir = Path(tempfile.mkdtemp(prefix="guji_static_manual_"))
     static_file = tmpdir / "manual.html"
     hd.generate_static_manual(static_file)
     static_html = static_file.read_text(encoding="utf-8")
 
-    ok("静态手册生成成功且非空", static_html.startswith("<!DOCTYPE html>"),
+    ok("Pages 手册生成成功且非空", static_html.startswith("<!DOCTYPE html>"),
        static_html[:40])
-    ok("静态手册也不带 base 标签（同 8 节：它会把 #锚点 变成目录 URL）",
+    ok("Pages 手册也不带 base 标签（同 8 节：它会把 #锚点 变成目录 URL）",
        re.search(r"<base\b", static_html) is None)
-    ok("静态手册标注了「构建时预生成」",
-       "构建时预生成" in static_html)
+    ok("Pages 手册标注了在线发布来源",
+       "由 GitHub Pages 发布" in static_html)
 
     static_srcs = re.findall(r'<img[^>]*?\ssrc="([^"]+)"', static_html)
-    ok("静态手册截图张数与源文档一致（按 md 推导）",
+    ok("Pages 手册截图张数与源文档一致（按 md 推导）",
        len(static_srcs) == len(shot_paths), f"{len(static_srcs)} 张")
-    # ⚠️ 核心不变量：安装包不含 docs/guide，图片必须**内联**，任何外部引用
-    # （相对路径 / 构建机绝对路径）到了用户机器上都是碎图。
-    ok("静态手册截图全部内联（data: URI）",
+    # ⚠️ 核心不变量：Pages 只上传这一个 HTML，图片必须**内联**，任何外部引用
+    # （相对路径 / 构建机绝对路径）到了线上都是碎图。
+    ok("Pages 手册截图全部内联（data: URI）",
        all(s.startswith("data:image/") for s in static_srcs),
        "; ".join(s[:40] for s in static_srcs if not s.startswith("data:image/")))
-    ok("静态手册没有任何外部图片引用",
+    ok("Pages 手册没有任何外部图片引用",
        'src="file:' not in static_html and "src=\"screenshots/" not in static_html)
-    ok("静态手册没有引用 md 文档（安装包里没有 docs/guide）",
+    ok("Pages 手册没有引用 md 文档（线上只有单页 HTML）",
        'href="cli.md"' not in static_html
        and 'href="user-guide.md"' not in static_html)
     ok("内联图片是真 PNG（base64 解码后校验文件头）",
@@ -538,35 +551,42 @@ def run(ctx) -> None:
            for s in static_srcs),
        "有内联图片不是 PNG")
 
-    # 打包模式：open_manual 必须直接打开静态文件；文件缺失时退回现渲染
-    _real_static_path = hd.static_manual_path
-    _real_open = hd._open_with_system
+    # 打包/在线模式：open_manual 必须打开 MANUAL_URL，不再生成/打开本地文件
+    import desktop.ui.help_dialog.opener as _opener
+
+    _real_open_url = _opener._open_url
+    _real_notify = _opener._notify_open_failed
     opened: dict = {}
-    hd.static_manual_path = lambda: static_file
-    hd._open_with_system = lambda p: opened.setdefault("path", p) or True
-    os.environ["GUJI_MANUAL_STATIC"] = "1"
+    notified: dict = {}
+    _opener._open_url = lambda url: opened.setdefault("url", url) or True
+    _opener._notify_open_failed = lambda target: notified.setdefault("target", target)
+    os.environ["GUJI_MANUAL_ONLINE"] = "1"
     try:
         got = hd.open_manual()
-        ok("打包模式：open_manual 直接打开预生成的静态手册",
-           got == static_file and opened.get("path") == static_file,
-           f"返回={got} 打开={opened.get('path')}")
+        ok("打包模式：open_manual 打开 GitHub Pages 在线手册",
+           got == hd.MANUAL_URL and opened.get("url") == hd.MANUAL_URL,
+           f"返回={got} 打开={opened.get('url')}")
 
-        static_file.unlink()
+        # 浏览器打不开时仍返回地址，由提示框兜底，不抛异常
         opened.clear()
-        fallback = hd.open_manual()
-        ok("打包模式但产物里没静态手册：退回运行时临时渲染（不留白屏）",
-           fallback.name.startswith(hd._HTML_PREFIX) and fallback.is_file(),
-           str(fallback))
+        _opener._open_url = lambda url: False
+        got_failed = hd.open_manual()
+        ok("浏览器打不开时仍返回在线地址（不抛异常）",
+           got_failed == hd.MANUAL_URL,
+           f"返回={got_failed}")
+        ok("打开失败会提示可复制的在线地址", notified.get("target") == hd.MANUAL_URL,
+           f"提示={notified.get('target')}")
     finally:
-        hd.static_manual_path = _real_static_path
-        hd._open_with_system = _real_open
-        os.environ.pop("GUJI_MANUAL_STATIC", None)
+        _opener._open_url = _real_open_url
+        _opener._notify_open_failed = _real_notify
+        os.environ.pop("GUJI_MANUAL_ONLINE", None)
 
     # ---- 15. 右侧目录定位（点目录必须滚到对应小节）----
     # 曾经的 bug：标题 id 是 JS 按 'sec-' + 序号 现赋的，两份手册都从 sec-0 开始
     # → id 跨页签撞车。在 CLI 页签点目录，浏览器跳到**隐藏的 GUI 页签**里同名
     # 元素（display:none 无法滚动）→ 表现为「跳到别处 / 没定位」。
-    source = help_dialog_py.read_text(encoding="utf-8")
+    source = (help_dialog_pkg / "script.py").read_text(encoding="utf-8")
+    css_source = (help_dialog_pkg / "css.py").read_text(encoding="utf-8")
     # 只看代码行：注释里为了说明来龙去脉会引用旧写法，不该被当成"还在用"
     code_only = "\n".join(
         line for line in source.splitlines()
@@ -579,8 +599,8 @@ def run(ctx) -> None:
        "tocNav.addEventListener('click'" in code_only
        and "scrollIntoView" in code_only)
     ok("标题留了吸顶栏的偏移量（scroll-margin-top）",
-       code_only.count("scroll-margin-top") >= 2,
-       f"出现 {code_only.count('scroll-margin-top')} 次")
+       css_source.count("scroll-margin-top") >= 2,
+       f"出现 {css_source.count('scroll-margin-top')} 次")
 
     # ---- 16. 手册页 JS：let/const、页签记忆、外链新开 ----
     js = hd._JS
@@ -623,10 +643,13 @@ def run(ctx) -> None:
        re.search(r"@media \(max-width: 12\d\dpx\)", css) is not None,
        "断点没跟着目录宽度调整")
 
-    # ---- 18. 调版式不必跑 19 分钟完整打包 ----
-    ok("build.py 提供 --manual-only（只重生成手册 + 刷新部署/安装包）",
-       "--manual-only" in build_src and "refresh_manual_only" in build_src,
-       "缺少只刷手册的入口")
+    # ---- 18. 手册更新走 GitHub Pages，不必跑完整打包 ----
+    ok("手册站点可独立生成（tools/build_manual_site.py）",
+       (root / "tools" / "build_manual_site.py").is_file(),
+       "缺少 Pages 站点生成脚本")
+    ok("推送 docs/guide 会自动触发 Pages 发布",
+       "docs/guide/**" in workflow_src and "workflow_dispatch" in workflow_src,
+       "workflow 没有监听 docs/guide 变更")
 
     # ---- 19. 目录点击：file:// 下 replaceState 会抛，绝不能让它中断滚动 ----
     # 实测：file:// 文档 origin 是 opaque，history.replaceState 抛 SecurityError。

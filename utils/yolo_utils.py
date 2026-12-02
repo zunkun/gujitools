@@ -1,12 +1,15 @@
-"""YOLO 检测封装：模型加载与页面内容框检测。
+"""YOLO ONNX 检测封装：模型加载与页面内容框检测。
 
 此模块封装了 YOLO 目标检测模型的使用，提供两个核心功能：
 
 1. **模型加载** (`load_yolo_model`)
    延迟加载 + 模块级单例 + 双重检查锁，确保多线程下模型只加载一次。
    权重文件：`static/weights/` 下由 `utils.data_package.resolve_weights` 选出的
-   **生效那一份**（目录里可同时存在 `bookcontent.pt` 与多个
-   `bookcontent-v<版本>.pt`，只有一份生效；一份都没有时自动联网下载最新）。
+   **生效那一份**（目录里可同时存在 `bookcontent.onnx` 与多个
+   `bookcontent-v<版本>.onnx`，只有一份生效；一份都没有时自动联网下载最新）。
+
+   推理后端是 **ONNX Runtime（CPU）**，不再依赖 torch / ultralytics：
+   打包产物只带 onnxruntime，启动与加载都快得多，也不再需要 GPU 相关探测。
 
 2. **页面内容框检测** (`detect_content_boxes`)
    生效权重是**两类**模型，两类对一页而言互斥：
@@ -33,113 +36,39 @@
     每组按面积降序排序，调用方取 [0] 即可获得最大候选框。
 """
 
+import ast
 import os
-import sys
-import time
-import types
 import threading
-import warnings
+import time
 from pathlib import Path
-from importlib.abc import Loader
-from importlib.machinery import ModuleSpec
-from typing import Any, Callable, List, NamedTuple, Tuple, cast
+from typing import Dict, List, NamedTuple, Tuple
 
+import cv2
 import numpy as np
 
-# ---------------------------------------------------------------- 启动开关
-# 本项目只用本地权重推理：不需要 ultralytics 去查 PyPI、上报匿名事件，更不需要
-# 它在依赖缺失时按需 `pip install` —— 打包成 exe 之后往用户环境装包是灾难。
-#
-# ⚠️ 这里原先写的是 `ULTRALYTICS_SKIP_UPDATE_CHECK`，但 ultralytics 源码里**根本
-#    没有这个字符串**（`grep -rn SKIP_UPDATE_CHECK` 零命中），是一条从未生效过的
-#    死代码。它真正读的是下面这几个；用 setdefault 以便外部按需覆盖。
-os.environ.setdefault("YOLO_OFFLINE", "true")
-os.environ.setdefault("YOLO_AUTOINSTALL", "false")
+# pylint: disable=no-member  # cv2 是 C 扩展，pylint 静态分析认不出 resize 等成员
 
+# ---------------------------------------------------------------- 推理常量
+#: ONNX 模型默认输入边长（训练时 imgsz=640）。模型若是动态输入，就按这个尺寸
+#: 做 letterbox；静态输入则直接采用模型自带的 H/W。
+DEFAULT_IMGSZ = 640
 
-def _stub_unneeded_modules():
-    """注入 import hook，使 ultralytics 训练模块导入 matplotlib/scipy/pandas 时不报错。
+#: 模型原始输出的置信度阈值（与 ultralytics 预测默认值一致）。
+CONF_THRESHOLD = 0.25
 
-    ultralytics.models.__init__ 会导入 fastsam → yolo.semantic.train，
-    后者顶层 `import matplotlib` / `import matplotlib.pyplot`。
-    推理不调用这些训练函数，只需导入通过即可。
-    PyInstaller 排除这些重依赖后，hook 自动生成空壳模块使导入成功。
-    """
+#: NMS 的 IoU 阈值（与 ultralytics 预测默认值一致）。
+IOU_THRESHOLD = 0.7
 
-    class _Stub(types.ModuleType):
-        def __getattr__(self, name):
-            if name.startswith("__"):
-                raise AttributeError(name)
-            return _Stub(f"{self.__name__}.{name}")
+#: letterbox 填充色（YOLO 训练/推理约定的灰底）。
+PAD_VALUE = 114
 
-        def __call__(self, *a, **kw):
-            return None
+#: 内容类别名。生效权重的 `names` 就是这两个，
+#: 但这里只用于**按名解析类别号**（见 :func:`_content_class_ids`），
+#: 不假设它们在 `names` 里的下标顺序。
+CONTENT_CLASS_HARF = "harfcontent"
+CONTENT_CLASS_FULL = "fullcontent"
 
-    _STUB_PACKAGES = ("matplotlib", "scipy", "pandas")
-
-    class _StubFinder:
-        def find_spec(self, fullname, path=None, target=None):
-            """现代 import hook API（Python 3.4+），返回 ModuleSpec 而非 loader。
-
-            返回带 is_package=True 的 spec，使子模块导入（如 matplotlib.pyplot）
-            也能被此 finder 拦截。__spec__ 非 None 避免 torch._dynamo 调用
-            importlib.util.find_spec() 时抛 ValueError。
-            """
-            if fullname.split(".")[0] in _STUB_PACKAGES:
-                return ModuleSpec(fullname, _StubLoader(_Stub), is_package=True)
-            return None
-
-    class _StubLoader(Loader):
-        """配合 find_spec 的 loader，创建 stub 模块并注入 sys.modules。"""
-
-        def __init__(self, stub_cls):
-            self._stub_cls = stub_cls
-
-        def create_module(self, spec):
-            mod = self._stub_cls(spec.name)
-            mod.__path__ = []
-            mod.__file__ = None
-            mod.__spec__ = spec
-            return mod
-
-        def exec_module(self, module):
-            pass
-
-    finder = _StubFinder()
-    sys.meta_path.insert(0, finder)
-    for name in _STUB_PACKAGES:
-        if name not in sys.modules:
-            spec = ModuleSpec(name, _StubLoader(_Stub), is_package=True)
-            mod = _Stub(name)
-            mod.__path__ = []
-            mod.__file__ = None
-            mod.__spec__ = spec
-            sys.modules[name] = mod
-
-
-def _silence_pruned_source_warnings() -> None:
-    """静音 torch 因「源码被瘦身删掉」而逐条发出的 overload 警告。
-
-    构建期 `build.py::prune_bloat()` 会把 ``_internal/torch/**/*.py`` 归档掉
-    （它们与 PYZ 里的字节码重复，省约 48MB）。代价是 ``torch/_jit_internal.py``
-    在导入时对每个 ``@torch.jit._overload`` 定义做的 ``inspect.getsource()``
-    校验必然失败，于是逐条发 UserWarning —— frozen 下实测 **26 条**，会在 GUI
-    日志里刷屏，而用户对这些内容完全无能为力。
-
-    实测「失败」比「成功」**快 6 倍**（0.91ms vs 5.79ms/次；成功还要 ast.parse
-    整个源文件），所以正确做法是保持瘦身、在这里提前静音，而不是把源码加回产物
-    （那样又慢又大）。本项目只用 YOLO 推理、不做 ``torch.jit.script``，缺源码对
-    功能没有影响。
-
-    必须在导入 torch / ultralytics **之前**调用：这些警告发生在 import 链上。
-    """
-    warnings.filterwarnings(
-        "ignore",
-        message=r"Unable to retrieve source for @torch\.jit\._overload function",
-    )
-
-
-# 模块级单例：已加载的 YOLO 模型实例
+# 模块级单例：已加载的 ONNX 模型实例
 _YOLO_MODEL = None
 # 线程锁：保护多线程下的首次加载
 _YOLO_LOCK = threading.Lock()
@@ -147,8 +76,6 @@ _YOLO_LOCK = threading.Lock()
 #: 用它的调用方（常驻服务）要把这笔开销单独报出来——它必须能被单独计时，
 #: 否则会落到"第一张图"的耗时里，看起来像某一张特别慢。
 _LOAD_SECONDS = 0.0
-#: 推理设备（load_yolo_model 里定，有 CUDA 用 GPU；见 _resolve_yolo_device）
-_YOLO_DEVICE = "cpu"
 
 
 def model_path() -> Path:
@@ -158,9 +85,9 @@ def model_path() -> Path:
     身份指纹（见 `functions/yolo_service.py`）。三处各写一遍候选列表迟早会
     漂移，所以统一收在这里。
 
-    ⚠️ 权重目录里可能同时躺着 ``bookcontent.pt`` 与 ``bookcontent-v105.pt``：
+    ⚠️ 权重目录里可能同时躺着 ``bookcontent.onnx`` 与 ``bookcontent-v105.onnx``：
     到底是哪一份由 ``utils/data_package.resolve_weights`` 按 sidecar 判定
-    （用户 2026-10-22：多个 pt 只有一个生效），这里**不写死文件名**。
+    （多个权重只有一个生效），这里**不写死文件名**。
 
     返回:
         生效权重文件的绝对路径（绝对路径形态见 ``utils.data_package``）。
@@ -177,11 +104,17 @@ def model_path() -> Path:
     resolved = resolve_weights()
     if resolved is None:
         raise FileNotFoundError(
-            "未找到可用的 YOLO 模型权重：权重目录里既没有 bookcontent.pt，\n"
-            "也没有任何 bookcontent-v<版本>.pt。\n"
+            "未找到可用的 YOLO 模型权重：权重目录里既没有 bookcontent.onnx，\n"
+            "也没有任何 bookcontent-v<版本>.onnx。\n"
             f"  权重目录：{weights_dir()}\n"
             f"（生效文件由 {weights_dir() / 'bookcontent.version.json'} 的 name 指定；"
             f"该文件缺失时回退 {LOCAL_WEIGHTS_NAME}。）"
+        )
+    if resolved.suffix.lower() != ".onnx":
+        raise FileNotFoundError(
+            f"当前生效权重不是 ONNX 模型：{resolved.name}\n"
+            "本版本已改用 ONNX Runtime（CPU）推理，请把 bookcontent-v<版本>.onnx "
+            f"放进权重目录：{weights_dir()}"
         )
     return resolved
 
@@ -231,7 +164,7 @@ def _resolve_or_fetch_weights() -> Path:
             "未找到本地 YOLO 模型权重，且联网下载失败"
             f"（{exc}）。\n"
             "请检查网络后重试；桌面端也可从菜单「帮助 → 检查数据包」手动更新，"
-            "或直接把 bookcontent.pt 放进权重目录。"
+            "或直接把 bookcontent.onnx 放进权重目录。"
         ) from exc
     print(f"权重已就绪: {path}")
     return path
@@ -240,6 +173,7 @@ def _resolve_or_fetch_weights() -> Path:
 def is_model_loaded() -> bool:
     """本进程是否已加载过 YOLO（常驻服务用它对外汇报，便于确认复用）。"""
     return _YOLO_MODEL is not None
+
 
 def load_seconds_used() -> float:
     """本进程**实际执行**加载模型时花掉的秒数；没加载过则为 0.0。
@@ -250,32 +184,186 @@ def load_seconds_used() -> float:
     return _LOAD_SECONDS
 
 
-def _resolve_yolo_device() -> str:
-    """选择 YOLO 推理设备：有可用 CUDA 就用 GPU，否则 CPU。
+def _static_input_hw(shape) -> Tuple[int, int] | None:
+    """取 ONNX 输入的静态 ``(高, 宽)``；动态维度（字符串）返回 ``None``。"""
+    dims = list(shape or ())
+    if len(dims) != 4:
+        return None
+    height, width = dims[2], dims[3]
+    if isinstance(height, int) and isinstance(width, int) and height > 0 and width > 0:
+        return height, width
+    return None
 
-    - 环境变量 ``GUJI_YOLO_DEVICE`` 是用户的显式选择（auto/cpu/cuda/cuda:0…），
-      直接采用、不做可用性检查——写错了自己能在日志里看到报错；
-    - 自动模式探测 ``torch.cuda.is_available()``：检测是流水线里唯一的深度
-      学习环节，GPU 化收益最大（CPU 推理几百 ms/张，GPU 通常快一个量级）。
-      环境里装的是 CUDA 版 torch（cu121）但此前被硬编码在 CPU 上跑
-      （2026-09-27 用户指出"GPU 好就吃 GPU"）；
-    - 探测失败（torch 缺失/异常）一律回落 CPU，绝不因 GPU 探测把加载搞挂。
-    """
-    override = (os.environ.get("GUJI_YOLO_DEVICE") or "").strip().lower()
-    if override:
-        return override
+
+def _read_class_names(session) -> Dict[int, str]:
+    """从 ONNX 元数据读类名映射；读不到时退回项目固定的两类顺序。"""
     try:
-        import torch  # noqa: PLC0415 - 调用点已在 ultralytics 导入之后
+        meta = session.get_modelmeta().custom_metadata_map or {}
+        raw = meta.get("names")
+    except Exception:  # noqa: BLE001 - 元数据缺失不影响推理
+        raw = None
+    if raw:
+        try:
+            parsed = ast.literal_eval(raw)
+            if isinstance(parsed, dict):
+                return {int(k): str(v) for k, v in parsed.items()}
+            if isinstance(parsed, (list, tuple)):
+                return {i: str(v) for i, v in enumerate(parsed)}
+        except (ValueError, SyntaxError, TypeError):
+            pass
+    return {0: CONTENT_CLASS_HARF, 1: CONTENT_CLASS_FULL}
 
-        if torch.cuda.is_available():
-            return "cuda:0"
-    except Exception:  # noqa: BLE001 - 探测失败就老实跑 CPU
-        pass
-    return "cpu"
+
+def _letterbox(image_bgr: np.ndarray, new_hw: Tuple[int, int]):
+    """等比缩放 + 灰底填充到 ``new_hw``，返回 ``(画布, 缩放比, 左侧填充, 顶部填充)``。"""
+    height, width = image_bgr.shape[:2]
+    new_h, new_w = new_hw
+    ratio = min(new_h / height, new_w / width)
+    resized_w = max(1, int(round(width * ratio)))
+    resized_h = max(1, int(round(height * ratio)))
+    if (resized_w, resized_h) != (width, height):
+        image_bgr = cv2.resize(
+            image_bgr, (resized_w, resized_h), interpolation=cv2.INTER_LINEAR
+        )
+    pad_w = new_w - resized_w
+    pad_h = new_h - resized_h
+    left = pad_w // 2
+    top = pad_h // 2
+    canvas = cv2.copyMakeBorder(
+        image_bgr, top, pad_h - top, left, pad_w - left,
+        cv2.BORDER_CONSTANT, value=(PAD_VALUE, PAD_VALUE, PAD_VALUE),
+    )
+    return canvas, ratio, left, top
 
 
-def load_yolo_model() -> object:
-    """延迟加载 YOLO 模型并返回单例实例。
+def _nms_single_class(boxes: np.ndarray, scores: np.ndarray, threshold: float) -> List[int]:
+    """单类别 NMS，返回保留下来的**下标**（相对传入数组）。"""
+    x1, y1, x2, y2 = (boxes[:, i] for i in range(4))
+    areas = np.maximum(0.0, x2 - x1) * np.maximum(0.0, y2 - y1)
+    order = scores.argsort()[::-1]
+    keep: List[int] = []
+    while order.size:
+        current = int(order[0])
+        keep.append(current)
+        if order.size == 1:
+            break
+        rest = order[1:]
+        xx1 = np.maximum(x1[current], x1[rest])
+        yy1 = np.maximum(y1[current], y1[rest])
+        xx2 = np.minimum(x2[current], x2[rest])
+        yy2 = np.minimum(y2[current], y2[rest])
+        inter = np.maximum(0.0, xx2 - xx1) * np.maximum(0.0, yy2 - yy1)
+        union = areas[current] + areas[rest] - inter
+        iou = inter / np.maximum(union, 1e-9)
+        order = rest[iou <= threshold]
+    return keep
+
+
+def _nms(
+    boxes: np.ndarray, scores: np.ndarray, classes: np.ndarray, threshold: float
+) -> List[int]:
+    """按类别分别做 NMS（与 ultralytics 默认的 class-aware NMS 一致）。"""
+    keep: List[int] = []
+    for cls in np.unique(classes):
+        index = np.nonzero(classes == cls)[0]
+        local = _nms_single_class(boxes[index], scores[index], threshold)
+        keep.extend(int(index[i]) for i in local)
+    keep.sort(key=lambda i: float(scores[i]), reverse=True)
+    return keep
+
+
+class OnnxYoloModel:
+    """ONNX Runtime（CPU）推理封装，对外保持与旧 YOLO 模型同形的 ``names``。
+
+    :meth:`raw_boxes` 返回与 :func:`resolve_content_boxes` 约定一致的原始框
+    列表 ``[(cls_id, conf, x1, y1, x2, y2), …]``，已经完成 letterbox 还原与 NMS。
+    """
+
+    def __init__(self, weights: Path):
+        import onnxruntime as ort  # noqa: PLC0415 - 延迟导入，保持 utils 轻量
+
+        options = ort.SessionOptions()
+        options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+        self._session = ort.InferenceSession(
+            str(weights),
+            sess_options=options,
+            providers=["CPUExecutionProvider"],
+        )
+        inputs = self._session.get_inputs()
+        if not inputs:
+            raise RuntimeError(f"ONNX 模型没有输入：{weights}")
+        self._input_name = inputs[0].name
+        self._input_hw = _static_input_hw(inputs[0].shape)
+        self.names = _read_class_names(self._session)
+
+    def warm_up(self) -> None:
+        """跑一次空推理，把首次推理的惰性初始化坐实（多线程下不会重复初始化）。"""
+        height, width = self._input_hw or (DEFAULT_IMGSZ, DEFAULT_IMGSZ)
+        blob = np.zeros((1, 3, height, width), dtype=np.float32)
+        self._session.run(None, {self._input_name: blob})
+
+    def raw_boxes(
+        self,
+        image_bgr: np.ndarray,
+        conf_threshold: float = CONF_THRESHOLD,
+        iou_threshold: float = IOU_THRESHOLD,
+    ) -> List[tuple]:
+        """执行一次推理，返回 ``[(类别号, 置信度, x1, y1, x2, y2), …]``。"""
+        height, width = image_bgr.shape[:2]
+        input_hw = self._input_hw or (DEFAULT_IMGSZ, DEFAULT_IMGSZ)
+        canvas, ratio, pad_x, pad_y = _letterbox(image_bgr, input_hw)
+
+        blob = canvas[:, :, ::-1].transpose(2, 0, 1)
+        blob = np.ascontiguousarray(blob, dtype=np.float32) / 255.0
+        outputs = self._session.run(None, {self._input_name: blob[None, ...]})
+        pred = np.asarray(outputs[0])
+        if pred.ndim == 3:
+            pred = pred[0]
+
+        # ONNX 导出一般是 (通道, 锚点)，个别版本是 (锚点, 通道)；按通道数判定。
+        channels = 4 + max(1, len(self.names))
+        if pred.shape[0] == channels and pred.shape[1] != channels:
+            pred = pred.T
+        if pred.shape[0] == 0 or pred.shape[1] < 5:
+            return []
+
+        scores = pred[:, 4:]
+        classes = scores.argmax(axis=1)
+        confidences = scores.max(axis=1)
+        selected = np.nonzero(confidences >= conf_threshold)[0]
+        if selected.size == 0:
+            return []
+
+        centers = pred[selected, :2]
+        sizes = pred[selected, 2:4]
+        xy1 = centers - sizes / 2.0
+        xy2 = centers + sizes / 2.0
+        boxes = np.concatenate([xy1, xy2], axis=1)
+
+        # letterbox 还原：先减填充、再除缩放比，最后夹回原图范围。
+        boxes[:, [0, 2]] = (boxes[:, [0, 2]] - pad_x) / ratio
+        boxes[:, [1, 3]] = (boxes[:, [1, 3]] - pad_y) / ratio
+        boxes[:, [0, 2]] = boxes[:, [0, 2]].clip(0, width)
+        boxes[:, [1, 3]] = boxes[:, [1, 3]].clip(0, height)
+
+        selected_classes = classes[selected]
+        selected_confidences = confidences[selected]
+        keep = _nms(boxes, selected_confidences, selected_classes, iou_threshold)
+        return [
+            (
+                int(selected_classes[i]),
+                float(selected_confidences[i]),
+                float(boxes[i, 0]),
+                float(boxes[i, 1]),
+                float(boxes[i, 2]),
+                float(boxes[i, 3]),
+            )
+            for i in keep
+        ]
+
+
+def load_yolo_model() -> OnnxYoloModel:
+    """延迟加载 ONNX 模型并返回单例实例。
 
     使用双重检查锁定（double-checked locking）确保线程安全：
     先无锁检查 → 再加锁检查 → 最后加载，避免每次调用都竞争锁。
@@ -285,10 +373,10 @@ def load_yolo_model() -> object:
     进程一退模型就没了，这里再单例也救不了第二次调用。
 
     返回:
-        ultralytics.YOLO 实例（CPU 模式）。
+        :class:`OnnxYoloModel` 实例（CPU 推理）。
 
     异常:
-        FileNotFoundError: 权重目录里一份权重都没有，**且**联网补齐也失败
+        FileNotFoundError: 权重目录里一份 ONNX 权重都没有，**且**联网补齐也失败
             （见 :func:`_resolve_or_fetch_weights`）。
     """
     global _YOLO_MODEL
@@ -299,78 +387,31 @@ def load_yolo_model() -> object:
         if _YOLO_MODEL is not None:
             return _YOLO_MODEL
 
-        # 权重路径先解析（很快，不碰 torch；本机缺权重时会联网补齐），这样"正在
-        # 加载"能**先**打出来——用户在接下来那几秒里至少知道程序在干什么。
+        # 权重路径先解析（很快；本机缺权重时会联网补齐），这样"正在加载"能
+        # **先**打出来——用户在接下来那几秒里至少知道程序在干什么。
         resolved = _resolve_or_fetch_weights()
-        print(f"正在加载 YOLO 模型: {resolved}")
+        print(f"正在加载 ONNX 模型: {resolved}")
 
-        # ⚠️ 计时必须从 import 之前开始：真正花时间的是 `import torch`
-        # （frozen 下约 5 秒，291MB 的 torch_cpu.dll 加载 + 2000 多个模块），
-        # 模型本身只要几十毫秒。只量 YOLO(...) 会得出"加载很快"的错误结论，
-        # 上一轮排查启动慢时正是差点栽在这里。
         started = time.perf_counter()
-        # 顺序要紧：两个降噪/打桩动作都必须在 import ultralytics 之前完成
-        _silence_pruned_source_warnings()
-        # ⚠️ stub 是**进程级**的：finder 常驻 sys.meta_path，此后进程内任何人
-        # import matplotlib/scipy/pandas 拿到的都是假模块。检测跑在独立 worker
-        # 子进程里时无碍；但调试脚本/同进程复用模型时如果需要真的这些库，
-        # 设 `GUJI_NO_STUB=1` 即可关闭（要求环境里真装了这些包）。
-        if not os.environ.get("GUJI_NO_STUB"):
-            _stub_unneeded_modules()
-        # 在此处导入而非模块顶层：ultralytics 导入开销大且需先执行 _stub_unneeded_modules()，
-        # 保证 utils 包被导入时不会连带加载深度学习依赖。
-        from ultralytics import YOLO  # noqa: PLC0415
-
-        imported_at = time.perf_counter()
-        _YOLO_MODEL = YOLO(str(resolved))
-        # ⚠️ 权重若是 end2end（NMS-free）模型，部分 ultralytics 版本加载后会启用它，
-        #    而它们的 end2end 后处理对这类权重是错的：会让一侧 harfcontent 的置信度
-        #    塌到 0.15~0.22（低于阈值被丢弃），表现为「同一页左右两个半幅只剩一个」。
-        #    实测 8.4.64 有、8.4.146 起已修；打包内置的是 8.4.145，刚好在临界点上，
-        #    不能指望。这里统一强制关掉，任何版本都走标准 NMS 后处理。
-        if getattr(_YOLO_MODEL.model, "end2end", False):
-            _YOLO_MODEL.model.end2end = False
-            print("检测到 end2end=True，已强制关闭（改用标准 NMS 后处理）")
-        # 设备选择：有 CUDA 就吃 GPU（用户要求"GPU 好就吃 GPU"），
-        # GUJI_YOLO_DEVICE 可显式指定；挂了回落 CPU——GPU 只是加速件，
-        # 绝不能让设备初始化失败把"加载模型"整个搞挂。
-        global _YOLO_DEVICE
-        _YOLO_DEVICE = _resolve_yolo_device()
-        try:
-            _YOLO_MODEL.to(_YOLO_DEVICE)
-        except Exception as exc:  # noqa: BLE001 - 驱动/显存问题都走这里
-            print(f"GPU 初始化失败（{_YOLO_DEVICE}）：{exc}，回落 CPU 推理")
-            _YOLO_DEVICE = "cpu"
-            _YOLO_MODEL.to("cpu")
-
-        # ⚠️ 在**加载锁内、单线程**先跑一次空推理，把首次预测的惰性初始化坐实。
-        #    首次 predict 会做一次性初始化，其中包括 Conv+BN 融合：`fuse()` 把 BN
-        #    折进卷积后 `delattr(m, "bn")`。多线程同时触发时，先做完的线程已经把
-        #    bn 删了、后做的还去取 `m.bn` → `AttributeError: bn`（实测 4~8 线程
-        #    首轮偶发，上层靠重试侥幸通过，日志里表现为莫名其妙的"检测失败 -> bn"）。
-        #    这里预热一次，之后并发预测就不会再撞上。
-        _YOLO_MODEL.predict(np.zeros((64, 64, 3), dtype=np.uint8), verbose=False)
+        _YOLO_MODEL = OnnxYoloModel(resolved)
+        loaded_at = time.perf_counter()
+        # 在**加载锁内、单线程**先跑一次空推理，把首次推理的惰性初始化坐实。
+        _YOLO_MODEL.warm_up()
         elapsed = time.perf_counter() - started
         # 记下来供调用方单独报出（常驻服务把它回给客户端，见 load_seconds_used）：
         # 忘了这一句，服务就会永远报"加载 0 秒"，客户端于是以为模型早就在内存里，
-        # 日志里那句"加载 YOLO 模型完成: 用时 X s"再也不会出现。
+        # 日志里那句"加载 ONNX 模型完成: 用时 X s"再也不会出现。
         global _LOAD_SECONDS
         _LOAD_SECONDS = elapsed
         print(
-            f"加载 YOLO 模型完成: 用时 {elapsed:.1f} s"
-            f"（导入 torch/ultralytics {imported_at - started:.1f} s，"
-            f"加载权重并预热 {elapsed - (imported_at - started):.1f} s，"
-            f"推理设备 {_YOLO_DEVICE}）"
+            f"加载 ONNX 模型完成: 用时 {elapsed:.1f} s"
+            f"（创建会话 {loaded_at - started:.1f} s，"
+            f"预热 {elapsed - (loaded_at - started):.1f} s，"
+            f"推理设备 CPU）"
             "；同一进程内后续检测直接复用"
         )
         return _YOLO_MODEL
 
-
-#: 内容类别名。生效权重的 `names` 就是这两个，
-#: 但这里只用于**按名解析类别号**（见 :func:`_content_class_ids`），
-#: 不假设它们在 `names` 里的下标顺序。
-CONTENT_CLASS_HARF = "harfcontent"
-CONTENT_CLASS_FULL = "fullcontent"
 
 #: 规则1：整幅(fullcontent)框宽必须 **>** 图像宽度 × 该比例，否则视为失败检测剔除。
 #: 依据：fullcontent 的语义就是「整幅内容区」——宽度不到七成的框不可能是整幅。
@@ -523,7 +564,7 @@ def resolve_content_boxes(
 
 
 def detect_content_boxes(image_bgr: np.ndarray, model: object) -> ContentBoxes:
-    """使用 YOLO 检测页面内容框，按类别分流并按**互斥规则消解**。
+    """使用 YOLO（ONNX Runtime）检测页面内容框，按类别分流并按**互斥规则消解**。
 
     算法:
     1. 模型推理，取全部框的 ``(类别, 置信度, 坐标)``；
@@ -534,33 +575,15 @@ def detect_content_boxes(image_bgr: np.ndarray, model: object) -> ContentBoxes:
 
     参数:
         image_bgr: BGR 格式图像（cv2 读取的默认格式）。
-        model: YOLO 模型实例。
+        model: :class:`OnnxYoloModel` 实例。
 
     返回:
         :class:`ContentBoxes`（已消解；`notes` 说明触发了哪条规则）。
     """
-    h, w = image_bgr.shape[:2]
-    # 设备跟模型走（load 时已选定并 to() 过）。写死 "cpu" 是无 GPU 时代的
-    # 兼容行为；GPU 时代它就是纯浪费（2026-09-27 用户指出"GPU 好就吃 GPU"）。
-    results = cast(Callable[..., Any], model)(image_bgr, verbose=False, device=_YOLO_DEVICE)
-    boxes = results[0].boxes
+    width = image_bgr.shape[1]
+    raw_boxes = model.raw_boxes(image_bgr)  # type: ignore[attr-defined]
     harf_id, full_id = _content_class_ids(model)
-
-    raw_boxes = []
-    for box in boxes:
-        x1, y1, x2, y2 = (float(v) for v in box.xyxy[0].cpu().numpy())
-        raw_boxes.append(
-            (
-                int(box.cls[0].cpu().numpy()),
-                float(box.conf[0].cpu().numpy()),
-                x1,
-                y1,
-                x2,
-                y2,
-            )
-        )
-
     left, right, full, notes = resolve_content_boxes(
-        raw_boxes, w, harf_id, full_id
+        raw_boxes, width, harf_id, full_id
     )
     return ContentBoxes(left, right, full, notes)

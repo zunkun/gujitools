@@ -4,7 +4,7 @@
 
 通用工具函数：几何、排序、图像 IO、PDF、YOLO
 
-覆盖 43 个模块、29 个公开类、234 个公开函数/方法（生成于 2026-11-29）。
+覆盖 43 个模块、30 个公开类、237 个公开函数/方法（生成于 2026-12-02）。
 
 > 生成命令：`python tools/gen_api_docs.py`。签名与说明均直接取自源码，表格中标注 _—_ 表示该符号尚未编写 docstring。
 
@@ -54,7 +54,7 @@
 | [`utils.transparent_png`](#utilstransparent_png) | 0 | 2 |
 | [`utils.units`](#utilsunits) | 0 | 2 |
 | [`utils.version`](#utilsversion) | 0 | 4 |
-| [`utils.yolo_utils`](#utilsyolo_utils) | 1 | 6 |
+| [`utils.yolo_utils`](#utilsyolo_utils) | 2 | 9 |
 
 ---
 
@@ -1121,7 +1121,7 @@ pHYs，而 ``rembg/*.png`` 有）。
 
 源码：[`utils/data_package.py`](../../utils/data_package.py)
 
-去底色数据包（权重 ``bookcontent*.pt``）的命名规则、**生效判定**与本地版本记录。
+去底色数据包（权重 ``bookcontent*.onnx``）的命名规则、**生效判定**与本地版本记录。
 
 背景（用户 2026-10-16 / 2026-10-22）
 -----------------------------------
@@ -1133,7 +1133,7 @@ YOLO 权重由**另一个仓库**（``zunkun/gujitrain``）的 ``database`` rele
       "generated_at": "2026-10-16T09:22:21+08:00",
       "release": "database",
       "files": {
-        "bookcontent": {"name": "bookcontent-v105.pt", "version": 105, ...},
+        "bookcontent": {"name": "bookcontent-v105.onnx", "version": 105, ...},
         "gujiline":    {"name": "gujiline-v105.pt",    "version": 105, ...}
       }
     }
@@ -1143,21 +1143,23 @@ YOLO 权重由**另一个仓库**（``zunkun/gujitrain``）的 ``database`` rele
 
 权重目录的存放口径（用户 2026-10-22 定稿）
 ------------------------------------------
-``static/weights`` 下**可以同时存在多个** ``.pt``，但**只有一个生效**：
+``static/weights`` 下**可以同时存在多个**权重文件（``.onnx`` 为当前推理格式，
+``.pt`` 为旧版 torch 权重、仅用于版本解析），但**只有一个生效**：
 
-* 下载下来的文件**保留发布名**（``bookcontent-v105.pt``），**不再改名**成
-  ``bookcontent.pt``——旧版文件留在原地，出问题随时能退回；
+* 下载下来的文件**保留发布名**（``bookcontent-v105.onnx``），**不再改名**成
+  ``bookcontent.onnx``——旧版文件留在原地，出问题随时能退回；
 * "哪一份生效"由 sidecar ``bookcontent.version.json`` 的 ``name`` 字段说了算
   （下载成功后由 :func:`record_local_version` 改写这一份，等于"切换生效文件"）；
-* 安装包预置的 ``bookcontent.pt``（不带版本号，版本按 0 计）是最后的兜底。
+* 安装包预置的 ``bookcontent.onnx``（不带版本号，版本按 0 计）是最后的兜底。
 
 生效文件的解析顺序（:func:`resolve_weights`，逐条对应用户口径）::
 
     ① sidecar 存在、且它指的 name 在本地         → 用它
-    ② sidecar 不存在（或没有 name）               → 用 bookcontent.pt
+       （若记的是旧 ``.pt``，同版本 ``.onnx`` 存在时优先 ``.onnx``）
+    ② sidecar 不存在（或没有 name）               → 用 bookcontent.onnx
     ③ sidecar 在、它指的文件却不在本地            → 本地**版本号最大**的
-                                                   bookcontent-vNNN.pt
-    ④ 再退回 bookcontent.pt
+                                                   bookcontent-vNNN.onnx
+    ④ 再退回 bookcontent.onnx
     ⑤ 一个都没有                                   → ``None``（调用方联网下载最新）
 
 ⚠️ ③ 之后才轮到 ④：用户明确要求"配置文件在、但对不上文件时先挑版本最大的那个"。
@@ -1165,13 +1167,13 @@ YOLO 权重由**另一个仓库**（``zunkun/gujitrain``）的 ``database`` rele
    6MB（下载是最后手段，不是第一手段）。
 ⚠️ 迁移兼容：旧版下载流程是"下完 ``bookcontent-vNNN.pt`` 再改名成
    ``bookcontent.pt``"，所以升级上来的机器会出现"sidecar 写 v105、目录里只有
-   ``bookcontent.pt``"。若两者**字节数一致**，就按 sidecar 的版本算
+   ``bookcontent.onnx``"。若两者**字节数一致**，就按 sidecar 的版本算
    （:func:`effective_info` 的 ``source="legacy"``），不重复下载。
 
 为什么单列成模块（而不是塞进 ``yolo_utils``）
 --------------------------------------------
 1. 解析/判定/记录全是**纯规则**（JSON 解析 + 整数比大小 + 读一份 sidecar），没有
-   cv2 / torch；而桌面**主进程**要用它（``desktop/ui/menu.py`` 的检查/下载），主
+   cv2 / onnxruntime；而桌面**主进程**要用它（``desktop/ui/menu.py`` 的检查/下载），主
    进程**不许** import 重依赖（见 AGENTS 分层守卫）。``yolo_utils`` 模块级 import
    numpy，把纯规则塞进去等于顺带把 numpy 拽进启动。
 2. 反过来 ``yolo_utils.model_path()`` 复用本模块的 :func:`resolve_weights` /
@@ -1188,9 +1190,10 @@ YOLO 权重由**另一个仓库**（``zunkun/gujitrain``）的 ``database`` rele
 | RELEASE_DOWNLOAD_BASE | `"https://github.com/zunkun/gujitrain/releases/download/dat…"` |
 | DATA_JSON_NAME | `"data.json"` |
 | BOOKCONTENT_KEY | `"bookcontent"` |
-| LOCAL_WEIGHTS_NAME | `"bookcontent.pt"` |
+| LOCAL_WEIGHTS_NAME | `"bookcontent.onnx"` |
 | VERSIONED_PREFIX | `"bookcontent-v"` |
-| WEIGHTS_SUFFIX | `".pt"` |
+| WEIGHTS_SUFFIX | `".onnx"` |
+| LEGACY_WEIGHTS_SUFFIX | `".pt"` |
 | VERSION_FILE_NAME | `"bookcontent.version.json"` |
 | MANIFEST_TIMEOUT | `6.0` |
 | WEIGHTS_TIMEOUT | `120.0` |
@@ -1215,10 +1218,10 @@ YOLO 权重由**另一个仓库**（``zunkun/gujitrain``）的 ``database`` rele
 | `build_url(prefix: str, url: str) -> str` | 把加速前缀拼到原始地址前面（用户给的用法就是**直接拼接**）。 |
 | `cache_bust(url: str) -> str` | 给 URL 挂一个**本次调用唯一**的查询串，绕开 CDN/镜像对固定 URL 的缓存。 |
 | `weights_dir() -> Path` | 权重目录：``<仓库根>/static/weights``。 |
-| `local_weights_path(directory=None) -> Path` | **兜底**权重路径（``static/weights/bookcontent.pt``，不等于"生效的文件"）。 |
+| `local_weights_path(directory=None) -> Path` | **兜底**权重路径（``static/weights/bookcontent.onnx``，不等于"生效的文件"）。 |
 | `version_file(directory=None) -> Path` | 本地版本 sidecar 路径（``static/weights/bookcontent.version.json``）。 |
-| `parse_versioned_name(name) -> int \| None` | 从文件名解析版本号（``bookcontent-v105.pt`` → ``105``）；认不出返回 ``None``。 |
-| `versioned_weights(directory=None) -> list[tuple[int, Path]]` | 目录里全部带版本号的权重，**版本号降序**（同版本按文件名）。 |
+| `parse_versioned_name(name) -> int \| None` | 从文件名解析版本号（``bookcontent-v105.onnx`` → ``105``；旧 ``.pt`` 也认）。 |
+| `versioned_weights(directory=None) -> list[tuple[int, Path]]` | 目录里全部带版本号的权重，**版本号降序**（同版本 ``.onnx`` 优先）。 |
 | `resolve_weights(directory=None) -> Path \| None` | 按"只有一个生效"的口径解析出**当前要加载**的权重文件；一份都没有返回 ``None``。 |
 | `effective_info(directory=None) -> dict` | 当前生效权重的摘要：``{path, name, version, source}``。 |
 | `parse_data_json(payload) -> dict \| None` | 抽出 ``payload['files']['bookcontent']`` 并规范化；不合法返回 ``None``。 |
@@ -1257,18 +1260,18 @@ YOLO 权重由**另一个仓库**（``zunkun/gujitrain``）的 ``database`` rele
 
 #### `local_weights_path(directory=None) -> Path`
 
-**兜底**权重路径（``static/weights/bookcontent.pt``，不等于"生效的文件"）。
+**兜底**权重路径（``static/weights/bookcontent.onnx``，不等于"生效的文件"）。
 
 ⚠️ 要知道"当前真正生效的是哪一份"请用 :func:`resolve_weights`——本目录可能
-同时躺着 ``bookcontent-v103.pt`` / ``bookcontent-v105.pt``，生效的那份由
+同时躺着 ``bookcontent-v103.onnx`` / ``bookcontent-v105.onnx``，生效的那份由
 sidecar 决定。
 
 #### `versioned_weights(directory=None) -> list[tuple[int, Path]]`
 
-目录里全部带版本号的权重，**版本号降序**（同版本按文件名）。
+目录里全部带版本号的权重，**版本号降序**（同版本 ``.onnx`` 优先）。
 
-只认 ``bookcontent-v<整数>.pt`` 这个形态（发布资产名）；兜底的
-``bookcontent.pt`` **不在**结果里——它的版本按 0 计、由调用方单独判断。
+认 ``bookcontent-v<整数>.onnx``（当前发布资产名）与旧 ``.pt``；兜底的
+``bookcontent.onnx`` **不在**结果里——它的版本按 0 计、由调用方单独判断。
 目录不存在 / 不可读时返回空列表（绝不抛：缺失是常态，不是错误）。
 
 #### `resolve_weights(directory=None) -> Path | None`
@@ -1276,8 +1279,8 @@ sidecar 决定。
 按"只有一个生效"的口径解析出**当前要加载**的权重文件；一份都没有返回 ``None``。
 
 顺序见模块头（① sidecar 指的文件 → ② 兜底名 → ③ 本地最大版本 → ④ 兜底名 →
-⑤ ``None``）。⚠️ 千万别把它简化成"有 bookcontent.pt 就用它"：下载下来的文件
-叫 ``bookcontent-v105.pt``，兜底名可能根本不存在；反过来 sidecar 指的版本被
+⑤ ``None``）。⚠️ 千万别把它简化成"有 bookcontent.onnx 就用它"：下载下来的文件
+叫 ``bookcontent-v105.onnx``，兜底名可能根本不存在；反过来 sidecar 指的版本被
 用户手动删了，也得能退到本地次新的那一份，而不是直接报"没有权重"。
 
 #### `effective_info(directory=None) -> dict`
@@ -1288,15 +1291,15 @@ sidecar 决定。
 
 ==========  ==================================================
 ``config``  sidecar 明确指定（正常情况：下载/切换之后）
-``default`` 落到兜底的 ``bookcontent.pt``（安装包预置）
+``default`` 落到兜底的 ``bookcontent.onnx``（安装包预置）
 ``latest``  sidecar 对不上文件，退到本地版本最大的那份
-``legacy``  落到兜底的 ``bookcontent.pt``，但**大小与 sidecar 记录一致**
+``legacy``  落到兜底的 ``bookcontent.onnx``，但**大小与 sidecar 记录一致**
             （旧版安装流程把下载物改名成了它，等同 ``config`` 的版本）
 ``none``    一份都没有（``path`` 为 ``None``、版本 0）
 ==========  ==================================================
 
 版本号取法：sidecar 指的就是这份文件 ⇒ 用 sidecar 的 ``version``（下载时
-记下的权威值）；否则从文件名解析；兜底的 ``bookcontent.pt`` 解析不出 ⇒ 0。
+记下的权威值）；否则从文件名解析；兜底的 ``bookcontent.onnx`` 解析不出 ⇒ 0。
 
 #### `parse_data_json(payload) -> dict | None`
 
@@ -1323,8 +1326,8 @@ sidecar 决定。
 
 本机**当前生效**权重的版本号；无权重/无法确定一律 ``0``。
 
-⚠️ 不是"sidecar 里写的数字"：sidecar 指的 ``bookcontent-v105.pt`` 被用户删了
-之后，真正在跑的是本地次新的 v103（或兜底 ``bookcontent.pt``），对外仍报 105
+⚠️ 不是"sidecar 里写的数字"：sidecar 指的 ``bookcontent-v105.onnx`` 被用户删了
+之后，真正在跑的是本地次新的 v103（或兜底 ``bookcontent.onnx``），对外仍报 105
 就会让"检查更新"误判成"已是最新"。所以取 :func:`effective_info` 的口径。
 
 #### `record_local_version(info: dict, directory=None) -> None`
@@ -1364,7 +1367,7 @@ sidecar 决定。
 
 把 release 里的权重下到权重目录，**保留发布名**，校验通过才写 sidecar。
 
-流程：下到 ``<name>.part`` → 改名成发布名（``bookcontent-v105.pt``）→ 校验
+流程：下到 ``<name>.part`` → 改名成发布名（``bookcontent-v105.onnx``）→ 校验
 sha256（不符就删掉、报错、**不切换**）→ 写 sidecar（= 启用这一份）。
 
 ⚠️ 传输期一律用 ``*.part``：半截权重绝不能以最终名出现（YOLO 服务/检测进程
@@ -3734,15 +3737,18 @@ Howe（简化）：拉普拉斯谷底判据 + 对比度/亮度门限。
 
 源码：[`utils/yolo_utils.py`](../../utils/yolo_utils.py)
 
-YOLO 检测封装：模型加载与页面内容框检测。
+YOLO ONNX 检测封装：模型加载与页面内容框检测。
 
 此模块封装了 YOLO 目标检测模型的使用，提供两个核心功能：
 
 1. **模型加载** (`load_yolo_model`)
    延迟加载 + 模块级单例 + 双重检查锁，确保多线程下模型只加载一次。
    权重文件：`static/weights/` 下由 `utils.data_package.resolve_weights` 选出的
-   **生效那一份**（目录里可同时存在 `bookcontent.pt` 与多个
-   `bookcontent-v<版本>.pt`，只有一份生效；一份都没有时自动联网下载最新）。
+   **生效那一份**（目录里可同时存在 `bookcontent.onnx` 与多个
+   `bookcontent-v<版本>.onnx`，只有一份生效；一份都没有时自动联网下载最新）。
+
+   推理后端是 **ONNX Runtime（CPU）**，不再依赖 torch / ultralytics：
+   打包产物只带 onnxruntime，启动与加载都快得多，也不再需要 GPU 相关探测。
 
 2. **页面内容框检测** (`detect_content_boxes`)
    生效权重是**两类**模型，两类对一页而言互斥：
@@ -3772,12 +3778,30 @@ YOLO 检测封装：模型加载与页面内容框检测。
 
 | 名称 | 值 |
 | --- | --- |
-| _YOLO_MODEL | `None` |
-| _LOAD_SECONDS | `0.0` |
-| _YOLO_DEVICE | `"cpu"` |
+| DEFAULT_IMGSZ | `640` |
+| CONF_THRESHOLD | `0.25` |
+| IOU_THRESHOLD | `0.7` |
+| PAD_VALUE | `114` |
 | CONTENT_CLASS_HARF | `"harfcontent"` |
 | CONTENT_CLASS_FULL | `"fullcontent"` |
+| _YOLO_MODEL | `None` |
+| _LOAD_SECONDS | `0.0` |
 | FULL_MIN_WIDTH_RATIO | `0.7` |
+
+### `class OnnxYoloModel`
+
+ONNX Runtime（CPU）推理封装，对外保持与旧 YOLO 模型同形的 ``names``。
+
+:meth:`raw_boxes` 返回与 :func:`resolve_content_boxes` 约定一致的原始框
+列表 ``[(cls_id, conf, x1, y1, x2, y2), …]``，已经完成 letterbox 还原与 NMS。
+
+#### 方法
+
+| 方法 | 说明 |
+| --- | --- |
+| `__init__(weights: Path)` | — |
+| `warm_up() -> None` | 跑一次空推理，把首次推理的惰性初始化坐实（多线程下不会重复初始化）。 |
+| `raw_boxes(image_bgr: np.ndarray, conf_threshold: float=CONF_THRESHOLD, iou_threshold: float=IOU_THRESHOLD) -> List[tuple]` | 执行一次推理，返回 ``[(类别号, 置信度, x1, y1, x2, y2), …]``。 |
 
 ### `class ContentBoxes(NamedTuple)`
 
@@ -3800,9 +3824,9 @@ YOLO 检测封装：模型加载与页面内容框检测。
 | `model_path() -> Path` | **当前生效**的 YOLO 权重路径（解析规则只此一处）。 |
 | `is_model_loaded() -> bool` | 本进程是否已加载过 YOLO（常驻服务用它对外汇报，便于确认复用）。 |
 | `load_seconds_used() -> float` | 本进程**实际执行**加载模型时花掉的秒数；没加载过则为 0.0。 |
-| `load_yolo_model() -> object` | 延迟加载 YOLO 模型并返回单例实例。 |
+| `load_yolo_model() -> OnnxYoloModel` | 延迟加载 ONNX 模型并返回单例实例。 |
 | `resolve_content_boxes(raw_boxes, img_w: float, harf_id: int, full_id: int) -> Tuple[List[tuple], List[tuple], List[tuple], Tuple[str, ...]]` | 按**互斥规则**消解 harfcontent / fullcontent，返回 (left, right, full, notes)。 |
-| `detect_content_boxes(image_bgr: np.ndarray, model: object) -> ContentBoxes` | 使用 YOLO 检测页面内容框，按类别分流并按**互斥规则消解**。 |
+| `detect_content_boxes(image_bgr: np.ndarray, model: object) -> ContentBoxes` | 使用 YOLO（ONNX Runtime）检测页面内容框，按类别分流并按**互斥规则消解**。 |
 
 #### `model_path() -> Path`
 
@@ -3812,9 +3836,9 @@ YOLO 检测封装：模型加载与页面内容框检测。
 身份指纹（见 `functions/yolo_service.py`）。三处各写一遍候选列表迟早会
 漂移，所以统一收在这里。
 
-⚠️ 权重目录里可能同时躺着 ``bookcontent.pt`` 与 ``bookcontent-v105.pt``：
+⚠️ 权重目录里可能同时躺着 ``bookcontent.onnx`` 与 ``bookcontent-v105.onnx``：
 到底是哪一份由 ``utils/data_package.resolve_weights`` 按 sidecar 判定
-（用户 2026-10-22：多个 pt 只有一个生效），这里**不写死文件名**。
+（多个权重只有一个生效），这里**不写死文件名**。
 
 返回:
     生效权重文件的绝对路径（绝对路径形态见 ``utils.data_package``）。
@@ -3830,9 +3854,9 @@ YOLO 检测封装：模型加载与页面内容框检测。
 调用方（常驻服务）据此把这笔开销**单独报一次**，而不是算进某一张图的
 检测耗时——"第一张图要 5 秒"看起来像图的问题，其实是模型在加载。
 
-#### `load_yolo_model() -> object`
+#### `load_yolo_model() -> OnnxYoloModel`
 
-延迟加载 YOLO 模型并返回单例实例。
+延迟加载 ONNX 模型并返回单例实例。
 
 使用双重检查锁定（double-checked locking）确保线程安全：
 先无锁检查 → 再加锁检查 → 最后加载，避免每次调用都竞争锁。
@@ -3842,10 +3866,10 @@ YOLO 检测封装：模型加载与页面内容框检测。
 进程一退模型就没了，这里再单例也救不了第二次调用。
 
 返回:
-    ultralytics.YOLO 实例（CPU 模式）。
+    :class:`OnnxYoloModel` 实例（CPU 推理）。
 
 异常:
-    FileNotFoundError: 权重目录里一份权重都没有，**且**联网补齐也失败
+    FileNotFoundError: 权重目录里一份 ONNX 权重都没有，**且**联网补齐也失败
         （见 :func:`_resolve_or_fetch_weights`）。
 
 #### `resolve_content_boxes(raw_boxes, img_w: float, harf_id: int, full_id: int) -> Tuple[List[tuple], List[tuple], List[tuple], Tuple[str, ...]]`
@@ -3880,7 +3904,7 @@ YOLO 检测封装：模型加载与页面内容框检测。
 
 #### `detect_content_boxes(image_bgr: np.ndarray, model: object) -> ContentBoxes`
 
-使用 YOLO 检测页面内容框，按类别分流并按**互斥规则消解**。
+使用 YOLO（ONNX Runtime）检测页面内容框，按类别分流并按**互斥规则消解**。
 
 算法:
 1. 模型推理，取全部框的 ``(类别, 置信度, 坐标)``；
@@ -3891,7 +3915,7 @@ YOLO 检测封装：模型加载与页面内容框检测。
 
 参数:
     image_bgr: BGR 格式图像（cv2 读取的默认格式）。
-    model: YOLO 模型实例。
+    model: :class:`OnnxYoloModel` 实例。
 
 返回:
     :class:`ContentBoxes`（已消解；`notes` 说明触发了哪条规则）。

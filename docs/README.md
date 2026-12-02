@@ -76,7 +76,7 @@ docs/
 ## API 参考（自动生成）
 
 [`api/`](api/README.md) 由 [tools/gen_api_docs.py](../tools/gen_api_docs.py) 用标准库
-`ast` **静态解析源码**生成（不导入模块，因此不依赖 cv2/torch/PySide6，离线可跑）。
+`ast` **静态解析源码**生成（不导入模块，因此不依赖 cv2/onnxruntime/PySide6，离线可跑）。
 源码改动后重跑即可同步：
 
 ```bash

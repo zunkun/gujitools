@@ -23,7 +23,13 @@ opencv-python-headless>=4.5.0  # cv2（无 GUI 依赖，适合服务器和打包
 numpy>=1.21.0            # 数组运算
 
 # ---- YOLO 检测文本框 (crop / cropremove) ----
-ultralytics>=8.4.146     # YOLO 模型推理（依赖 torch，pip 会自动安装）
+# 推理后端是 ONNX Runtime（CPU）：生产环境不再安装 torch / ultralytics，
+# 打包体积与启动时间都大幅下降。权重是 static/weights/bookcontent-v*.onnx。
+onnxruntime>=1.17.0      # ONNX 模型推理（CPU；装 onnxruntime 而非 onnxruntime-gpu）
+
+# ---- 系统信息（并发默认值 / 内存预算） ----
+# 早先靠 ultralytics 传递带入；检测后端换成 onnxruntime 后需显式声明。
+psutil>=5.9.0
 
 # ---- 打包 (build.py) ----
 pyinstaller>=6.0.0

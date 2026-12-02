@@ -18,9 +18,9 @@ python tools/gen_api_docs.py --check  # 校验是否与源码一致（CI 用）
 - **Qt 事件覆写**（`paintEvent`、`mouse*Event`、`resizeEvent` 等）不写 docstring，由生成器按方法名统一标注语义；
 - 无参数且无说明的 `__init__`（如多数控件）不单列，类说明已覆盖。
 
-生成器只读源码（`ast` 静态解析），**不导入任何模块**，因此离线可跑、不会拉起 cv2 / torch / PySide6 等重依赖。
+生成器只读源码（`ast` 静态解析），**不导入任何模块**，因此离线可跑、不会拉起 cv2 / onnxruntime / PySide6 等重依赖。
 
-生成时间：2026-11-29
+生成时间：2026-12-02
 
 | 文档 | 内容 |
 | --- | --- |

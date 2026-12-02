@@ -180,20 +180,20 @@ def _check_print(ok, tmp: Path) -> None:
 def _check_yolo_commands(ok, tmp: Path, extract_dir: Path) -> None:
     """detect / crop / cropremove：需要 YOLO。模型不可用时显式 SKIP（不许静默）。
 
-    ⚠️ torch 探测必须走**子进程**：在自测主进程（已加载 Qt）里 import torch
-    会撞 OpenMP 双运行时直接把进程干崩（退出码 3，OMP: Error #15）。
+    ⚠️ 依赖探测必须走**子进程**：检测链会 import cv2/onnxruntime，在自测主
+    进程（已加载 Qt）里直接导入可能撞运行时冲突。这里只探 onnxruntime。
     """
     probe = subprocess.run(
-        [sys.executable, "-c", "import torch"],
+        [sys.executable, "-c", "import onnxruntime"],
         capture_output=True, text=True, encoding="utf-8", errors="replace",
         env={**os.environ, "KMP_DUPLICATE_LIB_OK": "TRUE"},
     )
     if probe.returncode != 0:
-        print(f"  [SKIP] detect / crop / cropremove：本机 torch 不可用"
+        print(f"  [SKIP] detect / crop / cropremove：本机 onnxruntime 不可用"
               f"（{probe.stderr.strip().splitlines()[-1] if probe.stderr.strip() else probe.returncode}），"
               "YOLO 类 CLI 端到端留待有模型的环境跑")
         return
-    weights = sorted((Path(__file__).resolve().parents[3] / "static").rglob("*.pt"))
+    weights = sorted((Path(__file__).resolve().parents[3] / "static").rglob("*.onnx"))
     if not weights:
         print("  [SKIP] detect / crop / cropremove：static/ 下（含 weights/）无权重文件")
         return

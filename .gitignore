@@ -53,8 +53,8 @@ shots/
 # 构建时由 desktop/static/icon.png 生成的 Windows 图标
 desktop/static/icon.ico
 
-# 构建期预生成的自包含手册页：正常只落在 dist/ 里；source 模式手动生成过一次
-# 就会留在这个位置（打包版会优先打开它），别让它进仓库
+# 旧版构建期预生成的自包含手册页（已改为 GitHub Pages 在线发布）。
+# 保留忽略规则，防止本地手动生成后又误提交。
 desktop/static/manual.html
 
 .workbuddy/
@@ -67,3 +67,9 @@ _*/
 
 # 构建产物待删区（改名删除的 dist，绝不能进仓库：含 200MB 安装包）
 /dist.deleting/
+
+build.*/
+dist.*/
+
+# GitHub Pages 本地预览产物（tools/build_manual_site.py 默认输出）
+_site/

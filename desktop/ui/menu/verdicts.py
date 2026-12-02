@@ -139,7 +139,7 @@ def data_package_result(
         body += (
             f"\n\n点「{BUTTON_DOWNLOAD}」将经最快线路（{label}{timing}）"
             "自动下载并在本机启用。\n"
-            "下载后文件名保留版本号（如 bookcontent-v105.pt），旧模型不会删除；"
+            "下载后文件名保留版本号（如 bookcontent-v108.onnx），旧模型不会删除；"
             "\n由 bookcontent.version.json 指定当前生效的那一份，下次检测即用新版。"
         )
         return UpdateVerdict("发现新版本数据包", body, BUTTON_DOWNLOAD)
