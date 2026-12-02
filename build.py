@@ -35,6 +35,17 @@ Inno Setup 仍是 Windows 专属。另外 Linux 目标机往往没有中文字�
 构建结束脚本会打印安装提示（程序运行时也会自行体检并弹安装引导，
 见 ``utils/font_setup.py``）。
 
+Windows 上执行本脚本时，还会**自动探测 WSL 里的 Debian**：能找到、能登录、
+且 Python 打包环境就绪时，先把源码同步到 WSL 的 ``~/workspace/gujitools``
+再跑一遍 ``python3 build.py``，然后把本次版本的 ``.deb`` / ``.tar.gz`` 复制
+回 Windows 的 ``dist/``；deb 同时投放一份到 ``D:\\FileShare``。WSL 不可用、
+无法登录或环境不全只打印提示并跳过，不影响已完成的 Windows 产物
+（见 :func:`build_deb_via_wsl`）。
+
+⚠️ **dist/ 不再整目录清空**：只清理本平台的 ``dist/guji`` 与 Windows 安装器
+临时资源，其它平台的包（例如 Windows 上重打时已存在的 ``.deb`` / ``.tar.gz``）
+原样保留。WSL 在自己的家目录里构建，不会覆盖 Windows 的 ``dist/guji``。
+
 注意：Linux 与 Windows 一样，统一在 ``yolobuild`` 构建环境里安装 **CPU 版**
 onnxruntime（见 ``install_build_dependencies``）——检测推理已从 torch 换成
 ONNX Runtime，产物里不再有 torch / ultralytics 那一大套依赖。
@@ -55,6 +66,12 @@ from utils.release_target import DEB_INSTALL_DIR  # deb 安装目录的**唯一�
 from utils.release_target import deb_arch as _release_deb_arch
 
 BUILD_ENV_NAME = "yolobuild"
+
+#: pip 镜像：阿里云会被限速到几十 KB/s，中科大部分 wheel 会 403；
+#: 实测华为云稳定且最快（约 11MB/s）。可用 ``GUJI_PIP_INDEX`` 覆盖。
+PIP_INDEX_URL = os.environ.get(
+    "GUJI_PIP_INDEX", "https://repo.huaweicloud.com/repository/pypi/simple/"
+)
 
 #: Windows 特有行为的开关（ico 图标、Inno Setup 安装包、D:\... 瘦身清单）
 IS_WINDOWS = sys.platform == "win32"
@@ -78,6 +95,18 @@ PORTABLE_TEMPLATE = (
 #: 运行时"我是不是 deb 装的"用的是同一个常量），产物名 `gujitools_<版本>_<架构>.deb`。
 DEB_PACKAGE_NAME = "gujitools"
 DEB_TEMPLATE = "gujitools_{version}_{arch}.deb"
+
+#: 指定 WSL 发行版名（默认自动找名字里带 Debian 的那个）。
+WSL_DISTRO_ENV = "GUJI_WSL_DISTRO"
+
+#: WSL 里用于构建的 Python（默认 ``python3``；用 venv 时可指向 venv 里的解释器）。
+WSL_PYTHON_ENV = "GUJI_WSL_PYTHON"
+
+#: WSL 里的构建工作目录（源码会先同步到这里，默认 ``~/workspace/gujitools``）。
+WSL_WORKDIR_ENV = "GUJI_WSL_WORKDIR"
+
+#: deb 额外投放的共享目录（默认 Windows 用 ``D:\\FileShare``、WSL 用 ``/mnt/d/FileShare``）。
+SHARE_DIR_ENV = "GUJI_SHARE_DIR"
 
 #: 安装向导右上角小图在各级 DPI 下的**显示尺寸**（Inno 官方表：100%~250% 依次
 #: 为 58/77/97/116/124/143/159）。逐尺寸各给一张原尺寸图，Inno 按当前 DPI 挑
@@ -183,9 +212,22 @@ def install_build_dependencies(conda_exe, project_root):
         [
             "run", "-n", BUILD_ENV_NAME, "python", "-m", "pip", "install",
             "--no-deps",
-            "--index-url", "https://mirrors.aliyun.com/pypi/simple/",
+            "--index-url", PIP_INDEX_URL,
             *packages,
         ],
+    )
+
+    # 打包必须只带 headless 版 opencv（requirements.txt 的口径）：全量版
+    # opencv-python 多带 GUI/视频编解码链，且两个发行版共用 cv2/ 目录会互相
+    # 覆盖（--no-deps 装 headless 不会移除全量版，上面的探针也会因此永远
+    # 失败）。残留就卸掉，失败静默跳过（本来就没装时 uninstall 报错无妨）。
+    run_conda(
+        conda_exe,
+        [
+            "run", "-n", BUILD_ENV_NAME, "python", "-m", "pip", "uninstall", "-y",
+            "opencv-python", "opencv-contrib-python",
+        ],
+        check=False,
     )
 
     # PySide6 拆分包装到独立 vendor 目录：Essentials / Addons 之间有几十个
@@ -205,7 +247,7 @@ def install_build_dependencies(conda_exe, project_root):
         conda_exe,
         [
             "run", "-n", BUILD_ENV_NAME, "python", "-m", "pip", "install",
-            "--no-deps", "-i", "https://mirrors.aliyun.com/pypi/simple/",
+            "--no-deps", "-i", PIP_INDEX_URL,
             "--target", str(vendor),
             "PySide6_Essentials>=6.10.0,<6.11",
             "PySide6_Addons>=6.10.0,<6.11",
@@ -453,9 +495,13 @@ def main():
     print(f"项目版本: {VERSION}")
 
     # 删掉旧产物（guji.spec 是构建输入，不动它）
-    # ⚠️ 删除失败只告警、不中断构建：详见 remove_tree()。
-    for target in [project_root / "build", project_root / "dist"]:
-        remove_tree(target)
+    # ⚠️ 只清本平台的原始产物，不整目录删除 dist：Windows 上重打时，
+    # 上一次 Linux 构建留下的 .deb / tar.gz 必须保留（用户明确要求）。
+    output_root = project_root / "dist"
+    remove_tree(project_root / "build")
+    remove_tree(output_root / "guji")
+    if IS_WINDOWS:
+        remove_tree(project_root / "dist" / "installer_assets", label="旧安装向导小图")
 
     icon = prepare_icon(project_root)
     wizard_images = prepare_wizard_small_images(project_root)
@@ -477,7 +523,7 @@ def main():
         str(spec),
         "--noconfirm",
         "--distpath",
-        str(project_root / "dist"),
+        str(output_root),
         "--workpath",
         str(workpath),
     ]
@@ -494,16 +540,17 @@ def main():
     elapsed(t0, "PyInstaller")
 
     if result.returncode == 0:
-        dist_dir = project_root / "dist" / "guji"
+        dist_dir = output_root / "guji"
+        shown_dist = dist_dir.relative_to(project_root).as_posix()
         built = (
             [p.name for p in dist_dir.iterdir() if p.name in (CLI_EXE, GUI_EXE)]
             if dist_dir.is_dir()
             else []
         )
         if built:
-            print(f"\n✅ 打包完成: dist/guji/  →  {', '.join(sorted(built))}")
+            print(f"\n✅ 打包完成: {shown_dist}/  →  {', '.join(sorted(built))}")
         else:
-            print("\n✅ 打包完成: dist/guji/")
+            print(f"\n✅ 打包完成: {shown_dist}/")
 
         steps: list[tuple[str, Callable[[], object]]] = [
             ("校验产物", lambda: verify_outputs(dist_dir)),
@@ -517,6 +564,8 @@ def main():
             steps += [
                 ("打绿色版 zip", lambda: pack_portable_zip(project_root, dist_dir)),
                 ("生成安装包", lambda: build_installer(project_root, icon, wizard_images)),
+                # 一次命令同时产出 Windows 与 Debian 包；WSL 不可用时只提示不失败。
+                ("WSL 打 Debian 包", lambda: build_deb_via_wsl(project_root)),
             ]
         else:
             steps += [
@@ -619,9 +668,11 @@ def prune_bloat(dist_dir):
     )
 
     saved = 0
-    # 待删文件先 rename 进暂存夹（同盘、秒级），最后对暂存夹删一把就完事。
-    # 详见 stage_out()。
-    run_staging = dist_dir.parent.parent / "build" / f"_pruned_{time.strftime('%Y%m%d_%H%M%S')}"
+    # 待删文件先 rename 进暂存夹（同盘、秒级），最后对暂存夹删一把就完事——
+    # 2000+ 次 unlink 收敛成一次目录删除。详见 stage_out()。
+    run_staging = (
+        Path(__file__).resolve().parent / "build" / f"_pruned_{time.strftime('%Y%m%d_%H%M%S')}"
+    )
     for path, reason in targets:
         if not path.exists():
             continue
@@ -875,7 +926,8 @@ def build_deb_package(project_root: Path, dist_dir: Path):
         /usr/share/icons/hicolor/{64x64,128x128,256x256}/apps/gujitools.png
         /usr/share/metainfo/gujitools.appdata.xml
 
-    ``dpkg-deb`` 经 ``fakeroot`` 执行，保证归档内文件 owner 为 root。
+    使用 ``dpkg-deb --root-owner-group`` 把归档内文件 owner 统一成 root，
+    不依赖 fakeroot（WSL1 没有 SysV IPC，fakeroot 会直接失败）。
     打包失败只警告，不阻断 tar.gz 与 dist/ 产物。
     """
     if not dist_dir.is_dir():
@@ -1029,9 +1081,10 @@ def build_deb_package(project_root: Path, dist_dir: Path):
     (debian / "control").write_text(control, encoding="utf-8")
     (debian / "control").chmod(0o644)
 
-    cmd = ["dpkg-deb", "--build", "-Zgzip", str(root), str(target)]
-    if shutil.which("fakeroot"):
-        cmd.insert(0, "fakeroot")
+    cmd = [
+        "dpkg-deb", "--root-owner-group", "--build", "-Zgzip",
+        str(root), str(target),
+    ]
     print(f"📦 打 Debian 包: {target.name}（{n_files} 个文件，约需几分钟）")
     result = subprocess.run(cmd, cwd=str(project_root))
     if result.returncode != 0:
@@ -1039,7 +1092,280 @@ def build_deb_package(project_root: Path, dist_dir: Path):
         return None
     size_mb = target.stat().st_size / 1024 / 1024 if target.exists() else 0
     print(f"📦 {target.name}（{size_mb:.0f} MB）")
+    # 本地打包后额外投放一份到共享目录（目录不存在时只提示、不影响构建）。
+    _copy_deb_to_share(target)
     return target
+
+
+# ------------------------------------------------------------------ WSL
+def _decode_wsl_output(data: bytes) -> str:
+    """wsl.exe 的输出可能是 UTF-16LE（``wsl -l -q`` 就是），统一转文本。"""
+    if not data:
+        return ""
+    if b"\x00" in data:
+        return data.decode("utf-16-le", errors="replace").replace("\x00", "")
+    return data.decode("utf-8", errors="replace").replace("\x00", "")
+
+
+def _wsl_quote(text: str) -> str:
+    """把参数安全地包进单引号，供 WSL 里的 bash 使用。"""
+    return "'" + text.replace("'", "'\\''") + "'"
+
+
+def _wsl_distributions() -> list[str]:
+    """列出已安装的 WSL 发行版；WSL 不可用时返回空列表。"""
+    try:
+        result = subprocess.run(
+            ["wsl.exe", "-l", "-q"],
+            capture_output=True,
+            timeout=30,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    if result.returncode != 0:
+        return []
+    return [
+        line.strip()
+        for line in _decode_wsl_output(result.stdout).splitlines()
+        if line.strip()
+    ]
+
+
+def _find_wsl_debian() -> str | None:
+    """找可用于打包的 Debian 发行版；``GUJI_WSL_DISTRO`` 可显式指定。"""
+    if not IS_WINDOWS or shutil.which("wsl.exe") is None:
+        return None
+    distributions = _wsl_distributions()
+    requested = os.environ.get(WSL_DISTRO_ENV, "").strip()
+    if requested:
+        return requested if requested in distributions else None
+    for name in distributions:
+        if "debian" in name.lower():
+            return name
+    return None
+
+
+def _wsl_can_login(distro: str) -> bool:
+    """能否在该发行版里执行命令（WSL 能启动、默认用户能登录）。"""
+    try:
+        result = subprocess.run(
+            ["wsl.exe", "-d", distro, "--", "true"],
+            capture_output=True,
+            timeout=90,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return result.returncode == 0
+
+
+def _wsl_run(
+    distro: str,
+    command: str,
+    capture: bool = False,
+    timeout: float | None = None,
+):
+    """在 WSL 里用 bash 执行一条命令。"""
+    return subprocess.run(
+        ["wsl.exe", "-d", distro, "--", "bash", "-lc", command],
+        capture_output=capture,
+        timeout=timeout,
+    )
+
+
+def _windows_path_to_wsl(path: Path) -> str:
+    """``C:\\\\Users\\\\x`` → ``/mnt/c/Users/x``。"""
+    posix = path.as_posix()
+    if len(posix) >= 2 and posix[1] == ":":
+        return f"/mnt/{posix[0].lower()}{posix[2:]}"
+    return posix
+
+
+def _wsl_home(distro: str) -> str | None:
+    """WSL 默认用户的家目录（用于把源码放到原生文件系统里构建）。"""
+    try:
+        result = _wsl_run(distro, 'printf %s "$HOME"', capture=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if result.returncode != 0:
+        return None
+    home = _decode_wsl_output(result.stdout).strip()
+    return home or None
+
+
+def _wsl_workdir(distro: str) -> str | None:
+    """WSL 构建目录：默认 ``~/workspace/gujitools``，可用 GUJI_WSL_WORKDIR 覆盖。"""
+    custom = os.environ.get(WSL_WORKDIR_ENV, "").strip()
+    if custom:
+        return custom
+    home = _wsl_home(distro)
+    return f"{home}/workspace/gujitools" if home else None
+
+
+#: 同步到 WSL 时排除的目录：测试夹具（约 1.4GB）、构建产物与本地缓存。
+WSL_SYNC_EXCLUDES = (
+    ".git", "dist", "build", "tests", ".screenshots",
+    ".workbuddy", ".trae", ".vscode", "__pycache__",
+)
+
+
+def _sync_to_wsl(distro: str, project_root: Path, workdir: str) -> bool:
+    """把源码同步到 WSL 家目录后构建（排除测试夹具与产物，避免几百 MB 冗余）。"""
+    source = _windows_path_to_wsl(project_root)
+    excludes = " ".join(
+        f"--exclude={_wsl_quote('./' + name)}" for name in WSL_SYNC_EXCLUDES
+    )
+    excludes += " --exclude='./*.deleting*' --exclude='*/__pycache__'"
+    command = (
+        "set -o pipefail; "
+        f"rm -rf {_wsl_quote(workdir)} && mkdir -p {_wsl_quote(workdir)} && "
+        f"tar -C {_wsl_quote(source)} {excludes} -cf - . | "
+        f"tar -C {_wsl_quote(workdir)} -xf -"
+    )
+    print(f"   同步源码到 WSL: {workdir}")
+    return _wsl_run(distro, command).returncode == 0
+
+
+def _copy_linux_artifacts_back(
+    distro: str, workdir: str, project_root: Path
+) -> list[Path]:
+    """把本次版本的 Linux 发布包（tar.gz / deb）复制回 Windows 的 dist。"""
+    target = _windows_path_to_wsl(project_root / "dist")
+    patterns = (
+        f"gujitools_portable_{VERSION}_linux-*.tar.gz",
+        f"gujitools_{VERSION}_*.deb",
+    )
+    globs = " ".join(f"dist/{pattern}" for pattern in patterns)
+    command = (
+        f"cd {_wsl_quote(workdir)} && mkdir -p {_wsl_quote(target)} && "
+        f"cp -fv {globs} {_wsl_quote(target)}/; true"
+    )
+    if _wsl_run(distro, command).returncode != 0:
+        print("   ⚠️ 复制 Linux 产物回 Windows dist 失败")
+        return []
+    return sorted(
+        path
+        for pattern in patterns
+        for path in (project_root / "dist").glob(pattern)
+    )
+
+
+def _share_dir() -> Path | None:
+    """deb 的额外投放目录；不存在时返回 None。"""
+    override = os.environ.get(SHARE_DIR_ENV, "").strip()
+    candidates = [Path(override)] if override else []
+    candidates.append(Path(r"D:\FileShare") if IS_WINDOWS else Path("/mnt/d/FileShare"))
+    for candidate in candidates:
+        if candidate.is_dir():
+            return candidate
+    return None
+
+
+def _copy_deb_to_share(deb: Path) -> Path | None:
+    """把 deb 复制一份到共享目录；目录不存在或已有同大小文件时跳过。"""
+    share = _share_dir()
+    if share is None:
+        print(f"   ℹ️ 未找到共享目录（{SHARE_DIR_ENV} 可指定），跳过 deb 复制")
+        return None
+    target = share / deb.name
+    try:
+        if target.is_file() and target.stat().st_size == deb.stat().st_size:
+            print(f"   deb 已在共享目录: {target}")
+            return target
+        shutil.copy2(deb, target)
+    except OSError as exc:
+        print(f"   ⚠️ 复制 deb 到 {share} 失败: {exc}")
+        return None
+    print(f"   📄 deb 已复制一份到 {target}")
+    return target
+
+
+def _wsl_python_exe(distro: str) -> str:
+    """WSL 里用于构建的 Python；支持 ``~/venv/bin/python`` 这种写法。"""
+    raw = os.environ.get(WSL_PYTHON_ENV, "").strip() or "python3"
+    if raw.startswith("~/"):
+        home = _wsl_home(distro)
+        if home:
+            raw = home + raw[1:]
+    return raw
+
+
+def build_deb_via_wsl(project_root: Path):
+    """Windows 打包后，把源码同步到 WSL 的 ``~/workspace/gujitools`` 再打 Linux 包。
+
+    先检查 WSL 是否存在、是否有 Debian 发行版、能否登录；通过后直接构建，
+    缺少的依赖由 WSL 里的 ``build.py`` 自行安装（首次会慢一些）。WSL 不可用
+    只打印原因并跳过，**不影响已完成的 Windows 产物**。可用
+    ``GUJI_SKIP_WSL=1`` 关闭；``GUJI_WSL_DISTRO`` 指定发行版；
+    ``GUJI_WSL_PYTHON`` 指定解释器（如 venv 里的 python）；
+    ``GUJI_WSL_WORKDIR`` 指定 WSL 构建目录（默认 ``~/workspace/gujitools``）。
+
+    构建完成后只把**本次版本**的 ``.deb`` / ``.tar.gz`` 复制回 Windows 的
+    ``dist/``，不会覆盖 Windows 的 ``dist/guji``；deb 还会额外复制一份到
+    ``D:\\FileShare``（目录不存在时只提示）。
+    """
+    if not IS_WINDOWS:
+        return None
+    if os.environ.get("GUJI_SKIP_WSL") == "1":
+        print("\n▶ WSL 打 Debian 包 ...\n   已通过 GUJI_SKIP_WSL=1 跳过")
+        return None
+
+    distro = _find_wsl_debian()
+    if distro is None:
+        print(
+            "\n▶ WSL 打 Debian 包 ...\n"
+            "   ⚠️ 未检测到可用的 WSL Debian 发行版，跳过 Debian 打包\n"
+            "   （可用 `wsl -l -v` 查看；或用 GUJI_WSL_DISTRO 指定发行版）"
+        )
+        return None
+
+    if not _wsl_can_login(distro):
+        print(
+            "\n▶ WSL 打 Debian 包 ...\n"
+            f"   ⚠️ WSL 发行版 {distro} 无法登录/启动，跳过 Debian 打包"
+        )
+        return None
+
+    workdir = _wsl_workdir(distro)
+    if not workdir:
+        print("\n▶ WSL 打 Debian 包 ...\n   ⚠️ 无法获取 WSL 家目录，跳过 Debian 打包")
+        return None
+
+    print(f"\n▶ WSL 打 Debian 包（{distro}）: {workdir}")
+    if not _sync_to_wsl(distro, project_root, workdir):
+        print("   ⚠️ 源码同步到 WSL 失败，跳过 Debian 打包")
+        return None
+
+    # WSL 的非交互 shell 不会自动加载 conda，这里显式补 PATH，
+    # 让 build.py 能像手工执行一样找到 conda / yolobuild 环境。
+    conda_paths = (
+        "$HOME/miniconda3/bin:$HOME/anaconda3/bin:$HOME/miniforge3/bin:"
+        "$HOME/mambaforge/bin:/opt/conda/bin"
+    )
+    custom_python = os.environ.get(WSL_PYTHON_ENV, "").strip()
+    if custom_python:
+        command = (
+            f"cd {_wsl_quote(workdir)} && "
+            f"GUJI_BUILD_ENV_READY=1 {_wsl_quote(_wsl_python_exe(distro))} build.py"
+        )
+    else:
+        command = (
+            f'export PATH="{conda_paths}:$PATH"; '
+            f"cd {_wsl_quote(workdir)} && python3 build.py"
+        )
+    result = _wsl_run(distro, command)
+    if result.returncode != 0:
+        print("   ⚠️ WSL 构建失败，Windows 产物不受影响；请查看上方日志")
+        return None
+
+    artifacts = _copy_linux_artifacts_back(distro, workdir, project_root)
+    if not artifacts:
+        print("   ⚠️ WSL 构建完成，但没有找到本次版本的 deb / tar.gz 产物")
+    for artifact in artifacts:
+        print(f"   ← {artifact.relative_to(project_root)}")
+    # WSL 里通常已复制到 /mnt/d/FileShare；这里再兜底一次，已存在同大小文件会跳过。
+    for deb in (project_root / "dist").glob(f"gujitools_{VERSION}_*.deb"):
+        _copy_deb_to_share(deb)
+    return artifacts
 
 
 def print_font_hint():

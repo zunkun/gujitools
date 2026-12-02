@@ -28,7 +28,7 @@ python cli.py --help
 - 阿里云源示例：
 
   ```bash
-  python -m pip install -i https://mirrors.aliyun.com/pypi/simple/ -r requirements.txt
+  python -m pip install -i https://repo.huaweicloud.com/repository/pypi/simple/ -r requirements.txt
   ```
 
 - Python 版本要求 3.10。
@@ -127,6 +127,13 @@ python3 -m pip install -r requirements.txt
 python3 build.py
 ```
 
+Windows 上执行 `python build.py` 时还会自动探测 WSL 里的 Debian：能登录且
+Python 打包环境就绪时，会先把源码同步到 WSL 的 `~/workspace/gujitools`
+（排除 `tests/`、`dist/`、`build/`、`.git` 等大目录），在原生文件系统里
+再跑一遍本脚本，然后把本次版本的 `.deb` / `.tar.gz` 复制回 Windows 的
+`dist/`，deb 还会额外复制一份到 `D:\FileShare`（目录不存在时只提示）。
+环境不就绪只打印准备命令并跳过，不影响 Windows 产物。
+
 产物在 `dist/guji/`（**无 `.exe` 后缀**）：
 
 ```
@@ -157,9 +164,9 @@ fc-cache -f
 
 详见 [utils.md](utils.md) 的「中文字体层」一节。
 
-> `build.py` 在构建开头会**直接删除**旧的 `dist/`、`build/`（含瘦身清出的文件），
-> 不再往仓库外归档——归档实测攒到 **8 GB** 也没腾出空间，而构建产物本身是可
-> 再生的。删除失败只在日志里警告，不会让整轮构建失败。
+> `build.py` 在构建开头只清理**本平台**的 `dist/guji` 与 `build/`（含瘦身清出
+> 的文件），**不再整目录清空 `dist/`**：Windows 上重打时，上次 Linux 构建留下
+> 的 `.deb` / `.tar.gz` 会原样保留。删除失败只在日志里警告，不会让整轮构建失败。
 
 ## CLI 与 GUI 一体打包
 

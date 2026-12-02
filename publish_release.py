@@ -122,6 +122,18 @@ def _find_assets(version: str) -> list[Path]:
             f"dist/ 里没有版本 {version} 的发布资产（{hint}）。"
             "请先执行 python build.py，或加 --build 让脚本自动打包"
         )
+
+    # dist/ 会保留历史版本的包（见 build.py 的清理策略），这里只上传当前版本。
+    other_versions = sorted(
+        {
+            found
+            for path in DIST.iterdir()
+            if path.is_file()
+            if (found := _parse_asset(path.name)) not in (None, version)
+        }
+    )
+    if other_versions:
+        print(f"   忽略其它版本资产：{', '.join(other_versions)}")
     return assets
 
 

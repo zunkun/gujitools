@@ -55,7 +55,9 @@ datas = [
 ]
 binaries = []
 hiddenimports = [
-    'pymupdf',
+    # PDF 渲染/提取已全面走 pypdfium2（utils/pdf_extract/backend.py），
+    # 生产代码不再导入 pymupdf。不要在这里强收：会白白带进
+    # mupdfcpp64.dll + _mupdf.pyd 约 37MB，安装包膨胀 ~20MB。
     # DjVu 解码（extract / 预览在惰性导入里，静态分析仍能扫到；显式列出防漏）
     'djvu_rs',
 ]
