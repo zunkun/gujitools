@@ -28,6 +28,7 @@ onnxruntime 目前不需要额外 excludes，因此默认候选项为空。确�
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -116,8 +117,16 @@ def run_chain() -> tuple[bool, str]:
 def run_one(blocked: list[str]) -> tuple[bool, str]:
     """在独立子进程里测一组排除项。"""
     cmd = [sys.executable, str(Path(__file__).resolve()), "--one", ",".join(blocked)]
+    # ⚠️ 子进程的 sys.path[0] 是 tools/ 目录，项目根不在路径上——CLI 链的
+    # ``from utils import load_yolo_model`` 会误报 ``No module named 'utils'``，
+    # 让任何候选项都判成"不可排"。把项目根挂进 PYTHONPATH。
+    env = os.environ.copy()
+    project_root = str(Path(__file__).resolve().parents[1])
+    env["PYTHONPATH"] = (
+        project_root + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+    )
     proc = subprocess.run(
-        cmd, capture_output=True, text=True, encoding="utf-8", errors="replace"
+        cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env,
     )
     out = (proc.stdout or "").strip()
     return proc.returncode == 0, out

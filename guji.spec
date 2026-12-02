@@ -55,8 +55,6 @@ datas = [
 ]
 binaries = []
 hiddenimports = [
-    'torchvision._C_stable',
-    'torchvision.extension',
     'pymupdf',
     # DjVu 解码（extract / 预览在惰性导入里，静态分析仍能扫到；显式列出防漏）
     'djvu_rs',
@@ -70,12 +68,12 @@ hiddenimports += collect_submodules('utils')
 # 显式收集以防打包时遗漏。
 hiddenimports += collect_submodules('core')
 
-# torchvision 必须 collect_all：NMS 推理实际调用 torchvision.ops.nms，
-# 其扩展模块不会被静态扫描到。
-tmp_ret = collect_all('torchvision')
-datas += tmp_ret[0]
-binaries += tmp_ret[1]
-hiddenimports += tmp_ret[2]
+# 2026-12-02：删除旧的 torchvision 强制收集（hiddenimports
+# torchvision._C_stable/extension + collect_all('torchvision')）。那是 torch
+# 推理时代的产物（NMS 走 torchvision.ops.nms）；检测改用 onnxruntime 后运行时
+# 已无任何 torchvision 导入，强收会把整个 torch 链拖进产物（500MB+），且
+# hiddenimports 会绕过下方 excludes。已用 tools/probe_excludes.py 验证
+# 排除后 CLI（真实 ONNX 推理）+ GUI 两条链均正常。
 
 
 # --------------------------------------------- JPX 快速通道（OpenJPEG 解码 CLI）
@@ -161,6 +159,22 @@ excludes = [
 # 旧数据（SQLite）迁移已彻底移除——存储一直是纯 JSON，不需要 sqlite3。
 excludes += [
     'sqlite3',
+]
+
+# torch 全家桶（2026-12-02）：检测推理已改用 onnxruntime（CPU），运行时代码
+# （cli/desktop/functions/utils/core）不再 import torch/ultralytics。但构建环境
+# 若残留 torch（或 onnxruntime.transformers 被收集），PyInstaller 会把整个
+# torch 链拖进产物（实测 _internal/torch ≈ 483MB，产物 1505MB）。这里整体排除
+# 兜底，瘦身后产物约 1GB → 砍掉近三分之一。排除项已用
+# tools/probe_excludes.py 验证：CLI 链（真实 ONNX 推理）+ GUI 链均通过。
+# （下方"不要加 torch.* 子模块"的历史教训针对的是**子模块级**排除，且当时
+# 运行时还在用 torch——现在整体排除是安全的，两者不矛盾。）
+excludes += [
+    'torch',
+    'torchvision',
+    'torchaudio',
+    'functorch',
+    'onnxruntime.transformers',  # machine_info 会 import torch，链的入口
 ]
 
 # ⚠️⚠️ 绝对不要再把 pywin32（win32api / win32com / win32con / win32gui /
