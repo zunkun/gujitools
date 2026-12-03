@@ -42,6 +42,9 @@ class DetailMixin(ImpositionBaseHost):
         拼版不是可执行步骤：执行/提交按钮整组隐藏，
         执行记录与检测统计也不适用。
         """
+        # 先按盘上成品回填「已合成签名」：侧车记录丢失/上次被中途打断时，
+        # 已是最新的页不该在下次版面改动时被整本重算（用户 2026-12-03）。
+        self._seed_composed_sigs_from_disk()
         self._refresh_imposition_view()
         view = getattr(self, "imposition_view", None)
         if view is not None and view.current_index() < 0 and view.pages():

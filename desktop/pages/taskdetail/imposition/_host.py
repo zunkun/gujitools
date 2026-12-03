@@ -86,6 +86,7 @@ class ImpositionBaseHost:
     imposition_has_pages: Callable[[], bool]
     print_source_dir: Callable[[], Any]
     _refresh_imposition_view: Callable[[], None]
+    _seed_composed_sigs_from_disk: Callable[[], None]
     _select_imposition_detail: Callable[[], None]
     _reset_imposition_state: Callable[[], None]
     _print_source_mark: Callable[[], tuple]

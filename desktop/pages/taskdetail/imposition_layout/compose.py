@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import os
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
@@ -173,6 +174,68 @@ class ComposeMixin(ImpositionLayoutHost):
             if (page_signature(page) or "") != recorded.get(index, "")
         ]
 
+    def _seed_composed_sigs_from_disk(self) -> None:
+        """侧车签名缺失时按盘上成品回填，避免「基线没了就把整本重算」。
+
+        判据（逐页独立）：成品文件存在，且它的 mtime **不早于**版面文档与该页
+        任何源图——说明这一页写出来之后，版面与源图都没再变过，成品就是当前
+        内容。只回填**没有记录**的页，不覆盖已有签名。
+
+        ⚠️ 这是**恢复**手段，不替代逐页签名记录：版面一改，文档 mtime 会新过
+        所有旧成品，这里自然什么都不回填，下次仍只重合成真变了的那几页。
+        ⚠️ 调用时机必须在**用户动手改版面之前**（进拼版详情时），否则文档
+        mtime 已经更新，回填判据必然落空。
+        """
+        if not self.task_id:
+            return
+        sigs_path = self._composed_sigs_path()
+        if sigs_path is None:
+            return
+        pages = self._imposition_pages()
+        if not pages:
+            return
+        recorded = self._composed_sigs(sigs_path)
+        if len(recorded) >= len(pages):
+            return
+        try:
+            doc_mtime = self.store.imposition_doc_path(
+                self.task_id, **self._imposition_scope()
+            ).stat().st_mtime_ns
+        except OSError:
+            return
+        from desktop.components.imposition.page_thumb import page_signature
+
+        out_dir = self._imposition_output_dir()
+        filled = False
+        for index, page in enumerate(pages):
+            if index in recorded:
+                continue
+            try:
+                product = product_path(out_dir, index, page)
+                product_mtime = product.stat().st_mtime_ns
+            except (OSError, TypeError, ValueError):
+                continue
+            if product_mtime < doc_mtime:
+                continue
+            fresh = True
+            for item in page.get("items") or []:
+                try:
+                    source_mtime = os.stat(
+                        str(item.get("file") or "")
+                    ).st_mtime_ns
+                except OSError:
+                    fresh = False
+                    break
+                if source_mtime > product_mtime:
+                    fresh = False
+                    break
+            if not fresh:
+                continue
+            recorded[index] = page_signature(page) or ""
+            filled = True
+        if filled:
+            _write_composed_sigs(Path(sigs_path), recorded)
+
     def _defer_compose_for_thumbs(self) -> bool:
         """可见页缩略图**批量**生成中 → 把这一轮合成往后挪，返回 True（已让路）。
 
@@ -296,10 +359,30 @@ class ComposeMixin(ImpositionLayoutHost):
                 connect_queued(
                     self, worker.failed, self._on_imposition_compose_failed, thread
                 ),
+                connect_queued(
+                    self, worker.page_written,
+                    self._on_imposition_page_written, thread,
+                ),
                 worker.finished.connect(thread.quit),
                 worker.failed.connect(thread.quit),
             ),
         )
+
+    def _on_imposition_page_written(self, index: int, signature: str) -> None:
+        """后台**每写完一页**就落该页签名：整轮被关程序/崩溃打断也不丢。
+
+        为什么必须逐页写（用户 2026-12-03「很早拼过的页这次又全量重算」）：
+        原来只在整轮 ``finished`` 时统一记签名，而整本合成要几十秒、又常被
+        关程序/崩溃打断——一次都没记上，下次改一页就又把整本判成过期。
+        """
+        sigs_path = getattr(self, "_imposition_compose_sigs_path", None)
+        if sigs_path is None:
+            return
+        sigs = self._composed_sigs(Path(sigs_path))
+        if sigs.get(int(index)) == signature:
+            return
+        sigs[int(index)] = signature
+        _write_composed_sigs(Path(sigs_path), sigs)
 
     def _record_composed_pages(self) -> None:
         """合成收尾：记下"这次重存了哪几页"、更新签名、通知第四步。

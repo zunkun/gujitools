@@ -39,11 +39,14 @@
 
 from __future__ import annotations
 
+from io import BytesIO
 from pathlib import Path
 from typing import Optional
 
 import numpy as np
 from PIL import Image
+
+from utils.file_utils import write_bytes_if_changed
 
 #: 「白底」判据：三通道都等于它才算白（去底输出与合成画布的白恒为 255，
 #: 不是"接近白"——见 utils.image_utils.apply_otsu_whole 的 np.full(..., 255)
@@ -132,17 +135,18 @@ def _save_gray_palette(
 
     image = Image.fromarray(index, "P")
     image.putpalette([int(v) for level in palette_levels for v in (level, level, level)])
-    image.save(
-        path,
-        format="PNG",
-        compress_level=compress_level,
-        **({"transparency": white_index} if has_white else {}),
-    )
+    if has_white:
+        data = _encode_png(image, compress_level, transparency_index=white_index)
+    else:
+        data = _encode_png(image, compress_level)
+    # 内容没变就不覆盖：保住旧 mtime，下游（拼版签名/缩略图/PDF source_mark）
+    # 才不会因为"重跑同样参数"整本被判过期（用户 2026-12-03）。
+    write_bytes_if_changed(path, data)
     return {
         "encoding": "P",
         "colors": n,
         "bits": _palette_bits(n),
-        "bytes": path.stat().st_size,
+        "bytes": len(data),
     }
 
 
@@ -155,15 +159,32 @@ def _save_rgba(rgb: np.ndarray, path: Path, compress_level: int) -> dict:
     )
     # np.where 而不是就地清零：透明像素的 RGB 必须是 255（见模块 docstring 约定 2）
     alpha = np.where(white, 0, 255).astype(np.uint8)
-    Image.fromarray(np.dstack([rgb, alpha]), "RGBA").save(
-        path, format="PNG", compress_level=compress_level
-    )
+    data = _encode_png(Image.fromarray(np.dstack([rgb, alpha]), "RGBA"), compress_level)
+    write_bytes_if_changed(path, data)
     return {
         "encoding": "RGBA",
         "colors": None,
         "bits": 32,
-        "bytes": path.stat().st_size,
+        "bytes": len(data),
     }
+
+
+def _encode_png(
+    image: Image.Image,
+    compress_level: int,
+    *,
+    transparency_index: Optional[int] = None,
+) -> bytes:
+    """把 PIL 图编码成 PNG 字节（先编码后比对，内容相同可整块不落盘）。"""
+    buffer = BytesIO()
+    if transparency_index is not None:
+        image.save(
+            buffer, format="PNG", compress_level=compress_level,
+            transparency=transparency_index,
+        )
+    else:
+        image.save(buffer, format="PNG", compress_level=compress_level)
+    return buffer.getvalue()
 
 
 def _palette_bits(colors: int) -> int:

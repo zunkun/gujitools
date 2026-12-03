@@ -24,6 +24,10 @@ class ImpositionComposeWorker(QObject):
     #: (输出目录, 写出的页数)
     finished = Signal(str, int)
     failed = Signal(str)
+    #: (0 基页号, 该页内容签名)：**每成功写出一页就发一次**。
+    #: 宿主据此立刻落侧车签名，整轮被关程序/崩溃打断时已写页不必重跑
+    #: （用户 2026-12-03：很早拼过的书，新会话改一页却把整本重算）。
+    page_written = Signal(int, str)
 
     def __init__(self, doc: dict, out_dir, suffix_for=None, only=None):
         """doc 为拼版文档；out_dir 为目标目录（stages/imposition）。
@@ -53,6 +57,12 @@ class ImpositionComposeWorker(QObject):
         """
         self._cancelled = True
 
+    def _on_page_written(self, index: int, page: dict) -> None:
+        """compose_doc 每写完一页的回调：带签名发回主线程（不在这里碰磁盘）。"""
+        from desktop.components.imposition.page_thumb import page_signature
+
+        self.page_written.emit(int(index), page_signature(page) or "")
+
     @Slot()
     def run(self) -> None:
         """合成给定的拼版页；失败只报 failed，由宿主提示并落日志。"""
@@ -62,6 +72,7 @@ class ImpositionComposeWorker(QObject):
             written = compose_doc(
                 self.doc, self.out_dir, suffix_for=self.suffix_for,
                 only=self.only, should_stop=lambda: self._cancelled,
+                on_written=self._on_page_written,
             )
             self.finished.emit(str(self.out_dir), len(written))
         except Exception as exc:  # noqa: BLE001 - 兜底：别让线程静默死掉

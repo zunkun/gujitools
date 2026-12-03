@@ -4,7 +4,7 @@
 
 通用工具函数：几何、排序、图像 IO、PDF、YOLO
 
-覆盖 45 个模块、37 个公开类、278 个公开函数/方法（生成于 2026-12-03）。
+覆盖 45 个模块、37 个公开类、280 个公开函数/方法（生成于 2026-12-04）。
 
 > 生成命令：`python tools/gen_api_docs.py`。签名与说明均直接取自源码，表格中标注 _—_ 表示该符号尚未编写 docstring。
 
@@ -19,11 +19,11 @@
 | [`utils.color_utils`](#utilscolor_utils) | 0 | 2 |
 | [`utils.compact_png`](#utilscompact_png) | 0 | 3 |
 | [`utils.crash_dump`](#utilscrash_dump) | 0 | 1 |
-| [`utils.crash_log`](#utilscrash_log) | 1 | 15 |
+| [`utils.crash_log`](#utilscrash_log) | 1 | 16 |
 | [`utils.data_package`](#utilsdata_package) | 1 | 24 |
 | [`utils.download`](#utilsdownload) | 1 | 1 |
 | [`utils.exif_clean`](#utilsexif_clean) | 0 | 2 |
-| [`utils.file_utils`](#utilsfile_utils) | 0 | 5 |
+| [`utils.file_utils`](#utilsfile_utils) | 0 | 6 |
 | [`utils.font_scan`](#utilsfont_scan) | 0 | 9 |
 | [`utils.font_setup`](#utilsfont_setup) | 3 | 11 |
 | [`utils.fonts`](#utilsfonts) | 1 | 13 |
@@ -1092,6 +1092,7 @@ pHYs，而 ``rembg/*.png`` 有）。
 
 | 函数 | 说明 |
 | --- | --- |
+| `app_version() -> str` | 软件版本（``config.VERSION``）；取不到就 ``unknown``。 |
 | `install(directory: str \| Path \| None=None, name: str='crash.log') -> Path \| None` | 装好三条证据链，返回日志路径（装不上返回 ``None``，**绝不抛**）。 |
 | `log(text: str) -> None` | 写一行带时间戳与线程名的日志（没装就静默丢弃，绝不抛）。 |
 | `breadcrumb(text: str) -> None` | 记一条「做了什么」。保持短、可 grep：统一前缀 ``[crumb]``。 |
@@ -1102,6 +1103,14 @@ pHYs，而 ``rembg/*.png`` 有）。
 | `path() -> Path \| None` | 当前日志文件（没装为 ``None``）。 |
 | `installed() -> bool` | — |
 | `uninstall() -> None` | 关掉取证（只有自测会用；正常进程跑到死为止）。 |
+
+#### `app_version() -> str`
+
+软件版本（``config.VERSION``）；取不到就 ``unknown``。
+
+取证的**每次进程启动**都要能对上版本：用户升级后同一份 ``crash.log``
+会接着追加，只有每段开头的版本号才分得清"这次崩溃是哪个版本跑的"。
+⚠️ 本函数绝不许抛（``config`` 缺失/被裁剪也要能装日志）。
 
 #### `install(directory: str | Path | None=None, name: str='crash.log') -> Path | None`
 
@@ -1504,6 +1513,7 @@ sha256（不符就删掉、报错、**不切换**）→ 写 sidecar（= 启用�
 | `is_valid_image_size(path: Path, min_size: int=100) -> bool` | 校验文件大小是否大于最小阈值。 |
 | `replace_with_retry(source, target, attempts: int=6, delay: float=0.05) -> None` | `os.replace`，但在 Windows 上**短暂重试**。 |
 | `write_bytes_atomic(path, data: bytes) -> None` | 原子写字节：先写同目录临时文件，再替换到目标名。 |
+| `write_bytes_if_changed(path, data: bytes) -> bool` | 写字节；**内容与现有文件完全相同就不落盘**（保留旧文件与其 mtime）。 |
 
 #### `collect_image_files(input_path: Path, is_file: bool) -> List[Path]`
 
@@ -1565,6 +1575,20 @@ sha256（不符就删掉、报错、**不切换**）→ 写 sidecar（= 启用�
 损坏图，而且**没有任何自愈路径**（因为判断"要不要重渲"时看的就是 mtime）。
 原子写则保证目标名下要么不存在、要么是完整内容；被 kill 时只留一个
 `.part`（不匹配 `*.jpg`，也不会被当成缓存命中）。
+
+#### `write_bytes_if_changed(path, data: bytes) -> bool`
+
+写字节；**内容与现有文件完全相同就不落盘**（保留旧文件与其 mtime）。
+
+为什么要有这个（用户 2026-12-03）
+    ``stages/`` 下的产物是「同名覆盖」的，而下游的新鲜度判据都看
+    mtime/大小：拼版逐页签名（``page_thumb.page_signature``）、第四步
+    缩略图缓存、PDF 的 ``source_mark``（``files.dir_content_signature``）。
+    重跑同样的参数时产物逐字节一致，却把 mtime 全刷新 ⇒ 下游整本被判
+    过期、白重算一遍（用户看到的「改一页、整本风扇狂转」就是这个链条）。
+
+返回:
+    True = 真的写了（内容有变化或原本不存在）；False = 内容相同，跳过。
 
 ---
 

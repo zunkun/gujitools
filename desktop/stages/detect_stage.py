@@ -362,7 +362,7 @@ def run_detect_submit_stage(config: dict) -> int:
         from desktop.services.print_plan import plan_submit_job
         from desktop.stages.rembg_stage import _qimage_rgb_array
         from desktop.workers.preview_worker import compose_region_output
-        from utils.file_utils import replace_with_retry
+        from utils.file_utils import write_bytes_if_changed
 
         # ---- 阶段一（主线程）：预计算每页的输出文件名 --------------------
         jobs: list[dict] = []
@@ -374,15 +374,22 @@ def run_detect_submit_stage(config: dict) -> int:
         total = sum(len(j["names"]) for j in jobs)  # 输出**张数**
 
         def _save(image, dst: Path) -> None:
-            """JPEG q95 落盘（4:4:4）；原子写避免下游读到半截图。"""
-            tmp = dst.with_name(dst.name + ".tmp")
+            """JPEG q95 落盘（4:4:4）；内容相同不覆盖（保旧 mtime）。
+
+            ⚠️ 先编码到内存再比对：重跑「提交」且框没变时，裁图字节一致，
+            不该刷新 mtime——否则去底色/拼版/PDF 会把整本判过期（用户
+            2026-12-03）。原子写的理由不变（下游不能读到半截图）。
+            """
+            from io import BytesIO
+
+            buffer = BytesIO()
             Image.fromarray(_qimage_rgb_array(image), "RGB").save(
-                tmp, "JPEG",
+                buffer, "JPEG",
                 quality=SUBMIT_JPEG_QUALITY,
                 subsampling=0,
                 dpi=(300, 300),
             )
-            replace_with_retry(tmp, dst)
+            write_bytes_if_changed(dst, buffer.getvalue())
 
         # ---- 阶段二（线程池）：并行 读图 → 逐框裁剪合成 → 写 JPG ----------
         # ⚠️ emit 只在主线程调（worker 线程往 stdout 写 JSON 行会交错）。

@@ -42,7 +42,7 @@ from utils.rembg_algorithms import (
 )
 from desktop.stages.events import emit
 from desktop.utils.files import THUMBNAIL_EDGE
-from utils.file_utils import write_bytes_atomic
+from utils.file_utils import write_bytes_if_changed
 
 #: 并行 worker 数。瓶颈在 **PNG 编码**（与旧提交阶段同一份实测：单张
 #: 6000×5475 约 0.65s，占整页 85%；4 线程实测 3.47×）。每个 worker 同时持有
@@ -163,7 +163,8 @@ def _save_thumb(rgb, name: str, thumb_dir: Path) -> None:
         small.thumbnail((THUMBNAIL_EDGE, THUMBNAIL_EDGE))
         buf = BytesIO()
         small.save(buf, format="JPEG", quality=80)
-        write_bytes_atomic(thumb_dir / f"{name}.jpg", buf.getvalue())
+        # 内容相同不覆盖（保旧 mtime）：重跑同参数时第四步缩略图缓存不该整本失效。
+        write_bytes_if_changed(thumb_dir / f"{name}.jpg", buf.getvalue())
     except Exception:  # noqa: BLE001 - 加速件不许拖垮主流程
         pass
 
@@ -212,7 +213,11 @@ def run_rembg_stage(config: dict) -> int:
         # 第四步缩略图缓存（与 ``store.rembg_thumbnails_dir`` 同一布局：
         # ``<task>/thumbnails/print[~<节点>]``）。worker 拿不到 store，按任务
         # 目录布局 + **产物目录名里的节点后缀**推导——同一步骤多个节点时各自的
-        # 缩略图不许互相覆盖。本次是整目录重建，旧缩略图一并作废。
+        # 缩略图不许互相覆盖。
+        #
+        # ⚠️ 不再「整目录删掉重建」（用户 2026-12-03）：逐页写、内容相同不覆盖，
+        #    跑完只清扫**已不存在的页**的缩略图。这样重跑时没变的页保旧 mtime，
+        #    下游不会被整本判过期；中途中断也不会把整本缩略图丢光。
         from desktop.steps.ports import node_scope_from_output_dir
 
         thumb_dir = (
@@ -220,7 +225,6 @@ def run_rembg_stage(config: dict) -> int:
             / "thumbnails"
             / f"print{node_scope_from_output_dir(out_dir.name)}"
         )
-        shutil.rmtree(thumb_dir, ignore_errors=True)
         thumb_dir.mkdir(parents=True, exist_ok=True)
 
         params = _rembg_params(args)
@@ -422,6 +426,15 @@ def run_rembg_stage(config: dict) -> int:
             cv2.setNumThreads(prev_threads)
         for message in errors:
             emit({"type": "log", **context, "message": message})
+        # 只清扫「这次已经不存在的页」的缩略图：还在的页不论本次成功与否都保留
+        # （失败页的旧成品没被重写，旧缩略图与之仍一致，删了反而要重算）。
+        expected_thumbs = {f"{item.stem}.jpg" for item in files}
+        try:
+            for orphan in thumb_dir.glob("*.jpg"):
+                if orphan.name not in expected_thumbs:
+                    orphan.unlink()
+        except OSError:
+            pass  # 清扫失败只是缓存不干净，不影响本次产物
         # 每页用了哪种算法：任务根目录的侧车文件（执行记录的一部分）。
         _write_methods(out_dir, methods)
         emit({"type": "progress", **context, "done": total, "total": total})

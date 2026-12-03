@@ -46,6 +46,21 @@ _prev_excepthook = None
 _prev_thread_hook = None
 
 
+def app_version() -> str:
+    """软件版本（``config.VERSION``）；取不到就 ``unknown``。
+
+    取证的**每次进程启动**都要能对上版本：用户升级后同一份 ``crash.log``
+    会接着追加，只有每段开头的版本号才分得清"这次崩溃是哪个版本跑的"。
+    ⚠️ 本函数绝不许抛（``config`` 缺失/被裁剪也要能装日志）。
+    """
+    try:
+        from config import VERSION
+
+        return str(VERSION)
+    except Exception:  # noqa: BLE001 - 取证设施不许因为读版本失败而罢工
+        return "unknown"
+
+
 def _stamp() -> str:
     """``HH:MM:SS.mmm``：日志按「同一天」看就够了，不加日期省宽度。"""
     now = time.time()
@@ -152,7 +167,8 @@ def install(directory: str | Path | None = None, name: str = "crash.log") -> Pat
         if _prev_thread_hook is not None:
             threading.excepthook = _thread_hook
 
-        log(f"==== 崩溃日志开始（pid={os.getpid()}，py={sys.version.split()[0]}）")
+        log(f"==== 崩溃日志开始（pid={os.getpid()}，py={sys.version.split()[0]}，"
+            f"版本={app_version()}）")
         return target
 
 

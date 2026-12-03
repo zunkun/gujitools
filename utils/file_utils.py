@@ -138,3 +138,28 @@ def write_bytes_atomic(path, data: bytes) -> None:
         handle.flush()
         _os.fsync(handle.fileno())
     replace_with_retry(tmp, target)
+
+
+def write_bytes_if_changed(path, data: bytes) -> bool:
+    """写字节；**内容与现有文件完全相同就不落盘**（保留旧文件与其 mtime）。
+
+    为什么要有这个（用户 2026-12-03）
+        ``stages/`` 下的产物是「同名覆盖」的，而下游的新鲜度判据都看
+        mtime/大小：拼版逐页签名（``page_thumb.page_signature``）、第四步
+        缩略图缓存、PDF 的 ``source_mark``（``files.dir_content_signature``）。
+        重跑同样的参数时产物逐字节一致，却把 mtime 全刷新 ⇒ 下游整本被判
+        过期、白重算一遍（用户看到的「改一页、整本风扇狂转」就是这个链条）。
+
+    返回:
+        True = 真的写了（内容有变化或原本不存在）；False = 内容相同，跳过。
+    """
+    target = Path(path)
+    try:
+        if target.is_file():
+            if target.stat().st_size == len(data) and target.read_bytes() == data:
+                return False
+    except OSError:
+        # 读不到就按"没有/不可比"处理，照常写（不能因为读失败把产物漏掉）
+        pass
+    write_bytes_atomic(target, data)
+    return True

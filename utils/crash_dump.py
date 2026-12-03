@@ -331,8 +331,15 @@ def _on_exception(exc_ptr) -> int:  # noqa: ANN001 - Windows 过滤器签名
         except OSError:
             pass
 
+        try:
+            from utils.crash_log import app_version
+
+            version_text = app_version()
+        except Exception:  # noqa: BLE001 - 取证自己不许抛
+            version_text = "unknown"
         lines = [
             f"时间：{time.strftime('%Y-%m-%d %H:%M:%S')}",
+            f"版本：{version_text}",
             f"进程：pid={os.getpid()}  exe={sys.executable}",
             f"异常：0x{code:08x}（{_explain(code)}）",
             f"出错地址：{_where(modules, fault)}  rip={_where(modules, rip)}",

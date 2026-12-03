@@ -79,6 +79,10 @@ def _run(ctx) -> None:
     crash_log.log("selftest 普通日志")
     text = _read(log_file)
     ok("面包屑带固定前缀写入", "[crumb] selftest 面包屑" in text)
+    from config import VERSION
+
+    ok("日志开头带软件版本（升级后同一份日志可区分版本）",
+       f"版本={VERSION}" in text, text.splitlines()[0] if text else "<空>")
     ok("行首带时间戳与线程名", "selftest 普通日志" in text and "MainThread" in text)
 
     # ---------------- 2. 两条 excepthook ----------------

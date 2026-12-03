@@ -12,7 +12,7 @@ from utils.pdf_extract.constants import (
     QUICK_SOURCE_EXTS,
 )
 from utils.pdf_extract.render import _save_pil
-from utils.file_utils import write_bytes_atomic
+from utils.file_utils import write_bytes_if_changed
 
 
 def _page_scan_block_reason(page):
@@ -152,7 +152,10 @@ def _save_embedded_image(info, out_dir: str, page_idx: int, ext: str,
         #    里的图方向各不相同，成品整本倒置、拼版左右身份互换。
         #    ``strip_orientation`` 只做字节级段搬移（不解码像素），没有标签时
         #    原样返回入参，"零解码零重编码"契约不变。见 :mod:`utils.exif_clean`。
-        write_bytes_atomic(img_path, strip_orientation(info["image"]))
+        data = strip_orientation(info["image"])
+        # 内容相同不落盘：重跑同一份 PDF 时页面字节一致，保旧 mtime 才不会把
+        # 下游（去底色/拼版签名/PDF source_mark）整本判过期（用户 2026-12-03）。
+        write_bytes_if_changed(img_path, data)
         # 尺寸＝落盘像素尺寸：标签已剥，不再按 EXIF 换算（否则框坐标基准会错）
         return img_path, int(info["width"]), int(info["height"])
 

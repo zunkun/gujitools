@@ -4,7 +4,7 @@
 
 桌面端：GUI 主进程、worker 子进程、存储、界面系统
 
-覆盖 376 个模块、327 个公开类、1654 个公开函数/方法（生成于 2026-12-03）。
+覆盖 376 个模块、327 个公开类、1654 个公开函数/方法（生成于 2026-12-04）。
 
 > 生成命令：`python tools/gen_api_docs.py`。签名与说明均直接取自源码，表格中标注 _—_ 表示该符号尚未编写 docstring。
 
@@ -9513,7 +9513,7 @@ label 记身份，而下游文件名可能跨版本不一致（计划无后缀�
 | 名称 | 值 |
 | --- | --- |
 | COMPOSED_SIGS_SUFFIX | `".composed.json"` |
-| COMPOSE_DEBOUNCE_MS | `0` |
+| COMPOSE_DEBOUNCE_MS | `150` |
 | EDIT_COMMIT_DEBOUNCE_MS | `250` |
 | THUMB_REFRESH_DEBOUNCE_MS | `2000` |
 | PRINT_WAIT_POLL_MS | `100` |
@@ -11703,7 +11703,7 @@ YOLO 预热 → 字体扫描，同一时刻只跑一件。
 | `page_bounds(page: dict) -> tuple[float, float, float, float]` | 一页的**内容范围**：所有图外接框的并集（用户说的「图片的四个区域」）。 |
 | `compose_page(page: dict, background=TRANSPARENT_BACKGROUND)` | 一页拼版 → PIL **RGBA** 图：所有图外接框的紧裁。 |
 | `flatten_onto_background(source, target, background=WHITE_BACKGROUND) -> None` | 把一张图片（可能带透明）压到指定底色上，原子写出 PNG 到 ``target``。 |
-| `compose_doc(doc: dict, dest_dir, report=None, background=TRANSPARENT_BACKGROUND, suffix_for=None, only=None, should_stop=None) -> list[Path]` | 把拼版文档落成 ``dest_dir/0001.png`` …（列表顺序即页序）。 |
+| `compose_doc(doc: dict, dest_dir, report=None, background=TRANSPARENT_BACKGROUND, suffix_for=None, only=None, should_stop=None, on_written=None) -> list[Path]` | 把拼版文档落成 ``dest_dir/0001.png`` …（列表顺序即页序）。 |
 
 #### `page_bounds(page: dict) -> tuple[float, float, float, float]`
 
@@ -11727,6 +11727,11 @@ PDF 侧 ``functions/print._load_image`` 压平到白纸；编辑器/预览按 RG
 要**不透明**成品（独立拼图页「导出成品」，2026-10-13 用户）就显式传
 :data:`WHITE_BACKGROUND`——任务流程的默认值不变。
 
+⚠️ 只做**真正需要的步骤**（用户 2026-12-03「一次只执行该执行的步骤」）：
+尺寸没变就不做 LANCZOS 缩放、角度为 0 就不旋转、没发生几何变换就不做
+二值阈值化（源图 alpha 本来就只有 0/255），没有透明通道的源图不裁透明边、
+也不走 alpha 合成（直接 ``paste``）。输出与逐步全做**逐像素一致**。
+
 参数:
     page: 版面页字典（``normalize_page`` 过的口径）。
     background: 画布底色 RGBA 四元组；透明底 :data:`TRANSPARENT_BACKGROUND`
@@ -11746,7 +11751,7 @@ PDF 侧 ``functions/print._load_image`` 压平到白纸；编辑器/预览按 RG
     target: 输出 PNG 路径（原子写，见 :func:`_save_page_atomic`）。
     background: 底色 RGBA 四元组，与 :func:`compose_page` 同一口径。
 
-#### `compose_doc(doc: dict, dest_dir, report=None, background=TRANSPARENT_BACKGROUND, suffix_for=None, only=None, should_stop=None) -> list[Path]`
+#### `compose_doc(doc: dict, dest_dir, report=None, background=TRANSPARENT_BACKGROUND, suffix_for=None, only=None, should_stop=None, on_written=None) -> list[Path]`
 
 把拼版文档落成 ``dest_dir/0001.png`` …（列表顺序即页序）。
 
@@ -11794,6 +11799,12 @@ PDF 侧 ``functions/print._load_image`` 压平到白纸；编辑器/预览按 RG
 默认透明底（任务流程：PDF 侧压平白纸、编辑器要透明）；独立拼图页
 「导出成品」显式传 :data:`WHITE_BACKGROUND`（2026-10-13 用户：singletask
 导出的 PNG 就是交付物，不要透明底）。
+
+``on_written``（可选）：``(index, page) -> None``，**每成功写出一页就调一次**。
+任务流程拿它把该页的内容签名立刻记进侧车文件：整轮若被关程序/崩溃打断，
+已写出的页下次不必重跑（2026-12-03 用户报「很早拼过的页这次又全部重算」）。
+⚠️ 与 ``report`` 一样在 :data:`_COMPOSE_LOCK` 内调用：只许发信号/写小文件，
+    不许重入本模块（再调 ``compose_doc`` 会死锁）。
 
 ---
 

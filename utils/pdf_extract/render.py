@@ -24,14 +24,25 @@ def report_image_size(img_path, width: int, height: int, reporter=None) -> None:
 
 
 def _save_pil(img, img_path: str, ext: str):
-    """按目标格式保存 PIL 图。参数与整页渲染路径保持一致（避免两种模式质量不同）。"""
+    """按目标格式保存 PIL 图。参数与整页渲染路径保持一致（避免两种模式质量不同）。
+
+    ⚠️ 先编码到内存再**内容相同不落盘**（``write_bytes_if_changed``）：重跑提取
+    且参数未变时，页面逐字节一致，不该刷新 mtime——否则下游（去底色/拼版签名/
+    PDF source_mark）会被整本判过期（用户 2026-12-03）。
+    """
+    from io import BytesIO
+
+    from utils.file_utils import write_bytes_if_changed
+
+    buffer = BytesIO()
     if ext.lower() == "jpg":
         # JPG 不支持透明通道
         if img.mode in ("RGBA", "P"):
             img = img.convert("RGB")
-        img.save(img_path, "JPEG", quality=95, subsampling=0)
+        img.save(buffer, "JPEG", quality=95, subsampling=0)
     else:
-        img.save(img_path, ext.upper())
+        img.save(buffer, ext.upper())
+    write_bytes_if_changed(img_path, buffer.getvalue())
     return img
 
 
