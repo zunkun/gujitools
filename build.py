@@ -306,6 +306,10 @@ def ensure_build_environment(project_root):
     print(f"切换到 Conda 环境: {BUILD_ENV_NAME}")
     child_environment = os.environ.copy()
     child_environment["GUJI_BUILD_ENV_READY"] = "1"
+    # ⚠️ 重跑的是**当前执行的脚本**（sys.argv[0]），不是写死的 build.py：
+    #    build_nuitka.py 复用本函数时，重跑仍须是它自己，否则 Nuitka 方案
+    #    会被偷换成 PyInstaller 构建。
+    script = Path(sys.argv[0]).resolve()
     result = subprocess.run(
         [
             conda_exe,
@@ -314,7 +318,7 @@ def ensure_build_environment(project_root):
             "-n",
             BUILD_ENV_NAME,
             "python",
-            str(Path(__file__).resolve()),
+            str(script),
             *sys.argv[1:],
         ],
         cwd=str(project_root),
@@ -595,13 +599,23 @@ def prune_bloat(dist_dir):
     只删“加载路径上用不到”的东西：视频编解码、软件 OpenGL 回退、QML/PDF
     运行库、其它语言翻译、Pillow 的 AVIF 插件等。删错会导致 import 失败或界面
     异常，因此这里逐个文件/目录显式列出；仅对**文件名随版本变化**的少量项
-    （cv2 的 ffmpeg dll、Qt 的 Quick/Qml 系列）用受限 glob。
+    （Qt 的 Quick/Qml 系列）用受限 glob。
+
+    布局：PyInstaller 是 ``dist/guji/_internal/``，Nuitka standalone 没有这一层
+    （一切平铺在 ``.dist/`` 下），这里两者都兼容。
+
+    ⚠️ cv2 的视频编解码库**只有 Windows 能删**：Windows 上它是
+    ``opencv_videoio_ffmpeg*.dll``，由 videoio 在运行期按需加载（卸掉不影响
+    import）；Linux 上 ``libavcodec/libavformat/...`` 是 ``cv2.abi3.so`` 的
+    **NEEDED 直接依赖**（readelf 可证），删了 import cv2 直接失败，只能保留。
     """
     if not dist_dir.is_dir():
         print("⚠️ 未找到输出目录，跳过瘦身")
         return 0
 
     internal = dist_dir / "_internal"
+    if not internal.is_dir():
+        internal = dist_dir
     MB = 1024 * 1024
     removed_files = 0
 
@@ -627,45 +641,99 @@ def prune_bloat(dist_dir):
         add_glob(
             internal / "cv2",
             "opencv_videoio_ffmpeg*_64.dll",
-            "cv2 视频编解码（项目只用 imread/imwrite 等图像 API）",
+            "cv2 视频编解码（运行期按需加载，项目只用 imread/imwrite 等图像 API）",
         )
 
-    pyside = internal / "PySide6"
-    if pyside.is_dir():
+    # PySide6 可能落在多处（多种构建形态都扫，glob 不匹配就自然跳过）：
+    # - PyInstaller：``_internal/PySide6/``（Qt 库 Windows 平铺在根、Linux 在
+    #   ``_guji_vendor/PySide6/Qt/lib/``——Linux 上 PyInstaller 保留了 vendor
+    #   目录的相对布局）；
+    # - Nuitka standalone：``<dist>/PySide6/`` 或独立的 ``<dist>/Qt/``。
+    pyside_roots = [
+        root
+        for root in (
+            internal / "PySide6",
+            internal / "_guji_vendor" / "PySide6",
+            internal / "Qt",
+        )
+        if root.is_dir()
+    ]
+    for pyside in pyside_roots:
         # 界面全部是 QtWidgets，不用 QML；打印预览走 QtPrintSupport，不用 QtPdf。
-        # 这些 DLL 是被 Qt 插件（虚拟键盘、qpdf 图片格式）作为依赖拉进来的，
+        # 这些库是被 Qt 插件（虚拟键盘、qpdf 图片格式）作为依赖拉进来的，
         # 插件本体一并清掉（否则 Qt 仍可能在启动时加载）。
+        # Windows 布局：Qt6*.dll 平铺在 PySide6/ 根；Linux 布局：libQt6*.so*
+        # 在 PySide6/Qt/lib/。两组 glob 在另一平台不匹配、无副作用。
         for pattern, reason in (
             ("Qt6Quick*.dll", "QML Quick 运行库（界面不用 QML）"),
             ("Qt6Qml*.dll", "QML 运行库（界面不用 QML）"),
             ("Qt6Pdf*.dll", "Qt PDF（打印预览走 QtPrintSupport）"),
             ("Qt6VirtualKeyboard*.dll", "虚拟键盘运行库（桌面端不需要）"),
+            ("Qt/lib/libQt6Quick.so*", "QML Quick 运行库（界面不用 QML）"),
+            ("Qt/lib/libQt6Qml*.so*", "QML 运行库（界面不用 QML）"),
+            ("Qt/lib/libQt6Pdf.so*", "Qt PDF（打印预览走 QtPrintSupport）"),
+            ("Qt/lib/libQt6VirtualKeyboard*.so*", "虚拟键盘运行库（桌面端不需要）"),
         ):
             add_glob(pyside, pattern, reason)
+    # 插件目录也有两种形态：Windows ``PySide6/plugins/``、
+    # Linux ``PySide6/Qt/plugins/``（或 vendor/Qt 布局下的 ``Qt/plugins/``）。
+    plugin_roots = [
+        root / sub
+        for root in pyside_roots
+        for sub in ("plugins", "Qt/plugins")
+    ]
+    plugin_roots.append(internal / "plugins")
+    plugin_roots = [path for path in plugin_roots if path.is_dir()]
+    for plugins in plugin_roots:
+        if IS_WINDOWS:
+            # Windows 没有 ibus/compose，整个目录都是虚拟键盘相关，可整删。
+            # ⚠️ Linux 绝不能整删 platforminputcontexts：ibus（中文输入法）、
+            #    compose（死键）插件在里面，删了 GUI 里没法打中文——只删
+            #    虚拟键盘单个插件（见下方 else 分支）。
+            add_glob(
+                plugins / "platforminputcontexts", "*.dll",
+                "虚拟键盘插件（桌面端不需要）",
+            )
+        else:
+            add_glob(
+                plugins / "platforminputcontexts",
+                "libqtvirtualkeyboardplugin*",
+                "虚拟键盘插件（桌面端不需要；ibus/compose 必须保留）",
+            )
         add_glob(
-            pyside / "plugins" / "platforminputcontexts", "*.dll",
-            "虚拟键盘插件（桌面端不需要）",
-        )
-        add_glob(
-            pyside / "plugins" / "imageformats", "qpdf*.dll",
+            plugins / "imageformats", "qpdf*.dll",
             "Qt PDF 图片格式插件（项目不读 PDF 图片流）",
         )
         add_glob(
-            pyside / "plugins" / "platforms", "qdirect2d.dll",
+            plugins / "imageformats", "libqpdf.so*",
+            "Qt PDF 图片格式插件（项目不读 PDF 图片流）",
+        )
+        add_glob(
+            plugins / "platforms", "qdirect2d.dll",
             "Qt Direct2D 平台插件（默认使用 qwindows）",
         )
-        # 只保留中文翻译；其它语言每个几百 KB，合计约 6MB
-        translations = pyside / "translations"
+
+    # 只保留中文翻译；其它语言每个几百 KB，合计约 6MB。
+    # 翻译目录随构建形态变化：Windows ``PySide6/translations/``、
+    # Linux ``PySide6/Qt/translations/``、Nuitka 可能是独立 ``Qt/``。
+    translation_roots = [root / "translations" for root in pyside_roots]
+    translation_roots += [root / "Qt" / "translations" for root in pyside_roots]
+    translation_roots.append(internal / "translations")
+    for translations in translation_roots:
         if translations.is_dir():
             for qm in sorted(translations.glob("*.qm")):
                 if "_zh_CN" not in qm.name and "_zh_TW" not in qm.name:
                     targets.append((qm, "Qt 非中文翻译（界面为中文）"))
 
-    # Pillow 的 AVIF 插件约 7.5MB；项目支持的图片格式里没有 AVIF
-    add_glob(
-        internal / "PIL", "_avif*.pyd",
-        "Pillow AVIF 插件（项目不支持 AVIF）",
-    )
+    # Pillow 的 AVIF 插件约 7.5MB；项目支持的图片格式里没有 AVIF。
+    # 扩展名随平台变（Windows .pyd / Linux .so），libavif 是它独占的伴随库。
+    add_glob(internal / "PIL", "_avif*.pyd", "Pillow AVIF 插件（项目不支持 AVIF）")
+    add_glob(internal / "PIL", "_avif*.so", "Pillow AVIF 插件（项目不支持 AVIF）")
+    if (internal / "PIL").is_dir():
+        add_glob(
+            internal / "pillow.libs", "libavif*",
+            "Pillow AVIF 插件的伴随解码库（项目不支持 AVIF）",
+        )
 
     saved = 0
     # 待删文件先 rename 进暂存夹（同盘、秒级），最后对暂存夹删一把就完事——

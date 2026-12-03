@@ -655,18 +655,23 @@ def project_root() -> Path:
 
 
 def package_dir() -> Path:
-    """`desktop` 包目录（源码与 PyInstaller 打包两种模式下都可用）。
+    """`desktop` 包目录（源码与打包后都可用）。
 
-    打包后 `desktop` 作为 PYZ 内的字节码存档存在，磁盘上没有真正的
-    ``desktop/static/icon.png``；数据文件由 spec 的 ``datas`` 额外落到
-    ``_internal/desktop/``，因此 frozen 下直接指向 ``sys._MEIPASS``。
+    - PyInstaller：`desktop` 作为 PYZ 字节码存档存在，磁盘上没有真正的
+      ``desktop/static/icon.png``；数据文件由 spec 的 ``datas`` 落到
+      ``_internal/desktop/``，用 ``sys._MEIPASS`` 定位。
+    - Nuitka standalone：`desktop` 包以编译产物形式保留目录结构
+      （``<dist>/desktop/``），``__file__`` 就在里面，与源码模式同一算法。
     """
     import sys
 
     if getattr(sys, "frozen", False):
         # ``_MEIPASS`` 是 PyInstaller 运行时注入的临时解包目录，类型存根里没有，
         # 故走 getattr（缺省空串：只在 frozen 分支取用，那里它一定存在）。
-        return Path(getattr(sys, "_MEIPASS", "")) / "desktop"
+        # Nuitka standalone 不注入 _MEIPASS，落回 ``__file__``。
+        meipass = getattr(sys, "_MEIPASS", "")
+        if meipass:
+            return Path(meipass) / "desktop"
     return Path(__file__).resolve().parents[1]
 
 

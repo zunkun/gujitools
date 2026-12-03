@@ -4,7 +4,7 @@
 
 命令行入口层：参数解析、子命令调度
 
-覆盖 3 个模块、2 个公开类、8 个公开函数/方法（生成于 2026-12-04）。
+覆盖 4 个模块、2 个公开类、9 个公开函数/方法（生成于 2026-12-04）。
 
 > 生成命令：`python tools/gen_api_docs.py`。签名与说明均直接取自源码，表格中标注 _—_ 表示该符号尚未编写 docstring。
 
@@ -15,6 +15,7 @@
 | [`cli.__main__`](#cli__main__) | 0 | 3 |
 | [`cli.cli_args`](#clicli_args) | 1 | 3 |
 | [`cli.config_io`](#cliconfig_io) | 1 | 2 |
+| [`cli.entry`](#clientry) | 0 | 1 |
 
 ---
 
@@ -149,5 +150,25 @@ YAML 配置读取：把从 `cli.py` 抽出的配置解析逻辑集中于此。
 读取指定命令的 YAML 配置块，过滤 None 值。
 
 配置缺失时抛 ConfigError，由调用方决定退出方式。
+
+---
+
+## `cli.entry`
+
+源码：[`cli/entry.py`](../../cli/entry.py)
+
+CLI 入口的路由实现体。
+
+⚠️ 从顶层 ``cli.py`` 迁入：``cli.py`` 与 ``cli/`` 包同名，Python 解析 ``import cli``
+永远得到**常规包**（见 ``cli/__init__.py`` 说明），所以 cli.py 的 main() 在打包后
+无法被其它编译模块按名导入。Nuitka 打包的统一入口（``nuitka_entry.py``）因此
+改从 ``cli.entry`` 导入；``cli.py`` 保留为薄壳，源码运行（``python cli.py``）
+行为不变。
+
+### 模块函数
+
+| 函数 | 说明 |
+| --- | --- |
+| `main() -> None` | 程序主入口：注册信号处理并委托给 CLI 层。 |
 
 ---

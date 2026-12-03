@@ -4,7 +4,7 @@
 
 桌面端：GUI 主进程、worker 子进程、存储、界面系统
 
-覆盖 376 个模块、327 个公开类、1654 个公开函数/方法（生成于 2026-12-04）。
+覆盖 377 个模块、327 个公开类、1655 个公开函数/方法（生成于 2026-12-04）。
 
 > 生成命令：`python tools/gen_api_docs.py`。签名与说明均直接取自源码，表格中标注 _—_ 表示该符号尚未编写 docstring。
 
@@ -142,6 +142,7 @@
 | [`desktop.components.viewers.thumb_strip`](#desktopcomponentsviewersthumb_strip) | 1 | 23 |
 | [`desktop.components.viewers.thumbs_loader`](#desktopcomponentsviewersthumbs_loader) | 1 | 1 |
 | [`desktop.components.yolo_export_dialog`](#desktopcomponentsyolo_export_dialog) | 1 | 6 |
+| [`desktop.entry`](#desktopentry) | 0 | 1 |
 | [`desktop.modules`](#desktopmodules) | 1 | 1 |
 | [`desktop.modules.base`](#desktopmodulesbase) | 2 | 24 |
 | [`desktop.modules.detect.page`](#desktopmodulesdetectpage) | 1 | 0 |
@@ -7756,6 +7757,35 @@ sizeHint（高 182），真实缩略图一到就按比例改小（宽页只剩 ~
 
 ⚠️ 校验放在 ``on_ok`` 里（而不是"关完再看"）：名称或目录空着时**不关窗**，
 把红色提示写在面板里让用户当场补——关掉再弹一次抱怨"没填名称"很烦人。
+
+---
+
+## `desktop.entry`
+
+源码：[`desktop/entry.py`](../../desktop/entry.py)
+
+gujitools 桌面端入口的路由实现体（GUI / worker / 扫描子进程）。
+
+⚠️ 从顶层 ``desktop.py`` 迁入：``desktop.py`` 与 ``desktop/`` 包同名，Python 解析
+``import desktop`` 永远得到**常规包**，所以 desktop.py 的 main() 在打包后无法被
+其它编译模块按名导入。Nuitka 打包的统一入口（``nuitka_entry.py``）因此改从
+``desktop.entry`` 导入；``desktop.py`` 保留为薄壳，源码运行（``python desktop.py``
+或 ``hupper -m desktop``）行为不变。
+
+### 模块函数
+
+| 函数 | 说明 |
+| --- | --- |
+| `main() -> int` | 桌面端统一入口：按参数路由到 GUI / worker / 扫描子进程。 |
+
+#### `main() -> int`
+
+桌面端统一入口：按参数路由到 GUI / worker / 扫描子进程。
+
+若命令行含 ``--worker`` 则作为 GUI 子进程执行 desktop.worker.main()，
+``--scan-fonts`` 作为字体扫描子进程（GUI 侧派生，见
+``desktop.services.font_catalog``），否则启动 GUI（desktop.app.main()）。
+返回值为进程退出码。
 
 ---
 
@@ -19850,7 +19880,7 @@ qfluent 的 ``enableTransparentBackground()`` 帮不上忙——它必须在
 | `thumb_map_path(func_key: str, book: str \| Path) -> Path` | 序号 ↔ 产物的映射表：``singletask/<独立功能>/thumbnails/<书>/map.json``。 |
 | `default_open_dir() -> Path` | 文件对话框的默认打开目录：用户文档目录。 |
 | `project_root() -> Path` | 项目根目录（`desktop` 包的上一级）。 |
-| `package_dir() -> Path` | `desktop` 包目录（源码与 PyInstaller 打包两种模式下都可用）。 |
+| `package_dir() -> Path` | `desktop` 包目录（源码与打包后都可用）。 |
 | `file_hash(path: Path, chunk_size: int=1024 * 1024) -> str` | 流式计算文件 SHA-256（分块读取，避免大 PDF 撑爆内存）。 |
 | `copy_file_atomic(source: Path, target: Path) -> Path` | 把 source 复制到 target，**要么没有、要么完整**。 |
 | `list_stage_images(directory: Path) -> list[Path]` | 某阶段输出目录中的图片（按页序自然排序，唯一排序键 |
@@ -20077,11 +20107,13 @@ QFileDialog 传空串会回退到进程工作目录（打包后就是程序所�
 
 #### `package_dir() -> Path`
 
-`desktop` 包目录（源码与 PyInstaller 打包两种模式下都可用）。
+`desktop` 包目录（源码与打包后都可用）。
 
-打包后 `desktop` 作为 PYZ 内的字节码存档存在，磁盘上没有真正的
-``desktop/static/icon.png``；数据文件由 spec 的 ``datas`` 额外落到
-``_internal/desktop/``，因此 frozen 下直接指向 ``sys._MEIPASS``。
+- PyInstaller：`desktop` 作为 PYZ 字节码存档存在，磁盘上没有真正的
+  ``desktop/static/icon.png``；数据文件由 spec 的 ``datas`` 落到
+  ``_internal/desktop/``，用 ``sys._MEIPASS`` 定位。
+- Nuitka standalone：`desktop` 包以编译产物形式保留目录结构
+  （``<dist>/desktop/``），``__file__`` 就在里面，与源码模式同一算法。
 
 #### `copy_file_atomic(source: Path, target: Path) -> Path`
 
