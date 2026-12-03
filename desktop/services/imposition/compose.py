@@ -316,13 +316,20 @@ def flatten_onto_background(source, target, background=WHITE_BACKGROUND) -> None
 
 def compose_doc(doc: dict, dest_dir, report=None,
                 background=TRANSPARENT_BACKGROUND, suffix_for=None,
-                only=None) -> list[Path]:
+                only=None, should_stop=None) -> list[Path]:
     """把拼版文档落成 ``dest_dir/0001.png`` …（列表顺序即页序）。
 
     ``suffix_for``：可选 ``(page) -> ".png" | ".jpg"``——**成品后缀随该页源图走**
     （用户 2026-10-17：「输入是 png 就输出 png，输入是 jpg 就输出 jpg」），任务
     流程传 :func:`page_product_suffix`；**不传则一律 ``.png``**（独立拼图页
     「导出成品」的既有口径：白底 PNG 就是交付物）。
+
+    ``should_stop``（可选）：``() -> bool``；每页开始前问一次，True 就**停手**
+    （仍会做收尾清扫）。要解决的是关窗/退出：拼版合成一页要 ~0.5s，不能中断的话
+    ``QThread.wait()`` 必然超时、线程被摘出后带着进程一起被析构 → Qt abort
+    （2026-12-03 用户报「拼版时程序崩了」的那份日志里的
+    ``QThread: Destroyed while thread is still running``）。已写出的页都是原子写，
+    下一轮按签名会自愈，所以中途停手不留坏数据。
 
     ``only``（可选）：**只重合成这几页**（0 基页序下标集合，**迭代顺序即写入顺序**）。
     用户 2026-10-18：「不是所有图片都重新存储一份，只存储当前拼版的图片页」——一页
@@ -378,6 +385,13 @@ def compose_doc(doc: dict, dest_dir, report=None,
             else [index for index in wanted if 0 <= index < total]
         )
         for index in order:
+            # 退出收尾：每页开始前问一次（见 ``should_stop`` 的说明）。
+            if should_stop is not None:
+                try:
+                    if should_stop():
+                        break
+                except Exception:  # noqa: BLE001 - 判停失败按"继续"处理
+                    pass
             page = pages[index]
             try:
                 image = compose_page(page, background)

@@ -262,8 +262,11 @@ def warp_region(region: QImage, xf: QTransform, interpolation: str = "linear",
         if covered.any():
             out[row0:row1][covered] = np.clip(
                 np.rint(total[covered]), 0, 255).astype(np.uint8)
+    # ⚠️ 必须 ``.copy()``：``QImage(bytes, …)`` 不接管 ``tobytes()`` 的临时缓冲，
+    #    不复制就是悬垂指针（与 image_zoom_dialog.io 里同一类坑；2026-12-03
+    #    按「拼版崩溃」同源问题全仓排查补上）。
     return (QImage(out.tobytes(), out_w, out_h, out_w * 4,
-                   QImage.Format.Format_ARGB32),
+                   QImage.Format.Format_ARGB32).copy(),
             x0, y0)
 
 

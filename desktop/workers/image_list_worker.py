@@ -43,12 +43,23 @@ class ImageListWorker(QObject):
         self.effects = effects
         # 与 paths 对齐的裁剪框列表（各自图片的像素坐标），None 表示不裁剪
         self.crops = crops
+        self._cancelled = False
+
+    def cancel(self) -> None:
+        """请求中止：**当前这张**做完就收手（关窗/退出时由宿主调用）。
+
+        逐图缩略图是长循环；不能中断的话 ``QThread.wait()`` 必然超时、线程
+        被摘出，退出时仍在跑就有被析构的风险（见 worker_host）。
+        """
+        self._cancelled = True
 
     @Slot()
     def run(self) -> None:
         """逐图生成缩略图，发 thumbnail_ready(index, image, path)，结束发 completed。"""
         try:
             for index, path in enumerate(self.paths):
+                if self._cancelled:
+                    break
                 crops = getattr(self, "crops", None)
                 crop = crops[index] if crops else None
                 effects = getattr(self, "effects", None)

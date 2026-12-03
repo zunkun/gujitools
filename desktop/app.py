@@ -316,10 +316,21 @@ class MainWindow(FramelessMainWindow, WorkerHost):
         ⚠️ 本窗口自己也有后台线程（「检查更新」的网络请求，见 ``ui/menu.py``）：
         ``self.shutdown_workers()`` 收它，与壳层那份各管各的、互不重叠。
         """
-        self.shutdown_workers()
-        self.shell.shutdown_workers()
+        # ⚠️ 三步**各自独立**：任何一步抛异常都不能跳过后面的线程收尾
+        #    （2026-12-03：拼版合成线程还在跑时关窗，收尾被跳过 → Qt abort）。
+        try:
+            self.shutdown_workers()
+        except Exception as exc:  # noqa: BLE001 - 收尾尽力而为
+            print(f"[guji] 主窗口线程收尾失败：{exc}")
+        try:
+            self.shell.shutdown_workers()
+        except Exception as exc:  # noqa: BLE001 - 收尾尽力而为
+            print(f"[guji] 壳层线程收尾失败：{exc}")
         if self.shell._detail_page is not None:
-            self.shell._detail_page.closeEvent(event)
+            try:
+                self.shell._detail_page.closeEvent(event)
+            except Exception as exc:  # noqa: BLE001 - 收尾尽力而为
+                print(f"[guji] 详情页收尾失败：{exc}")
         event.accept()  # 文件存储无需关闭
 
 
@@ -689,4 +700,30 @@ def main() -> int:
             _log("[exit] 收尾完成，进程结束")
         except Exception:  # noqa: BLE001
             pass
+        # 最后一道保险（2026-12-03）：收尾时没等到的线程被 ``stop_thread`` 摘出，
+        # 若进程继续走解释器收尾，运行中的 QThread 会在引用清空时被析构 →
+        # Qt abort（`QThread: Destroyed while thread is still running`）。
+        # 给它们一点自然跑完的时间；还在跑就**硬退**，别拆带活干的线程。
+        try:
+            from desktop.workers.worker_host import wait_detached
+
+            pending = wait_detached(3000)
+        except Exception:  # noqa: BLE001 - 兜底失败按"没有在跑的"处理
+            pending = []
+        if pending:
+            try:
+                from utils.crash_log import log as _log
+
+                names = "、".join(
+                    (t.objectName() or "<unnamed>") for t in pending)
+                _log(f"[exit] {len(pending)} 个后台线程未结束（{names}），"
+                     "跳过解释器收尾直接退出")
+            except Exception:  # noqa: BLE001
+                pass
+            try:
+                sys.stdout.flush()
+                sys.stderr.flush()
+            except Exception:  # noqa: BLE001
+                pass
+            os._exit(code)
     return code

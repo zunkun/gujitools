@@ -207,9 +207,17 @@ class ModuleShell(
 
     def shutdown_workers(self) -> None:
         """收尾所有页面的后台线程（壳层 + 惰性页 + 已建模块页）。"""
-        self.list_page.shutdown_workers()
+        # ⚠️ 列表页 / 详情页**各自独立**：一个抛异常不能连累另一个的线程收尾
+        #    （2026-12-03：拼版合成还在跑时关窗，收尾被异常跳过 → Qt abort）。
+        try:
+            self.list_page.shutdown_workers()
+        except Exception as exc:  # noqa: BLE001 - 收尾尽力而为
+            print(f"[guji] 任务列表线程收尾失败：{exc}")
         if self._detail_page is not None:
-            self._detail_page.shutdown_all_workers()
+            try:
+                self._detail_page.shutdown_all_workers()
+            except Exception as exc:  # noqa: BLE001 - 收尾尽力而为
+                print(f"[guji] 详情页线程收尾失败：{exc}")
         for page in self._module_pages.values():
             shutdown = getattr(page, "shutdown_workers", None)
             if callable(shutdown):

@@ -30,6 +30,15 @@ class RembgTransparentWorker(QObject):
         """``sources``：需要转透明的源图路径（带标记目录里的那批）。"""
         super().__init__()
         self._sources = [str(p) for p in sources]
+        self._cancelled = False
+
+    def cancel(self) -> None:
+        """请求中止：**当前这张**做完就收手（关窗/退出时由宿主调用）。
+
+        几百页逐张解码+重编码要跑很久；不能中断的话 ``QThread.wait()`` 必然
+        超时、线程被摘出，退出时仍在跑就有被析构的风险（见 worker_host）。
+        """
+        self._cancelled = True
 
     @Slot()
     def run(self) -> None:
@@ -42,6 +51,8 @@ class RembgTransparentWorker(QObject):
         total = len(self._sources)
         try:
             for index, text in enumerate(self._sources):
+                if self._cancelled:
+                    break
                 source = Path(text)
                 try:
                     target = transparent_copy_path(source)

@@ -66,8 +66,12 @@ PageThumbManager` 统一维护，同一文件永远只有一个写入者）。
                     write_bytes_atomic(target, data)
                 except OSError:
                     continue  # 写不下去（权限/磁盘满）：界面下次再试
+                # ⚠️ 回传一份**深拷贝**（2026-12-03 崩溃取证的加固）：跨线程
+                #    QImage 共享像素缓冲，主线程 `QPixmap.fromImage` 一旦读到
+                #    本线程已回收/复用的缓冲就是原生段错误（日志里没有任何
+                #    Python 异常）。缩略图只有 256px，拷贝成本可忽略。
                 self.page_ready.emit(
-                    int(job["index"]), image, str(target),
+                    int(job["index"]), image.copy(), str(target),
                     str(job["signature"]),
                 )
             self.completed.emit()

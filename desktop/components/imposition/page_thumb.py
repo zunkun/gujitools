@@ -495,6 +495,10 @@ class PageThumbManager(QObject):
     # -------------------------------------------------------------- 后台回调
     @Slot(int, QImage, str, str)
     def _on_page_ready(self, index: int, image, _path: str, sig: str) -> None:
+        # ⚠️ 先校验再转 QPixmap（2026-12-03 崩溃取证）：空图/已失效的 QImage
+        #    送进 `QPixmap.fromImage` 是原生崩溃点，try/except 接不住。
+        if image is None or image.isNull():
+            return
         pixmap = QPixmap.fromImage(image)
         if pixmap.isNull():
             return

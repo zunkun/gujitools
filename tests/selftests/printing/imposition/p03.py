@@ -73,6 +73,28 @@ def run(st: Any) -> None:
         len(list(race_dir.glob("*.png"))) == 6,
         str(len(list(race_dir.glob("*.png")))),
     )
+
+    # 取消（2026-12-03 关窗崩溃取证）：每页开始前问一次，True 就收手。
+    # 关窗时拼版合成还在跑，必须能在"当前这页"之后停下，否则 QThread 等不到
+    # 就会被摘出，进程退出时仍在运行 → Qt abort。
+    stop_dir = st.tmp / "compose_stop"
+    stop_dir.mkdir()
+    asked = {"count": 0}
+
+    def _should_stop() -> bool:
+        asked["count"] += 1
+        return asked["count"] > 1
+
+    stopped = S.compose_doc(
+        {"pages": [big_page] * 3}, stop_dir, should_stop=_should_stop,
+    )
+    ok(
+        "should_stop 生效：只写完当前这页就收手",
+        len(stopped) == 1
+        and (stop_dir / "0001.png").is_file()
+        and not (stop_dir / "0002.png").exists(),
+        f"{len(stopped)} 页，{sorted(p.name for p in stop_dir.glob('*.png'))}",
+    )
     remaining = S.remaining_files([st.a, st.b, st.c, st.d], {"pages": [st.made]})
     ok(
         "剩余未拼版的图片 = 未被任何页引用的那些",

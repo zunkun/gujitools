@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import time
+
 from PySide6.QtCore import QObject, QThread
 
 from typing import cast
@@ -87,6 +89,32 @@ def _thread_running(thread: QThread) -> bool:
         return False
 
 
+def wait_detached(timeout_ms: int = 3000) -> list[QThread]:
+    """等被摘出的线程自然跑完，最多 ``timeout_ms``；返回**仍在跑**的那些。
+
+    退出路径专用（:func:`desktop.app.main`）：摘出的线程事后可能自己跑完，
+    但若进程先走到解释器收尾，module 引用被清空 ⇒ QThread 运行中被析构 ⇒
+    Qt abort（``QThread: Destroyed while thread is still running``，用户看到
+    的就是"关程序时崩一下"）。调用方据返回值决定是否硬退（``os._exit``），
+    等价于"不拆还有活干的线程，直接让进程结束"。
+    """
+    deadline = time.monotonic() + max(0, timeout_ms) / 1000.0
+    pending: list[QThread] = []
+    for thread in list(_DETACHED_THREADS):
+        try:
+            if not thread.isRunning():
+                continue
+            remain_ms = int(max(0.0, deadline - time.monotonic()) * 1000)
+            if remain_ms > 0 and thread.wait(remain_ms):
+                continue
+            if thread.isRunning():
+                pending.append(thread)
+        except RuntimeError:  # C++ 侧已析构：不再算"在跑"
+            pass
+    _prune_detached_threads()
+    return pending
+
+
 def stop_thread(thread: QThread, timeout_ms: int, label: str) -> bool:
     """请线程收手并最多等 `timeout_ms`；等不到就**摘下来别让它被销毁**。
 
@@ -110,6 +138,17 @@ def stop_thread(thread: QThread, timeout_ms: int, label: str) -> bool:
     # 保命优先 —— 换父、留住引用，绝不让它在跑着的时候被析构
     _prune_detached_threads()
     _DETACHED_THREADS.append(thread)
+    # ⚠️ 摘出必须留证据（2026-12-03 崩溃取证）：退出时出现
+    #    `QThread: Destroyed while thread is still running` 时，这份面包屑
+    #    能直接回答"是哪个线程没停下来、为什么没等到"。
+    try:
+        from utils.crash_log import breadcrumb
+
+        name = thread.objectName() or label
+        breadcrumb(f"[shutdown] {label}（{name}）未在 {timeout_ms}ms 内结束，"
+                   f"已摘出父对象")
+    except Exception:  # noqa: BLE001 - 取证不许影响收尾
+        pass
     # 跑完后兜底析构（线程已停，销毁安全；连接随对象一起销毁），列表里的
     # 失效包装由下一次 stop_thread 的剪枝放掉——注册表不再只进不出。
     thread.finished.connect(thread.deleteLater)
@@ -144,6 +183,10 @@ class WorkerHost:
         """
         thread = QThread(cast(QObject, self))
         worker = factory()
+        # 线程对象带上 worker 类名：Qt 的
+        # ``QThread: Destroyed while thread '...' is still running`` 会原样打印，
+        # 下次退出再 abort 时能一眼看出是哪个后台线程没收掉（2026-12-03 取证）。
+        thread.setObjectName(type(worker).__name__)
         worker.moveToThread(thread)
         thread.started.connect(worker.run)
         wire(worker, thread)
@@ -199,7 +242,11 @@ class WorkerHost:
                 except Exception:  # noqa: BLE001 - 收尾尽力而为
                     pass
         for thread in list(self._threads):
-            stop_thread(thread, timeout, "后台线程")
+            try:
+                stop_thread(thread, timeout, "后台线程")
+            except RuntimeError:
+                # C++ 侧已析构（线程已结束、deleteLater 跑过）：无需再收
+                pass
         self._threads.clear()
         self._workers.clear()
 

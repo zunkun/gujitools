@@ -4,7 +4,7 @@
 
 桌面端：GUI 主进程、worker 子进程、存储、界面系统
 
-覆盖 376 个模块、327 个公开类、1649 个公开函数/方法（生成于 2026-12-02）。
+覆盖 376 个模块、327 个公开类、1654 个公开函数/方法（生成于 2026-12-03）。
 
 > 生成命令：`python tools/gen_api_docs.py`。签名与说明均直接取自源码，表格中标注 _—_ 表示该符号尚未编写 docstring。
 
@@ -364,12 +364,12 @@
 | [`desktop.utils.image_scaling`](#desktoputilsimage_scaling) | 0 | 1 |
 | [`desktop.worker`](#desktopworker) | 0 | 1 |
 | [`desktop.workers.aggregate_ingest_worker`](#desktopworkersaggregate_ingest_worker) | 1 | 2 |
-| [`desktop.workers.copy_source_worker`](#desktopworkerscopy_source_worker) | 2 | 4 |
+| [`desktop.workers.copy_source_worker`](#desktopworkerscopy_source_worker) | 2 | 5 |
 | [`desktop.workers.data_package_worker`](#desktopworkersdata_package_worker) | 3 | 8 |
 | [`desktop.workers.hash_worker`](#desktopworkershash_worker) | 1 | 2 |
-| [`desktop.workers.image_list_worker`](#desktopworkersimage_list_worker) | 1 | 2 |
+| [`desktop.workers.image_list_worker`](#desktopworkersimage_list_worker) | 1 | 3 |
 | [`desktop.workers.imposition_page_thumb_worker`](#desktopworkersimposition_page_thumb_worker) | 1 | 3 |
-| [`desktop.workers.imposition_worker`](#desktopworkersimposition_worker) | 2 | 4 |
+| [`desktop.workers.imposition_worker`](#desktopworkersimposition_worker) | 2 | 5 |
 | [`desktop.workers.pdf_render_service.api`](#desktopworkerspdf_render_serviceapi) | 0 | 6 |
 | [`desktop.workers.pdf_render_service.constants`](#desktopworkerspdf_render_serviceconstants) | 0 | 0 |
 | [`desktop.workers.pdf_render_service.pool`](#desktopworkerspdf_render_servicepool) | 0 | 5 |
@@ -380,14 +380,14 @@
 | [`desktop.workers.preview_worker.print_page`](#desktopworkerspreview_workerprint_page) | 0 | 2 |
 | [`desktop.workers.preview_worker.worker`](#desktopworkerspreview_workerworker) | 1 | 3 |
 | [`desktop.workers.rembg_live_worker`](#desktopworkersrembg_live_worker) | 1 | 3 |
-| [`desktop.workers.rembg_transparent_worker`](#desktopworkersrembg_transparent_worker) | 1 | 2 |
+| [`desktop.workers.rembg_transparent_worker`](#desktopworkersrembg_transparent_worker) | 1 | 3 |
 | [`desktop.workers.render_lock`](#desktopworkersrender_lock) | 0 | 1 |
 | [`desktop.workers.serial_jobs`](#desktopworkersserial_jobs) | 2 | 12 |
 | [`desktop.workers.source_thumbnails_worker`](#desktopworkerssource_thumbnails_worker) | 1 | 4 |
 | [`desktop.workers.task_rows_worker`](#desktopworkerstask_rows_worker) | 1 | 2 |
 | [`desktop.workers.thumb_cache_worker`](#desktopworkersthumb_cache_worker) | 1 | 11 |
 | [`desktop.workers.update_worker`](#desktopworkersupdate_worker) | 3 | 9 |
-| [`desktop.workers.worker_host`](#desktopworkersworker_host) | 1 | 4 |
+| [`desktop.workers.worker_host`](#desktopworkersworker_host) | 1 | 5 |
 
 ---
 
@@ -11703,7 +11703,7 @@ YOLO 预热 → 字体扫描，同一时刻只跑一件。
 | `page_bounds(page: dict) -> tuple[float, float, float, float]` | 一页的**内容范围**：所有图外接框的并集（用户说的「图片的四个区域」）。 |
 | `compose_page(page: dict, background=TRANSPARENT_BACKGROUND)` | 一页拼版 → PIL **RGBA** 图：所有图外接框的紧裁。 |
 | `flatten_onto_background(source, target, background=WHITE_BACKGROUND) -> None` | 把一张图片（可能带透明）压到指定底色上，原子写出 PNG 到 ``target``。 |
-| `compose_doc(doc: dict, dest_dir, report=None, background=TRANSPARENT_BACKGROUND, suffix_for=None, only=None) -> list[Path]` | 把拼版文档落成 ``dest_dir/0001.png`` …（列表顺序即页序）。 |
+| `compose_doc(doc: dict, dest_dir, report=None, background=TRANSPARENT_BACKGROUND, suffix_for=None, only=None, should_stop=None) -> list[Path]` | 把拼版文档落成 ``dest_dir/0001.png`` …（列表顺序即页序）。 |
 
 #### `page_bounds(page: dict) -> tuple[float, float, float, float]`
 
@@ -11746,7 +11746,7 @@ PDF 侧 ``functions/print._load_image`` 压平到白纸；编辑器/预览按 RG
     target: 输出 PNG 路径（原子写，见 :func:`_save_page_atomic`）。
     background: 底色 RGBA 四元组，与 :func:`compose_page` 同一口径。
 
-#### `compose_doc(doc: dict, dest_dir, report=None, background=TRANSPARENT_BACKGROUND, suffix_for=None, only=None) -> list[Path]`
+#### `compose_doc(doc: dict, dest_dir, report=None, background=TRANSPARENT_BACKGROUND, suffix_for=None, only=None, should_stop=None) -> list[Path]`
 
 把拼版文档落成 ``dest_dir/0001.png`` …（列表顺序即页序）。
 
@@ -11754,6 +11754,13 @@ PDF 侧 ``functions/print._load_image`` 压平到白纸；编辑器/预览按 RG
 （用户 2026-10-17：「输入是 png 就输出 png，输入是 jpg 就输出 jpg」），任务
 流程传 :func:`page_product_suffix`；**不传则一律 ``.png``**（独立拼图页
 「导出成品」的既有口径：白底 PNG 就是交付物）。
+
+``should_stop``（可选）：``() -> bool``；每页开始前问一次，True 就**停手**
+（仍会做收尾清扫）。要解决的是关窗/退出：拼版合成一页要 ~0.5s，不能中断的话
+``QThread.wait()`` 必然超时、线程被摘出后带着进程一起被析构 → Qt abort
+（2026-12-03 用户报「拼版时程序崩了」的那份日志里的
+``QThread: Destroyed while thread is still running``）。已写出的页都是原子写，
+下一轮按签名会自愈，所以中途停手不留坏数据。
 
 ``only``（可选）：**只重合成这几页**（0 基页序下标集合，**迭代顺序即写入顺序**）。
 用户 2026-10-18：「不是所有图片都重新存储一份，只存储当前拼版的图片页」——一页
@@ -20341,7 +20348,15 @@ worker 在后台线程里补一份；补的期间界面照常可用。
 | 方法 | 说明 |
 | --- | --- |
 | `__init__(jobs: list[tuple[Path, Path]])` | — |
+| `cancel() -> None` | 请求中止：**当前这个文件**复制完就收手（关窗/退出时由宿主调用）。 |
 | `run() -> None` | — |
+
+##### `cancel() -> None`
+
+请求中止：**当前这个文件**复制完就收手（关窗/退出时由宿主调用）。
+
+一批大文件（几百 MB）逐对复制要跑很久；不能中断的话线程等不到，
+退出时仍在跑就有被析构的风险（见 worker_host）。
 
 ---
 
@@ -20532,6 +20547,7 @@ effects 与 paths 对齐：非空时先按 area/border 规则合成效果再缩�
 | 方法 | 说明 |
 | --- | --- |
 | `__init__(paths: list[Path], edge: int=96, effects: list \| None=None, crops: list \| None=None)` | 构造图片清单缩略图 worker。 |
+| `cancel() -> None` | 请求中止：**当前这张**做完就收手（关窗/退出时由宿主调用）。 |
 | `run() -> None` | 逐图生成缩略图，发 thumbnail_ready(index, image, path)，结束发 completed。 |
 
 ##### `__init__(paths: list[Path], edge: int=96, effects: list | None=None, crops: list | None=None)`
@@ -20541,6 +20557,13 @@ effects 与 paths 对齐：非空时先按 area/border 规则合成效果再缩�
 paths 为目标图片；edge 为缩略图最长边（默认 96）。effects/crops
 与 paths 对齐：非空时先按 area/border 合成效果或按像素框裁剪，
 再缩放到 edge（用于 print 列表效果预览）。
+
+##### `cancel() -> None`
+
+请求中止：**当前这张**做完就收手（关窗/退出时由宿主调用）。
+
+逐图缩略图是长循环；不能中断的话 ``QThread.wait()`` 必然超时、线程
+被摘出，退出时仍在跑就有被析构的风险（见 worker_host）。
 
 ---
 
@@ -20597,6 +20620,7 @@ paths 为目标图片；edge 为缩略图最长边（默认 96）。effects/crop
 | 方法 | 说明 |
 | --- | --- |
 | `__init__(doc: dict, out_dir, suffix_for=None, only=None)` | doc 为拼版文档；out_dir 为目标目录（stages/imposition）。 |
+| `cancel() -> None` | 请求中止：**当前这页**做完就收手（关窗/退出时由宿主调用）。 |
 | `run() -> None` | 合成给定的拼版页；失败只报 failed，由宿主提示并落日志。 |
 
 ##### `__init__(doc: dict, out_dir, suffix_for=None, only=None)`
@@ -20611,6 +20635,14 @@ doc 为拼版文档；out_dir 为目标目录（stages/imposition）。
 2026-10-18：「只存储当前拼版的图片页」——版面只动了一页时不该把整本
 重写一遍（一页要开两张原图 + 缩放 + 旋转 + alpha + 编码，几十页就是
 好几秒，而用户盯着的是刚改的那一页）。
+
+##### `cancel() -> None`
+
+请求中止：**当前这页**做完就收手（关窗/退出时由宿主调用）。
+
+``WorkerHost.shutdown_workers`` 会先给每个 worker 调 ``cancel()`` 再
+``quit()+wait()``；没有这个方法时，整本合成跑多久就得等多久，等不到
+线程会被摘出，退出时仍可能在跑 → Qt 在析构 QThread 时 abort。
 
 ### `class ImpositionPagePreviewWorker(QObject)`
 
@@ -21026,7 +21058,15 @@ GIL，界面直接冻住（2026-09-25 实测）。
 | 方法 | 说明 |
 | --- | --- |
 | `__init__(sources: list[str])` | ``sources``：需要转透明的源图路径（带标记目录里的那批）。 |
+| `cancel() -> None` | 请求中止：**当前这张**做完就收手（关窗/退出时由宿主调用）。 |
 | `run() -> None` | — |
+
+##### `cancel() -> None`
+
+请求中止：**当前这张**做完就收手（关窗/退出时由宿主调用）。
+
+几百页逐张解码+重编码要跑很久；不能中断的话 ``QThread.wait()`` 必然
+超时、线程被摘出，退出时仍在跑就有被析构的风险（见 worker_host）。
 
 ---
 
@@ -21661,6 +21701,7 @@ worker **与 QThread 对象本身**都回收，避免长会话下线程对象堆
 | 函数 | 说明 |
 | --- | --- |
 | `connect_queued(owner, signal, slot, thread=None) -> QObject` | worker 信号 → 主线程闭包的**唯一正确写法**，返回中继对象。 |
+| `wait_detached(timeout_ms: int=3000) -> list[QThread]` | 等被摘出的线程自然跑完，最多 ``timeout_ms``；返回**仍在跑**的那些。 |
 | `stop_thread(thread: QThread, timeout_ms: int, label: str) -> bool` | 请线程收手并最多等 `timeout_ms`；等不到就**摘下来别让它被销毁**。 |
 
 #### `connect_queued(owner, signal, slot, thread=None) -> QObject`
@@ -21677,6 +21718,16 @@ worker 信号 → 主线程闭包的**唯一正确写法**，返回中继对象�
 
 owner 为宿主 widget（主线程），thread 给了就在线程结束时回收中继，
 避免长会话反复加载累积出一批中继对象。
+
+#### `wait_detached(timeout_ms: int=3000) -> list[QThread]`
+
+等被摘出的线程自然跑完，最多 ``timeout_ms``；返回**仍在跑**的那些。
+
+退出路径专用（:func:`desktop.app.main`）：摘出的线程事后可能自己跑完，
+但若进程先走到解释器收尾，module 引用被清空 ⇒ QThread 运行中被析构 ⇒
+Qt abort（``QThread: Destroyed while thread is still running``，用户看到
+的就是"关程序时崩一下"）。调用方据返回值决定是否硬退（``os._exit``），
+等价于"不拆还有活干的线程，直接让进程结束"。
 
 #### `stop_thread(thread: QThread, timeout_ms: int, label: str) -> bool`
 

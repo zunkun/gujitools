@@ -37,14 +37,21 @@ class PageLifecycleMixin:
             self.process.waitForFinished(1500)
         if self.detect_process and self.detect_process.state() != QProcess.ProcessState.NotRunning:
             self.detect_process.kill()
-        # ⚠️ 先把「拖住图片框不松手」的版面改动补发出去，再走落盘与线程收尾：
-        #    rect_changed 只在 mouseRelease 发，不补发就会**丢掉这次拖动**
-        #    （2026-09-26 审计）。
-        self.flush_layout_pending()
-        self._flush_param_drafts()
-        # 关窗口：预览区的位图（大图 + 每条缩略图）先放掉再收线程，避免
-        # 退出时几十上百 MB 的 QPixmap 与线程收尾抢同一段收尾时间。
-        self.release_stage_buffers()
+        # ⚠️ 前置步骤**任何一步炸了都不能跳过线程收尾**（2026-12-03 崩溃取证）：
+        #    拼版合成线程还在跑时关窗，若 `shutdown_all_workers` 因前面的补发/
+        #    释放抛异常被跳过，窗口析构就会带着运行中的 QThread 一起走，Qt 直接
+        #    abort（日志里只有 `QThread: Destroyed while thread is still running`）。
+        try:
+            # 先把「拖住图片框不松手」的版面改动补发出去，再走落盘与线程收尾：
+            # rect_changed 只在 mouseRelease 发，不补发就会**丢掉这次拖动**
+            # （2026-09-26 审计）。
+            self.flush_layout_pending()
+            self._flush_param_drafts()
+            # 关窗口：预览区的位图（大图 + 每条缩略图）先放掉再收线程，避免
+            # 退出时几十上百 MB 的 QPixmap 与线程收尾抢同一段收尾时间。
+            self.release_stage_buffers()
+        except Exception as exc:  # noqa: BLE001 - 收尾前置失败不该拦住线程收尾
+            print(f"[guji] 关窗前置收尾失败（继续停线程）：{exc}")
         self.shutdown_all_workers()
         event.accept()
 

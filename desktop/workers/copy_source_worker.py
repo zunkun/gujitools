@@ -58,6 +58,15 @@ class CopyFilesWorker(QObject):
     def __init__(self, jobs: list[tuple[Path, Path]]):
         super().__init__()
         self.jobs = list(jobs)
+        self._cancelled = False
+
+    def cancel(self) -> None:
+        """请求中止：**当前这个文件**复制完就收手（关窗/退出时由宿主调用）。
+
+        一批大文件（几百 MB）逐对复制要跑很久；不能中断的话线程等不到，
+        退出时仍在跑就有被析构的风险（见 worker_host）。
+        """
+        self._cancelled = True
 
     @Slot()
     def run(self) -> None:
@@ -67,6 +76,8 @@ class CopyFilesWorker(QObject):
         errors: list[tuple[str, str]] = []
         try:
             for source, target in self.jobs:
+                if self._cancelled:
+                    break
                 try:
                     shutil.copy2(source, target)
                     done.append((str(source), str(target)))

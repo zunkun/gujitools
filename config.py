@@ -4,4 +4,4 @@
    guji.yaml，不在本模块维护。
 """
 
-VERSION = "2.2.0"
+VERSION = "2.2.1"

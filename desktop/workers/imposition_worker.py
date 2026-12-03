@@ -42,6 +42,16 @@ class ImpositionComposeWorker(QObject):
         self.out_dir = out_dir
         self.suffix_for = suffix_for
         self.only = None if only is None else list(only)
+        self._cancelled = False
+
+    def cancel(self) -> None:
+        """请求中止：**当前这页**做完就收手（关窗/退出时由宿主调用）。
+
+        ``WorkerHost.shutdown_workers`` 会先给每个 worker 调 ``cancel()`` 再
+        ``quit()+wait()``；没有这个方法时，整本合成跑多久就得等多久，等不到
+        线程会被摘出，退出时仍可能在跑 → Qt 在析构 QThread 时 abort。
+        """
+        self._cancelled = True
 
     @Slot()
     def run(self) -> None:
@@ -51,7 +61,7 @@ class ImpositionComposeWorker(QObject):
 
             written = compose_doc(
                 self.doc, self.out_dir, suffix_for=self.suffix_for,
-                only=self.only,
+                only=self.only, should_stop=lambda: self._cancelled,
             )
             self.finished.emit(str(self.out_dir), len(written))
         except Exception as exc:  # noqa: BLE001 - 兜底：别让线程静默死掉
