@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from . import p01, p02, p03, p04, p05, p06, p07, p08, p09, p10, p11, p12, p13, p14
+from . import p01, p02, p03, p04, p05, p06, p07, p08, p09, p10, p11, p12, p13, p14, p15
 
 NAME = "imposition"
 DEPENDS: list[str] = []
@@ -33,6 +33,7 @@ PARTS = (
     (p12, "面板旋转组件：增量语义 / ±180° 跨界 / 程序化回填不回抛 / 公共组件契约：无下游流程的宿主构造时声明收掉启用开关 / 页级接线：面板增量 → 画布即时转 → 停顿提交落盘 + 面板回填"),
     (p13, "8. 双击图片编辑整页；双击空白预览组合 / 画布层：命中分流（图上 → item，图外空白 → spread） / 视图层：信号 → 信号直连转发 + 提示语带双击说明 / worker 层：合成结果 = page_bounds 紧裁（即灰色虚线框那块） / 控制器层：_open_imposition_spread_preview 开弹窗（替身）"),
     (p14, "9. 右键菜单：预览单图或整页，编辑统一打开整页编辑器"),
+    (p15, "15. 后台合成进度（用户 2026-12-12）：面板进度行只动自己、worker 逐页报数、收尾收起、生成PDF前的等待把页数写进状态行"),
 )
 
 

@@ -223,23 +223,124 @@ class TaskLayoutMixin(TaskMixinBase):
 
     def clear_rembg_page_params(self, task_id: str, node_id: str | None = None,
                                 primary_id: str | None = None) -> None:
-        """清空**逐张**去底色参数（阈值偏移表 + 逐张算法表）。
+        """清空**逐张**去底色参数（阈值偏移表 + 逐张算法表 + 单页参数台账）。
 
         「更新图片去底色」开跑前调用（用户 2026-12-12：更新 = 按当前面板的算法
         覆盖整批，手动调过的逐张参数一并作废）。两张表都是"只有用户改过才有
         条目"的稀疏表，整表删掉即回到全 0 / 面板默认算法；删完不留空文件
         （与 ``save_rembg_offset`` 的"空表删文件"同一口径，别留一堆 `{}`）。
         失败静默：参数清不掉不该挡住整批执行（最坏结果只是这一轮沿用旧覆盖）。
+
+        ``rembg_live_params``（单页实时调整的参数台账）一并清：整批重算会把
+        每一页都按面板参数重写，台账里"某页是按旧参数算的"随之失效。
         """
         for path in (
             self.rembg_offsets_path(task_id, node_id, primary_id),
             self.rembg_algorithms_path(task_id, node_id, primary_id),
+            self.rembg_live_params_path(task_id, node_id, primary_id),
         ):
             try:
                 path.unlink(missing_ok=True)
                 owner_path(path).unlink(missing_ok=True)
             except OSError:
                 pass
+
+    def rembg_live_params_path(self, task_id: str, node_id: str | None = None,
+                               primary_id: str | None = None) -> Path:
+        """**单页实时调整的参数台账**：``{页名: 该页成品是按哪份参数算的}``。
+
+        主节点沿用 ``rembg_live_params.json``；同一步骤的副本节点落
+        ``rembg_live_params~<节点>.json``（与 ``rembg_offsets`` 同一套命名）。
+
+        为什么需要它（用户 2026-12-12 追问"切图会不会又去一遍底色"）：内存里
+        的台账（``RembgLiveMixin._live_done``）一重启就没了，于是"这页是我刚才
+        单张调出来的、参数没变"这件事只剩**上次全量执行**那份参数可比 —— 两边
+        对不上就会白算一遍（结果一模一样，用户看到的是白闪 + 白等）。把这份
+        快照落到任务目录里，切回这张图就能直接显示、不重算。
+        """
+        from desktop.steps import ports
+
+        if node_id:
+            items = self.task_diagram(task_id).node_ids_of("rembg")
+            primary_id = primary_id or (items[0] if items else None)
+        name = ports.scoped_name("rembg_live_params.json", node_id, primary_id)
+        return resolve_scoped_path(self.task_dir(task_id) / name, node_id)
+
+    def load_rembg_live_params(self, task_id: str, node_id: str | None = None,
+                               primary_id: str | None = None) -> dict[str, dict]:
+        """读单页参数台账 ``{页名: {参数键: 值}}``；坏文件/坏条目当没有。
+
+        ⚠️ 这里**不校验具体键**（口径在 ``services.rembg_live`` 的那一份常量，
+        store 不该复制一遍）：比对时宿主只取 ``PREVIEW_PARAM_KEYS`` 里的键，
+        缺的键自然不等 ⇒ 最多白算一次、随后被新快照覆盖，不会算出错图。
+        """
+        path = self.rembg_live_params_path(task_id, node_id, primary_id)
+        data = read_json(path, {})
+        if not isinstance(data, dict):
+            return {}
+        out: dict[str, dict] = {}
+        for key, value in data.items():
+            if isinstance(value, dict):
+                out[str(key)] = dict(value)
+        return out
+
+    def save_rembg_live_param(self, task_id: str, image_key: str, snapshot: dict,
+                              node_id: str | None = None,
+                              primary_id: str | None = None) -> None:
+        """记下"这一页的成品是按 ``snapshot`` 这份参数算出来的"（失败静默）。
+
+        与 offset/算法两张表的差别：那两张记的是**用户的选择**，这张记的是
+        **成品的出处**——所以整批执行前要清、单页算成功才写。
+        """
+        try:
+            cleaned = {
+                str(key): value
+                for key, value in (snapshot or {}).items()
+                if value is None or isinstance(value, (str, int, float, bool))
+            }
+            if not cleaned:
+                return
+            path = self.rembg_live_params_path(task_id, node_id, primary_id)
+            data = self.load_rembg_live_params(task_id, node_id, primary_id)
+            data[str(image_key)] = cleaned
+            if self.task_dir(task_id).exists():
+                write_json(path, data)
+                write_owner(path, node_id or primary_id)
+        except (OSError, TypeError, ValueError):
+            pass
+
+    def clear_rembg_live_params(self, task_id: str, node_id: str | None = None,
+                                primary_id: str | None = None) -> None:
+        """清空单页参数台账（整批执行开始前调用；失败静默）。"""
+        try:
+            path = self.rembg_live_params_path(task_id, node_id, primary_id)
+            path.unlink(missing_ok=True)
+            owner_path(path).unlink(missing_ok=True)
+        except OSError:
+            pass
+
+    def drop_rembg_live_param(self, task_id: str, image_key: str,
+                              node_id: str | None = None,
+                              primary_id: str | None = None) -> None:
+        """删掉某一页的台账条目（那条记录不再可信时调用；空表删文件）。
+
+        唯一调用方是"结果回来了但上屏/刷新失败"的兜底：此时盘上这条记录已经
+        在说谎（它说"这页是按这份参数算的"，用户屏幕却不是），必须撤掉才能让
+        下一次重算；顺手保持与 ``save_rembg_offset`` 一致的"空表不留空文件"。
+        """
+        try:
+            data = self.load_rembg_live_params(task_id, node_id, primary_id)
+            if data.pop(str(image_key), None) is None:
+                return
+            path = self.rembg_live_params_path(task_id, node_id, primary_id)
+            if not data:
+                path.unlink(missing_ok=True)
+                owner_path(path).unlink(missing_ok=True)
+                return
+            write_json(path, data)
+            write_owner(path, node_id or primary_id)
+        except (OSError, TypeError, ValueError):
+            pass
 
     def imposition_output_dir(self, task_id: str) -> Path:
         """「图片拼版」产出的成品拼版页图目录（列表顺序即页序）。

@@ -20,7 +20,10 @@ provider 一律赋成入参（默认 None），先在控件上设、再调 set_i
 6. 区域参数抛异常 → 提示「区域计算失败」，且**不抛**出去；
 7. 图片不存在 → 提示「暂无图片」，且**不抛**出去；
 8. 放大弹窗与主预览**同源**：源不存在时 `_zoom_target` 也返回 None；
-9. 反复切换形态/重载/刷新都不得抛异常（本次回归的形态）。
+9. 反复切换形态/重载/刷新都不得抛异常（本次回归的形态）；
+10. 图片边缘的虚线只在去底色页画；
+11. **切图不闪**（用户 2026-12-12）：换页只解码一次、不清画布；屏幕上已经
+    就是那份像素时连解码都不发；结果文件被覆盖时必须重载（判据不能挡住新图）。
 """
 
 from __future__ import annotations
@@ -206,3 +209,73 @@ def run(ctx) -> None:
     solid = _dash_pixels(widget)
     ok("关掉开关后边缘不再有虚线像素", solid == 0, str(solid))
     widget.deleteLater()
+
+    # ---- 11. 切图不闪（用户 2026-12-12）----
+    # 现象：点左侧缩略图换一张，中间大图先白一下再上图；有时还白两次。
+    # 根因：``_load_display`` 每次都 ``clear_image("正在加载…")`` 之后再异步解码；
+    # 加上切页时参数回填又触发一次 reload。这里钉住三件事：
+    #   ① 换页只解码**一次**、不清画布；
+    #   ② 屏幕上已经就是那份像素 ⇒ 连解码都不发（切回同一页不重复渲）；
+    #   ③ 结果文件被同名覆盖（mtime/大小变了）⇒ 必须重载（判据不能挡住新图）。
+    import desktop.components.viewers.rembg_viewer.core as viewer_core
+
+    src2 = tmp / "src" / "2.png"
+    image2 = QImage(600, 800, QImage.Format.Format_RGB32)
+    image2.fill(QColor("#ffffff"))
+    image2.save(str(src2))
+    (result_dir / "2.png").write_bytes(result.read_bytes())
+
+    decoded: list[str] = []
+
+    class _CountingWorker(viewer_core.PreviewWorker):
+        """记下每一次大图解码请求（构造 = 真要解一次图）。"""
+
+        def __init__(self, *args, **kwargs):
+            decoded.append(str(args[0] if args else kwargs.get("path")))
+            super().__init__(*args, **kwargs)
+
+    real_worker = viewer_core.PreviewWorker
+    viewer_core.PreviewWorker = _CountingWorker
+    widget = load(result_dir, providers(None, ()), paths=(src, src2))
+    clears: list[str] = []
+    original_clear = widget.view.clear_image
+
+    def _clear_spy(text: str = "无预览") -> None:
+        clears.append(text)
+        original_clear(text)
+
+    widget.view.clear_image = _clear_spy
+    try:
+        ok("（前置）两页清单都建了条目", len(widget._entries) == 2,
+           str([e["label"] for e in widget._entries]))
+        decoded.clear()
+        widget._select_image(1, str(src2))
+        pump(app, times=6)
+        ok("换一张图只解码一次（不再同一张渲两遍）",
+           len(decoded) == 1, str(decoded))
+        ok("⚠️ 换图不清画布（不再先刷成『正在加载…』再上图 = 用户看到的闪）",
+           clears == [], str(clears))
+        ok("切到的那页确实上屏了",
+           widget.view.has_image and widget.view.pixmap() is not None,
+           widget.view.text())
+        decoded.clear()
+        widget._load_display()          # 同一个源、同一份参数再刷一次
+        pump(app, times=3)
+        ok("屏幕上的像素就是它 ⇒ 不重复解码（切回同一页不白渲）",
+           decoded == [], str(decoded))
+        # 同名覆盖（单页实时去底色的落点就是这么写的）：必须重载
+        new_result = QImage(300, 400, QImage.Format.Format_RGB32)
+        new_result.fill(QColor("#d0e0ff"))
+        new_result.save(str(result_dir / "2.png"))
+        decoded.clear()
+        widget._load_display()
+        pump(app, times=6)
+        ok("结果文件被覆盖 ⇒ 重载一次（缓存判据不能挡住新图）",
+           len(decoded) == 1, str(decoded))
+    finally:
+        viewer_core.PreviewWorker = real_worker
+        try:
+            del widget.view.clear_image       # 撤掉实例上的探针，恢复类方法
+        except AttributeError:
+            pass
+        widget.deleteLater()

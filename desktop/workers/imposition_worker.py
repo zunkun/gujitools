@@ -28,6 +28,12 @@ class ImpositionComposeWorker(QObject):
     #: 宿主据此立刻落侧车签名，整轮被关程序/崩溃打断时已写页不必重跑
     #: （用户 2026-12-03：很早拼过的书，新会话改一页却把整本重算）。
     page_written = Signal(int, str)
+    #: (已处理页数, 本轮总页数)：**每处理完一页就发一次**（含合成/写盘失败的
+    #: 那页——它也被处理过了，只是没写出文件）。
+    #: 宿主拿它显示"后台合成 37/105"（用户 2026-12-12：选完拼版，页面上已经有
+    #: 拼版图，后台还在慢慢生成，看不见还要多久）。为什么不用 ``page_written``
+    #: 数数：一页写盘失败就永远数不到，进度会停在中间让人以为卡住。
+    page_progress = Signal(int, int)
 
     def __init__(self, doc: dict, out_dir, suffix_for=None, only=None):
         """doc 为拼版文档；out_dir 为目标目录（stages/imposition）。
@@ -63,6 +69,14 @@ class ImpositionComposeWorker(QObject):
 
         self.page_written.emit(int(index), page_signature(page) or "")
 
+    def _on_progress(self, done: int, total: int) -> None:
+        """compose_doc 的逐页进度回调：原样发回主线程（见 :attr:`page_progress`）。
+
+        ⚠️ 回调在 ``compose_doc`` 的合成锁**内**被调（每页一次，秒级间隔），
+            这里只发信号，不许做别的（重入合成会死锁）。
+        """
+        self.page_progress.emit(int(done), int(total))
+
     @Slot()
     def run(self) -> None:
         """合成给定的拼版页；失败只报 failed，由宿主提示并落日志。"""
@@ -73,6 +87,7 @@ class ImpositionComposeWorker(QObject):
                 self.doc, self.out_dir, suffix_for=self.suffix_for,
                 only=self.only, should_stop=lambda: self._cancelled,
                 on_written=self._on_page_written,
+                report=self._on_progress,
             )
             self.finished.emit(str(self.out_dir), len(written))
         except Exception as exc:  # noqa: BLE001 - 兜底：别让线程静默死掉

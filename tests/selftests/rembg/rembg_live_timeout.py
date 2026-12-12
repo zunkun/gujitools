@@ -65,6 +65,11 @@ def run(ctx) -> None:
     ok("（前置）第三步有可调整的当前页", entry_path is not None, str(entry_path))
     if not entry_path:
         return
+    # ⚠️ 进这一步时**可能已经起了一单**（换页/面板参数与盘上成品不一致 → 实时
+    #    补算）：不等它落定，下面 `setValue` 只会被记成"待补算"，派发计数为 0
+    #    （HEAD 上这条断言就偶发失败，与本模块要测的超时无关）。
+    _pump_until(app, lambda: d._live_busy is False, timeout=30)
+    d._live_timer.stop()
 
     # ---- 让这一单"永远不回来"：render_page 卡住（远超我们压短的超时）----
     # 用 Event 卡住而不是 sleep：收尾一 set 就立刻放行，不给退出留活线程

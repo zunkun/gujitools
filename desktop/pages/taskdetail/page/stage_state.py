@@ -84,11 +84,10 @@ class StageStateMixin:
         stage = self.current_stage()
         if stage == IMPOSITION_STAGE:
             # 「图片拼版」伪步骤在 runs.json 里没有状态可读；执行按钮组也
-            # 整体隐藏（见 _select_imposition_detail），这里只给状态行文案。
-            self._set_stage_status(
-                "图片拼版：可选节点（勾选「在流程中启用图片拼版」后，"
-                "PDF排版使用拼版结果）"
-            )
+            # 整体隐藏（见 _select_imposition_detail），这里只给状态行文案 +
+            # 后台合成进度（用户 2026-12-12：跟「图片去底色」一样，进度落在
+            # 右栏底部那根进度条上，流程条那个节点显示「执行中 · 37/105」）。
+            self._sync_imposition_status()
             return
         slot = self._slot_at_index(self.step_bar._current)
         state = (
@@ -183,6 +182,37 @@ class StageStateMixin:
                 f"{STAGE_LABELS[stage]}："
                 f"{STATUS_LABELS.get(state['status'], state['status'])}"
             )
+
+    def _sync_imposition_status(self) -> None:
+        """「拼版」这一格的状态行 + 右栏底部进度条（伪步骤没有 runs 状态可读）。
+
+        用户 2026-12-12 的两条口径：
+
+        1. **进度落在右栏底部那根细进度条**（与「图片去底色」执行时共用同一个
+           ``stage_progress`` 控件），不是另起一行文字；
+        2. **结果反馈到顶部流程条**——那个节点画「执行中 · 37/105」+ 主色实心圆，
+           收尾后回到「已选择」+ 绿勾（见 ``_sync_imposition_compose_bar``）。
+
+        ⚠️ 「当前显示的不是拼版这一格」时**一个像素都不动**：那根进度条与状态行
+           是全页面共享的一份，正在跑别的步骤时归那一步的进度所有（否则拼版的
+           "37/105" 会把第四步的进度顶掉）。
+        """
+        if self.current_stage() != IMPOSITION_STAGE:
+            return
+        progress = getattr(self, "_imposition_compose_progress", None)
+        if not progress:
+            # 与 ``_apply_stage_state`` 的"本步没有进度"同口径：0/1、值 0
+            self.stage_progress.setRange(0, 1)
+            self.stage_progress.setValue(0)
+            self._set_stage_status(
+                f"{IMPOSITION_LABEL}：可选节点（勾选「在流程中启用图片拼版」后，"
+                "PDF排版使用拼版结果）"
+            )
+            return
+        done, total = int(progress[0]), int(progress[1])
+        self.stage_progress.setRange(0, total)
+        self.stage_progress.setValue(min(done, total))
+        self._set_stage_status(f"{IMPOSITION_LABEL}：执行中（后台合成成品页）")
 
     def _set_stage_status(self, text: str, alert: bool = False) -> None:
         """写状态行文案，并选颜色：``alert=True`` 用警示色（红），否则常规柔和色。

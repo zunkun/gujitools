@@ -97,10 +97,13 @@ def run(st: Any) -> None:
         str(view_forward),
     )
     ok(
-        "底部提示语写明双击编辑与空白预览",
-        "双击" in view2.hint.text()
-        and "编辑整页" in view2.hint.text()
-        and "成品组合" in view2.hint.text(),
+        # ⚠️ 文案随 2026-12-01「页面ui 调整」改成**右键**口径（双击仍然是可用入口，
+        #    见上一条断言）；这里钉的是"底部提示语写明了图片的预览/编辑入口"，
+        #    不再要求旧文案里的「双击 / 编辑整页 / 成品组合」三个词。
+        "底部提示语写明图片的预览/编辑入口",
+        "鼠标右键" in view2.hint.text()
+        and "预览或编辑" in view2.hint.text()
+        and "红色虚线" in view2.hint.text(),
         view2.hint.text(),
     )
     view2.deleteLater()

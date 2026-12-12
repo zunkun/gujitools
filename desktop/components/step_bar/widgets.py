@@ -365,6 +365,9 @@ class _ImpositionNode(QFrame):
         self._selected = False
         self._current = False
         self._flow = False
+        #: 后台合成进度 ``(已处理, 总数)``；None = 没在合成（副标题回到
+        #: 「已选择 / 未选择」）。见 :meth:`set_progress`。
+        self._progress: tuple[int, int] | None = None
         self.setObjectName("impositionNode")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         # ⚠️ **不许被拉宽**：节点只包住自己的内容（用户 2026-09-30 报「虚线框
@@ -405,11 +408,31 @@ class _ImpositionNode(QFrame):
             #    连接线与绕行）**刻意分开**：用户 2026-10-23 口径——关掉
             #    「在流程图中启用图片拼版」后，PDF排版取上一步的数据，流程图上
             #    这一支就该绕行；但它确实处理过页，绿勾不该跟着灭。
-            self.badge.set_state(0, "success" if self._selected else "pending")
+            # ⚠️ 徽标/副标题的最终形态统一由 ``_apply_style`` 里那份
+            #    ``_apply_status`` 决定（合成中要盖过"已选择"）。
             self._apply_style()
+
+    def set_progress(self, progress: tuple[int, int] | None) -> None:
+        """后台合成进度：副标题「执行中 · 37/105」、徽标转主色实心圆。
+
+        ``None`` = 没在合成 → 副标题回到「已选择 / 未选择」、徽标回到绿勾/灰加。
+        与「图片去底色」在流程条上的表达同一套（状态副标题 + 颜色），用户
+        2026-12-12：「拼版结果要反馈到顶部流程图，跟去底色一样」。
+        """
+        normalized = (
+            None if not progress else (int(progress[0]), int(progress[1]))
+        )
+        if normalized == self._progress:
+            return
+        self._progress = normalized
+        self._apply_style()
 
     def is_selected(self) -> bool:
         return self._selected
+
+    def progress(self) -> tuple[int, int] | None:
+        """当前显示的合成进度（None = 没在合成；自测/排障用）。"""
+        return self._progress
 
     def set_current(self, current: bool) -> None:
         if current != self._current:
@@ -441,7 +464,7 @@ class _ImpositionNode(QFrame):
             self._background = QColor(0, 0, 0, 11)
         else:
             self._background = None
-        self.detail_label.setText("已选择" if self._selected else "未选择")
+        self._apply_status()
 
         title_font = QFont(self.font())
         title_font.setPixelSize(13)
@@ -453,6 +476,27 @@ class _ImpositionNode(QFrame):
         self.detail_label.setFont(detail_font)
         self.detail_label.set_text_color(ACCENT if self._selected else T.INK_FAINT)
         self.update()
+
+    def _apply_status(self) -> None:
+        """徽标 + 副标题的**唯一**落点（合成中压过「已选择/未选择」）。
+
+        - 合成中：主色实心圆（圆里不画符号——「＋」是"还没处理"的意思，
+          跑起来还顶着它就成了反话）+ 副标题「执行中 · 37/105」；
+        - 否则：绿勾/灰「＋」+「已选择 / 未选择」（2026-10-18 口径）。
+        ⚠️ 两条路都在这里收口，别在 ``set_selected`` / ``set_progress`` 里各拼一半：
+          徽标与副标题必须同时切，否则会出现"绿勾 + 执行中"这种自相矛盾的格子。
+        """
+        if self._progress is not None:
+            done, total = self._progress
+            self.badge.set_symbol(" ")
+            self.badge.set_state(0, "running")
+            self.detail_label.setText(f"执行中 · {min(done, total)}/{total}")
+            self.detail_label.set_text_color(ACCENT)
+            return
+        self.badge.set_symbol("＋")
+        self.badge.set_state(0, "success" if self._selected else "pending")
+        self.detail_label.setText("已选择" if self._selected else "未选择")
+        self.detail_label.set_text_color(ACCENT if self._selected else T.INK_FAINT)
 
     def paintEvent(self, _event) -> None:
         """与 ``StepItem.paintEvent`` 同一支画法：SURFACE 实底 + 高亮底色

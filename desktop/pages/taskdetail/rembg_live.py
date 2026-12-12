@@ -19,9 +19,17 @@
 落点判据唯一实现在 :meth:`RembgLiveMixin._live_output_dir`，查看器的
 ``preview_dir`` 入参也用同一判据（``page_preview``），两处不许各写一套。
 
-与「图片去底色 / 更新图片去底色」的分工：那个是全量，开始前会清空预览草稿
-（:meth:`RembgLiveMixin._drop_live_results`）；这里只算**当前这一页**。
-参数与该页已有结果所用的取值一致时不再重算。
+与「图片去底色 / 更新图片去底色」的分工：那个是全量，开始前会清空预览草稿与
+单页台账（:meth:`RembgLiveMixin._drop_live_results`）；这里只算**当前这一页**。
+
+「这份参数算过了没有」有**两份台账**（缺一不可）：
+
+- ``_live_done``：本会话内存表，收单即记；
+- ``rembg_live_params[~节点].json``（:mod:`desktop.store`）：跨会话的那份。
+
+翻页时先查这两份，再退到"上次全量执行的参数"（``_formal_snapshot_for``）；
+只有都对不上、或盘上根本没有这一页的结果，才真的重算——**参数没变就不该二次
+去底色**（用户 2026-12-12：切图时中间那块不许再闪、也不许白等一遍）。
 """
 
 from __future__ import annotations
@@ -91,6 +99,14 @@ class RembgLiveMixin:
         #: stem → 该页**盘上成品**当前是按哪份参数算出来的。
         #: 没有条目的页 ⇒ 盘上还是「执行去底色」全量那一轮的产物。
         self._live_done: dict[str, dict] = {}
+        #: 盘上那份台账（``rembg_live_params[~节点].json``）的缓存：
+        #: 键是 ``(task_id, node_id)``，切任务/整批执行/切节点都会被换掉。
+        #: 它记的是**跨会话**的"这页成品是按哪份参数算的"——``_live_done`` 只活到
+        #: 进程结束，重启后不认账就会把单张调过的页各白算一遍（用户 2026-12-12）。
+        self._live_disk: dict[str, dict] | None = None
+        self._live_disk_for: tuple | None = None
+        #: 这一单算的是哪张**源图**（收单时按它只刷那一页，别去动当前页）
+        self._live_image_path: str | None = None
         self._live_token: object | None = None
         self._live_pending: dict | None = None
         #: 是否有一单正在算；算的过程中只记"待补算"，结束时用最新参数补一次。
@@ -265,24 +281,23 @@ class RembgLiveMixin:
             pass
 
     def _on_image_changed(self, *_args) -> None:
-        """翻页：回填该图自己的 offset、刷新显示，并**按当前参数实时补算**。
+        """翻页：回填该图自己的 offset / 算法，并**按当前参数实时补算**。
 
         用户 2026-10-23：「切换左侧缩略图，中间图片没有实时去底色效果」——
         切到的那张可能还没成品（新提交的占位图、上游重跑换了页名），
         也可能成品是按旧参数算的。这里起一次防抖：与盘上成品一致时
         :meth:`_maybe_run_live_preview` 会**直接返回**（不白算），不一致
         或成品缺失才重算当前页。
+
+        ⚠️ 这里**不重载大图**（2026-12-12）：查看器挑哪张图显示只看"区域 +
+        盘上有没有结果"，与面板参数无关；换行本身已经让它加载过一次，回填
+        参数再刷一次就是同一张图渲两遍（用户看到"点一下缩略图，图闪两下"）。
+        参数变了该重算的是**图**，由下面的防抖交给实时任务。
         """
         if self.current_stage() != "rembg":
             return
         self._flush_pending_offset()
-        changed = self._apply_current_image_offset()
-        # ⚠️ 只有**真的换了参数**才需要重建条目 + 重载大图：换行本身已经让
-        #    查看器重载过一次（``current_changed`` 之前），这里再刷一次就是
-        #    同一张图渲两遍——用户看到的是"点一下缩略图，图闪两下、卡一下"
-        #    （2026-12-01 报障）。参数没变时直接省掉这一遍。
-        if changed:
-            self.rembg_viewer.refresh_display()
+        self._apply_current_image_offset()
         # 翻页是**离散**动作（不是拖滑块），不必等满 350ms：等太久会让
         # "点缩略图 → 看到去底色效果"之间有明显空窗。留一点点防抖只是为了
         # 把连按方向键的连发收敛成一次。
@@ -307,8 +322,9 @@ class RembgLiveMixin:
         （与 offset 的"没记录 = 0"对称）；这样从单独调过算法的页切到普通页时，
         面板不会把上一页的临时选择带过去。
 
-        返回**是否真的改了面板值**：调用方据此决定要不要重载大图——没改却
-        重载，等于同一张图渲两遍（换行已经渲过一次），用户看到的是闪两下。
+        返回**是否真的改了面板值**。⚠️ 调用方**不要**拿它去重载大图
+        （2026-12-12）：换页本身已经让查看器加载过一次，再刷一次就是同一张图
+        渲两遍；参数变了该重算的是"图"，交给实时任务。返回值留作调试/自测用。
         """
         task_id = self.task_id
         entry_path = self.rembg_viewer.current_entry_path()
@@ -343,6 +359,39 @@ class RembgLiveMixin:
     def _live_snapshot(self, args: dict) -> dict:
         """只取「影响去底色结果」的那几个键做快照。"""
         return {key: args.get(key) for key in self.PREVIEW_PARAM_KEYS}
+
+    def _live_ledger(self) -> dict[str, dict]:
+        """盘上的单页参数台账（懒加载，按任务+节点换缓存）。
+
+        读不到/文件坏 ⇒ 空表（最坏结果是这一页白算一次，随后被新快照覆盖）。
+        """
+        task_id = self.task_id
+        if not task_id:
+            return {}
+        key = (task_id, self.node_of_stage("rembg"))
+        if self._live_disk is not None and self._live_disk_for == key:
+            return self._live_disk
+        try:
+            data = dict(self.store.load_rembg_live_params(
+                task_id, **self._node_scope(self.node_of_stage("rembg"))
+            ))
+        except Exception:  # noqa: BLE001 - 台账读不到只是白算一次
+            data = {}
+        self._live_disk, self._live_disk_for = data, key
+        return data
+
+    def _persisted_snapshot(self, stem: str) -> dict | None:
+        """这一页**盘上成品**是按哪份参数算的（没有记录 ⇒ ``None``）。
+
+        ⚠️ 只保留 ``PREVIEW_PARAM_KEYS`` 里的键，与 :meth:`_live_snapshot` 同形：
+        侧车里要是留着旧版本多出来的键（或新版新增了键），按同形裁剪后比较，
+        缺的键为 ``None`` ⇒ 与面板值不等 ⇒ 最多白算一次（随后覆盖），不会算出
+        与预览不一致的图。
+        """
+        raw = self._live_ledger().get(str(stem))
+        if not isinstance(raw, dict):
+            return None
+        return {key: raw.get(key) for key in self.PREVIEW_PARAM_KEYS}
 
     def _live_output_dir(self) -> tuple[Path, bool]:
         """单张实时结果的落点 → ``(目录, 是否写正式成品目录)``。
@@ -435,6 +484,10 @@ class RembgLiveMixin:
         stem = Path(entry_path).stem
         snapshot = self._live_snapshot(args)
         applied = self._live_done.get(stem)
+        if applied is None:
+            # 内存台账没有（刚进这一步 / 重启过程序）：退到盘上那份——
+            # 本会话算过的页在这里也有记录，参数没变就不该再算一遍。
+            applied = self._persisted_snapshot(stem)
         # 落点唯一判据（见 _live_output_dir）：本步跑成功过就认正式成品，
         # 否则认草稿。存在性也按它问——两边混着问会"以为算过了"而不重算。
         target_dir, _formal = self._live_output_dir()
@@ -498,6 +551,8 @@ class RembgLiveMixin:
                 pass
         self._live_token = token
         self._live_pending = self._live_snapshot(args)
+        #: 这一单算的是哪张源图（收单时按它定位要刷新的那一条）
+        self._live_image_path = str(image_path)
         #: 这一单写的是不是**正式成品**（回来时要按它决定是否通知下游）
         self._live_formal = formal
         # 同页左右裁图共享阈值的上下文：最近上游 detect 的 boxes.json + 逐张
@@ -551,13 +606,20 @@ class RembgLiveMixin:
         stem = Path(out_path).stem
         if snapshot is not None:
             self._live_done[stem] = snapshot
+            # 落盘（跨会话口径）：重启过程序后这一页也不会再白算一遍
+            self._record_live_snapshot(stem, snapshot)
         try:
-            self.rembg_viewer.refresh_display()
+            # ⚠️ 只刷**这一单算的那一页**（用户 2026-12-12：切着图看的时候，
+            #    上一页的任务回来会把当前这页重新加载一遍 —— 又是一次闪）。
+            #    目标页不是当前页时，``refresh_page`` 只重合成它自己的缩略图，
+            #    大图一动不动。
+            self._refresh_live_page(out_path)
         except Exception:  # noqa: BLE001 - 刷新失败不能让台账说谎
             # ⚠️ 台账已经记了"这份参数算过了"：刷新失败还留着它，后续改回同一份
             #    参数会 early-return（不重算），而屏幕上是旧图——用户看到的就是
-            #    "改了没反应"。所以失败必须把这一条撤掉，下次还能再算。
+            #    "改了没反应"。所以失败必须把这一条撤掉（含盘上那条），下次还能再算。
             self._live_done.pop(stem, None)
+            self._forget_live_snapshot(stem)
         # 落正式成品 ⇒ 下游数据真的变了：重算「已生成的 PDF 还是不是当前取图
         # 目录的产物」这份缓存（判据要读盘，只在收单这一刻算一次）。
         if self._live_formal:
@@ -566,6 +628,51 @@ class RembgLiveMixin:
             except Exception:  # noqa: BLE001 - 缓存没刷好不该拖垮实时调整
                 pass
         self._restart_live_if_pending()
+
+    def _record_live_snapshot(self, stem: str, snapshot: dict) -> None:
+        """记下"这一页成品是按 ``snapshot`` 算的"（内存 + 任务目录的台账）。
+
+        内存那条给本会话用；盘上那条给**重启之后**用——否则切回这张图会拿
+        "上次全量执行的参数"来比，对不上就白算一遍（用户 2026-12-12）。
+        写盘失败只影响下次启动的恢复，静默。
+        """
+        ledger = self._live_ledger()
+        ledger[str(stem)] = dict(snapshot)
+        task_id = self.task_id
+        if not task_id:
+            return
+        try:
+            self.store.save_rembg_live_param(
+                task_id, stem, snapshot,
+                **self._node_scope(self.node_of_stage("rembg")),
+            )
+        except Exception:  # noqa: BLE001 - 台账不是主流程
+            pass
+
+    def _forget_live_snapshot(self, stem: str) -> None:
+        """撤掉某页的台账（结果没能上屏时用：留着它，下一份同样的参数不会重算）。"""
+        ledger = self._live_ledger()
+        ledger.pop(str(stem), None)
+        task_id = self.task_id
+        if not task_id:
+            return
+        try:
+            self.store.drop_rembg_live_param(
+                task_id, stem, **self._node_scope(self.node_of_stage("rembg"))
+            )
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _refresh_live_page(self, out_path: str) -> None:
+        """收单后只刷**这一单算的那一页**，不碰用户当前正看着的别的页。
+
+        ⚠️ 以前是 ``refresh_display()``（整条重装 + 重载当前大图）：用户切着图
+        看的时候，上一页的任务回来会把当前页重新加载一遍——又是一次白闪
+        （用户 2026-12-12）。``refresh_page`` 按**源图路径**定位条目：目标页
+        就是当前页 ⇒ 大图按新文件重载；不是 ⇒ 只更新它自己的缩略图。
+        """
+        target = self._live_image_path or out_path
+        self.rembg_viewer.refresh_page(str(target))
 
     def _on_live_failed(self, token, message: str) -> None:
         if token is not self._live_token:
@@ -634,9 +741,20 @@ class RembgLiveMixin:
         self._live_job_timer.stop()
         self._live_timeouts.clear()
         self._live_done.clear()
+        self._live_image_path = None
         task_id = self.task_id
         if task_id:
-            self.store.clear_rembg_preview(task_id, self.node_of_stage("rembg"))
+            node = self.node_of_stage("rembg")
+            self.store.clear_rembg_preview(task_id, node)
+            # 整批重算会把每一页都按面板参数重写 ⇒ 单页台账整表作废
+            # （留着它会让"这页是按旧参数算的"继续生效，切页时不重算）。
+            try:
+                self.store.clear_rembg_live_params(
+                    task_id, **self._node_scope(node)
+                )
+            except Exception:  # noqa: BLE001 - 清台账失败不该挡住执行
+                pass
+        self._live_disk, self._live_disk_for = None, None
 
     def _reset_rembg_live(self) -> None:
         """切换任务时复位实时调整状态（台账与在飞令牌一并清掉）。"""
@@ -647,6 +765,9 @@ class RembgLiveMixin:
         self._live_timeouts.clear()
         self._algorithm_pending = None
         self._live_done.clear()
+        # 盘上台账的缓存属于**上一个任务**：跟着一起丢（文件本身不动）
+        self._live_disk, self._live_disk_for = None, None
+        self._live_image_path = None
         self._live_token = None
         self._live_pending = None
         self._live_busy = False

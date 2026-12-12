@@ -370,6 +370,25 @@ class StepBar(_StepBarPaintMixin, QWidget):
             self._sync()
             return
 
+    def set_imposition_node_progress(
+        self, bar_index: int, progress: tuple[int, int] | None,
+    ) -> None:
+        """按**格序**设某个可选节点的**后台合成进度**（``None`` = 没在合成）。
+
+        用 ``(已处理, 总数)`` 让这一格显示「执行中 · 37/105」+ 主色实心圆，
+        与「图片去底色」那种真实步骤在流程条上的表达同一套（用户 2026-12-12）。
+
+        ⚠️ 与 :meth:`set_imposition_node_state` **刻意分开**：那个每次文档刷新
+           都会调一遍（只改"选择态/流向"），若它顺手把进度抹掉，用户每存一次
+           版面、流程条上的"执行中"就会闪一下。
+        """
+        for order, index in enumerate(self.optional_bar_indices):
+            if int(index) != int(bar_index):
+                continue
+            self.optional_nodes[order].set_progress(progress)
+            self._sync()
+            return
+
     def set_imposition_active(self, active: bool) -> None:
         """把**全部**可选节点设成同一个生效态（兼容面：单节点流程/自测用）。
 

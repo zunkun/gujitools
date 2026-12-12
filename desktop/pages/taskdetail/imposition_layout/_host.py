@@ -23,6 +23,10 @@ class ImpositionLayoutHost:
     log_view: Any  # 宿主 log_panel 里的 QTextEdit（.append 取用）
     run_worker: Callable[..., Any]
     window: Callable[[], Any]
+    current_stage: Callable[[], str | None]
+    node_of_stage: Callable[[str], str | None]
+    #: 右栏底部那根细进度条（与「图片去底色」执行时共用同一个控件）
+    stage_progress: Any
     imposition_view: Any
     imposition_panel: Any
     imposition_panel_status: Any
@@ -66,6 +70,11 @@ class ImpositionLayoutHost:
     _record_composed_pages: Callable[[], None]
     _imposition_products_fresh: Callable[[], bool]
     _compose_imposition_now: Callable[[], None]
+    _on_imposition_page_progress: Callable[[int, int], None]
+    _set_imposition_compose_progress: Callable[[int, int], None]
+    _clear_imposition_compose_progress: Callable[[], None]
+    _sync_imposition_compose_bar: Callable[[], None]
+    _sync_imposition_status: Callable[[], None]
 
     # 各分片读写的状态属性
     _imposition_dirty: bool
@@ -79,6 +88,9 @@ class ImpositionLayoutHost:
     _imposition_compose_doc_mtime: Any
     _imposition_composed_pages: list[int]
     _imposition_compose_deferred_at: Any
+    _imposition_compose_progress: tuple[int, int] | None
+    _imposition_compose_node: str | None
+    _imposition_wait_owner: str | None
     _imposition_timer: Any
     _imposition_edit_timer: Any
     _imposition_thumb_dirty: set[int]

@@ -67,6 +67,16 @@ class RembgPreviewWidget(
         self._cached_thumbs: dict[str, str] = {}
         self._mode = "result"  # result / original
         self._load_token = None  # 请求令牌：仅最新一次加载生效
+        #: 大图**当前上屏的是哪份像素**：``(源路径, mtime_ns, 大小, 区域指纹, 形态)``。
+        #: 与请求的这组值相等 ⇒ 屏幕上已经就是它，不必再解码一次（再解一次就是
+        #: 用户看到的"切张图，图闪一下"）。见 :meth:`_identity_of`。
+        self._display_identity: tuple | None = None
+        #: 在飞那一单的上屏身份 + 说明行文案（解码回来时落地）
+        self._pending_identity: tuple | None = None
+        self._pending_caption: str | None = None
+        #: 是否有一单已经在解（同一份像素不重复解码：换页 + 参数回填会各叫一次
+        #: ``_load_display``，两次都真去解就是"点一下缩略图渲两遍"）
+        self._load_inflight = False
         #: 离开步骤时被 :meth:`release_buffers` 清过位图（回来整条重装）
         self._buffers_released = False
         layout = QHBoxLayout(self)
@@ -159,7 +169,7 @@ class RembgPreviewWidget(
         released, self._buffers_released = self._buffers_released, False
         self._rebuild_entries(force_strip=paths_changed or force or released)
         if not self._entries:
-            self.view.clear_image("暂无图片")
+            self._clear_display("暂无图片")
             self.toggle_caption.setText("")
             return
         if paths_changed or self.strip.currentRow() < 0:
@@ -180,8 +190,7 @@ class RembgPreviewWidget(
         这些位图离开后没人用，回来由 ``set_images`` 按释放标记整条重装。
         """
         self._buffers_released = True
-        self._load_token = None    # 在飞的大图加载作废
-        self.view.clear_image("")
+        self._clear_display("")
         self.strip.release_icons()
 
     def restore_buffers(self) -> None:
@@ -245,8 +254,12 @@ class RembgPreviewWidget(
         if not self._entries or index >= len(self._entries):
             return
         self.strip.setCurrentRow(index)
-        self._load_display()
+        # ⚠️ 顺序是"先回填参数、再加载大图"（用户 2026-12-12：切一张图中间那块
+        #    闪一下）：宿主收到 ``current_changed`` 会把这一页自己的阈值偏移 /
+        #    算法写回面板，这一步**不碰大图**；随后这里只加载一次。反过来（先
+        #    ``_load_display`` 再发信号）就是同一张图渲两遍的旧写法。
         self.current_changed.emit(index, self._entries[index]["path"])
+        self._load_display()
 
 
     def _select_entry(self, index: int) -> None:
@@ -264,22 +277,75 @@ class RembgPreviewWidget(
             self._load_display()
 
 
+    def _identity_of(self, source, effect) -> tuple:
+        """一份**上屏身份**：源文件 + 它的时间戳/大小 + 区域指纹 + 形态。
+
+        用途只有一个——判断"屏幕上这张图是不是已经就是它"。文件被同名覆盖过
+        （单页实时去底色、上游重跑）时间戳必变 ⇒ 该重载；只是切回来时一切没变
+        ⇒ 直接复用屏幕上的像素，不重解码、更不清画布（那一刷就是用户看到的
+        "切张图，中间那块闪一下"）。
+
+        ⚠️ 不用 ``exists()``/``id()`` 这类当身份：前者分不清新旧内容，后者会被
+        对象回收后复用（同一个 id 撞上不同像素）。
+        """
+        try:
+            stat = Path(source).stat()
+            stamp = (int(stat.st_mtime_ns), int(stat.st_size))
+        except OSError:
+            stamp = (0, 0)
+        return (str(source), stamp[0], stamp[1], repr(effect), self._mode)
+
+    def _clear_display(self, text: str) -> None:
+        """清空大图（占位文案）并**作废上屏身份**：下次一定重新解码。
+
+        离开步骤（``release_buffers``）、清单为空、加载失败都走这里。只清
+        ``view`` 而留着身份的话，"释放过位图"的查看器回来时会误以为屏幕上还有
+        图（``_load_display`` 早退），用户看到的是一片空白。
+        """
+        self._display_identity = None
+        self._pending_identity = None
+        self._pending_caption = None
+        self._load_inflight = False
+        self._load_token = None
+        self.view.clear_image(text)
+
     def _load_display(self) -> None:
         entry = self._current_entry()
         if not entry:
-            self.view.clear_image("暂无图片")
+            self._clear_display("暂无图片")
             return
         source, effect, has_result, error = self._resolve_source(entry)
         if source is None:
-            self.view.clear_image(error)
+            self._clear_display(error)
             return
         show_result = self._mode == "result" and has_result
-        self.view.clear_image("正在加载...")
-        self.toggle_caption.setText(
-            "去底色结果" if show_result else ("原图（尚未执行去底色）" if not has_result else "原图")
+        caption = (
+            "去底色结果" if show_result
+            else ("原图（尚未执行去底色）" if not has_result else "原图")
         )
         self._sync_toggle(has_result)
+        identity = self._identity_of(source, effect)
+        if identity == self._display_identity and self.view.has_image:
+            # 屏幕上已经就是这份像素：只把说明行对齐，绝不重解码
+            self.toggle_caption.setText(caption)
+            return
+        if self._load_inflight and identity == self._pending_identity:
+            # 同一份像素已经有一单在解（换页与参数回填会各叫一次）：别重复解码。
+            # 在飞那一单回来会自己上屏，并把这个说明行文案写回去。
+            return
+        self._pending_caption = caption
+        if self.view.has_image:
+            # ⚠️ **换图不清画布**（用户 2026-12-12）：旧图留到新图解码完再一次性
+            #    替换。``clear_image`` 会先把画布刷成占位文字，异步解码回来才上图
+            #    ——那一刷就是用户看到的"闪一下"。
+            self.toggle_caption.setText("正在加载…")
+        else:
+            # 本来就没图（首屏 / 刚释放过位图）：给个占位文字，别留空白
+            self.toggle_caption.setText(caption)
+            self.view.clear_image("正在加载…")
         token = self._load_token = object()
+        self._pending_identity = identity
+        self._load_inflight = True
         # ⚠️ 渲染密度在 GUI 线程先算好（worker 线程不得碰 QWidget）
         edge = self.view.preview_edge()
         self.run_worker(
@@ -306,12 +372,18 @@ class RembgPreviewWidget(
     def _load_failed(self, token, msg: str) -> None:
         if token is not self._load_token:
             return
-        self.view.clear_image(f"加载失败：{msg}")
+        self._clear_display(f"加载失败：{msg}")
 
 
     def _display(self, token, image) -> None:
         if token is not self._load_token:
             return
+        self._load_inflight = False
+        # 像素真的上屏了，才记下"屏幕上是这份身份"（失败/过期都不记）
+        self._display_identity = self._pending_identity
+        caption, self._pending_caption = self._pending_caption, None
+        if caption is not None:
+            self.toggle_caption.setText(caption)
         self.view.set_image(image, image_size=image.size())
 
     def _sync_toggle(self, has_result: bool) -> None:

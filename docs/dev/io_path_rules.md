@@ -267,6 +267,9 @@ tasks/<任务号>/
 ├── rembg_offsets.json        逐张图片的阈值偏移（黑名单法，只记非 0）
 ├── rembg_algorithms.json     逐张图片单独指定的去底色算法（只记用户改过的页）
 ├── rembg_methods.json        每页实际使用的去底色算法（执行记录侧车）
+├── rembg_live_params.json    单页实时调整的**参数台账**：{页名: 该页成品是按哪份
+│                             参数算的}。切页据此判断"要不要再算一遍"，跨会话有效；
+│                             整批「图片去底色 / 更新」开始时整表清空
 ├── sizes.json                页面图片原始尺寸（框坐标的缩放基准）
 ├── print.json                待打印列表 + 页序 + 逐页版面
 ├── runs.json                 每个阶段的执行历史（最新在前）
@@ -298,6 +301,7 @@ tasks/<任务号>/
 | 阶段产物目录     | `stages/extract`           | `stages/extract~Node_3`         |
 | 检测框           | `boxes.json`               | `boxes~Node_2.json`             |
 | 逐张阈值偏移     | `rembg_offsets.json`       | `rembg_offsets~Node_2.json`     |
+| 单页参数台账     | `rembg_live_params.json`   | `rembg_live_params~Node_2.json` |
 | 页面尺寸         | `sizes.json`               | `sizes~Node_2.json`             |
 | 页清单           | `pages.json`               | `pages~Node_2.json`             |
 | 待打印列表       | `print.json`               | `print~Node_2.json`             |

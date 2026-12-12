@@ -4,7 +4,7 @@
 
 桌面端：GUI 主进程、worker 子进程、存储、界面系统
 
-覆盖 377 个模块、327 个公开类、1656 个公开函数/方法（生成于 2026-12-12）。
+覆盖 377 个模块、327 个公开类、1662 个公开函数/方法（生成于 2026-12-12）。
 
 > 生成命令：`python tools/gen_api_docs.py`。签名与说明均直接取自源码，表格中标注 _—_ 表示该符号尚未编写 docstring。
 
@@ -57,7 +57,7 @@
 | [`desktop.components.print_manage_dialog.helpers`](#desktopcomponentsprint_manage_dialoghelpers) | 0 | 1 |
 | [`desktop.components.print_manage_dialog.panel`](#desktopcomponentsprint_manage_dialogpanel) | 1 | 4 |
 | [`desktop.components.progress_row`](#desktopcomponentsprogress_row) | 1 | 8 |
-| [`desktop.components.step_bar.bar`](#desktopcomponentsstep_barbar) | 1 | 10 |
+| [`desktop.components.step_bar.bar`](#desktopcomponentsstep_barbar) | 1 | 11 |
 | [`desktop.components.step_bar.constants`](#desktopcomponentsstep_barconstants) | 0 | 0 |
 | [`desktop.components.step_bar.widgets`](#desktopcomponentsstep_barwidgets) | 1 | 9 |
 | [`desktop.components.task_table`](#desktopcomponentstask_table) | 3 | 11 |
@@ -314,7 +314,7 @@
 | [`desktop.store.tasks.base`](#desktopstoretasksbase) | 1 | 0 |
 | [`desktop.store.tasks.diagram`](#desktopstoretasksdiagram) | 1 | 5 |
 | [`desktop.store.tasks.inputs`](#desktopstoretasksinputs) | 1 | 15 |
-| [`desktop.store.tasks.paths`](#desktopstoretaskspaths) | 1 | 32 |
+| [`desktop.store.tasks.paths`](#desktopstoretaskspaths) | 1 | 37 |
 | [`desktop.store.tasks.readiness`](#desktopstoretasksreadiness) | 1 | 4 |
 | [`desktop.store.tasks.records`](#desktopstoretasksrecords) | 1 | 12 |
 | [`desktop.store.tasks.scheduling`](#desktopstoretasksscheduling) | 1 | 5 |
@@ -2321,7 +2321,12 @@ worker）→ 连 :attr:`page_ready` 把生成好的那条贴回左列。版面/�
 
 拼版控制面板——**模块二：拼版操作** 的右列（详情页控制区）。
 
-布局：标题行（说明挂**问号按钮**）+ 状态行 + 页管理操作 + 旋转编辑区 + 底部启用开关。
+布局：标题行（说明挂**问号按钮**）→ 状态行 → 页管理操作 → 旋转编辑区 → 底部启用开关。
+
+⚠️ 合成进度**不放这里**（2026-12-12 用户：要与「图片去底色」一致）：
+顶部流程图那个节点显示「执行中 · 37/105」，右栏底部用**同一根**细进度条
+（``view/controls.py::stage_progress``）表达"到第几页"。面板里再塞一行字
+就是第三份口径，反而乱。
 
 - **旋转编辑区自动切换目标**：未选中图片时编辑整版（两张图绕公共中心旋转）；
   选中图片后，同一组滑块/输入框只编辑该图（绕图片中心旋转），切换选中图时
@@ -3812,6 +3817,7 @@ print 面板「位置」「文字方向」的固定取值（由 PrintFormMixin �
 | `set_imposition_visible(visible: bool) -> None` | 显示/隐藏**全部**可选（虚线）节点（随流程图里有没有这一格）。 |
 | `set_imposition_selected(selected: bool) -> None` | 把**全部**可选节点设成同一个选择态（兼容面：单节点流程/自测用）。 |
 | `set_imposition_node_state(bar_index: int, *, selected: bool \| None=None, active: bool \| None=None) -> None` | 按**格序**设**某一个**可选节点的选择态/流向（B 方案）。 |
+| `set_imposition_node_progress(bar_index: int, progress: tuple[int, int] \| None) -> None` | 按**格序**设某个可选节点的**后台合成进度**（``None`` = 没在合成）。 |
 | `set_imposition_active(active: bool) -> None` | 把**全部**可选节点设成同一个生效态（兼容面：单节点流程/自测用）。 |
 | `set_step_status(index: int, status: str, progress: tuple \| None=None, completed: bool \| None=None) -> None` | 设置某步骤状态；progress 为 (已完成, 总数) 时拼出 "成功 · 84/84"。 |
 | `reset_statuses() -> None` | 全部步骤恢复为未执行，并清空已完成标记。 |
@@ -3888,6 +3894,17 @@ print 面板「位置」「文字方向」的固定取值（由 PrintFormMixin �
 绿勾（用户 2026-10-18 报障）。所以宿主要**逐节点**算、逐节点刷；
 ``set_imposition_selected`` / ``set_imposition_active`` 那种"一刀切"
 只在单节点流程里等价。
+
+##### `set_imposition_node_progress(bar_index: int, progress: tuple[int, int] | None) -> None`
+
+按**格序**设某个可选节点的**后台合成进度**（``None`` = 没在合成）。
+
+用 ``(已处理, 总数)`` 让这一格显示「执行中 · 37/105」+ 主色实心圆，
+与「图片去底色」那种真实步骤在流程条上的表达同一套（用户 2026-12-12）。
+
+⚠️ 与 :meth:`set_imposition_node_state` **刻意分开**：那个每次文档刷新
+   都会调一遍（只改"选择态/流向"），若它顺手把进度抹掉，用户每存一次
+   版面、流程条上的"执行中"就会闪一下。
 
 ##### `set_imposition_active(active: bool) -> None`
 
@@ -10529,9 +10546,17 @@ PDF 路径解析、旧数据判定、另存与逐页导出。
 落点判据唯一实现在 :meth:`RembgLiveMixin._live_output_dir`，查看器的
 ``preview_dir`` 入参也用同一判据（``page_preview``），两处不许各写一套。
 
-与「图片去底色 / 更新图片去底色」的分工：那个是全量，开始前会清空预览草稿
-（:meth:`RembgLiveMixin._drop_live_results`）；这里只算**当前这一页**。
-参数与该页已有结果所用的取值一致时不再重算。
+与「图片去底色 / 更新图片去底色」的分工：那个是全量，开始前会清空预览草稿与
+单页台账（:meth:`RembgLiveMixin._drop_live_results`）；这里只算**当前这一页**。
+
+「这份参数算过了没有」有**两份台账**（缺一不可）：
+
+- ``_live_done``：本会话内存表，收单即记；
+- ``rembg_live_params[~节点].json``（:mod:`desktop.store`）：跨会话的那份。
+
+翻页时先查这两份，再退到"上次全量执行的参数"（``_formal_snapshot_for``）；
+只有都对不上、或盘上根本没有这一页的结果，才真的重算——**参数没变就不该二次
+去底色**（用户 2026-12-12：切图时中间那块不许再闪、也不许白等一遍）。
 
 ### `class RembgLiveMixin`
 
@@ -16895,7 +16920,12 @@ TaskMixin 的共享状态：数据根、流程图/开关读盘缓存与跨 Mixin
 | `load_rembg_algorithms(task_id: str, node_id: str \| None=None, primary_id: str \| None=None) -> dict[str, str]` | 读逐张算法表 ``{页名: 算法 key}``；坏文件/未知算法当没记录。 |
 | `rembg_algorithm(task_id: str, image_key: str, node_id: str \| None=None, primary_id: str \| None=None) -> str` | 某张图片单独指定的算法；没记录过 = 默认 Otsu。 |
 | `save_rembg_algorithm(task_id: str, image_key: str, algorithm: str, node_id: str \| None=None, primary_id: str \| None=None) -> None` | 记录某张图片的算法（用户确实在这张图上改过时才调用）。 |
-| `clear_rembg_page_params(task_id: str, node_id: str \| None=None, primary_id: str \| None=None) -> None` | 清空**逐张**去底色参数（阈值偏移表 + 逐张算法表）。 |
+| `clear_rembg_page_params(task_id: str, node_id: str \| None=None, primary_id: str \| None=None) -> None` | 清空**逐张**去底色参数（阈值偏移表 + 逐张算法表 + 单页参数台账）。 |
+| `rembg_live_params_path(task_id: str, node_id: str \| None=None, primary_id: str \| None=None) -> Path` | **单页实时调整的参数台账**：``{页名: 该页成品是按哪份参数算的}``。 |
+| `load_rembg_live_params(task_id: str, node_id: str \| None=None, primary_id: str \| None=None) -> dict[str, dict]` | 读单页参数台账 ``{页名: {参数键: 值}}``；坏文件/坏条目当没有。 |
+| `save_rembg_live_param(task_id: str, image_key: str, snapshot: dict, node_id: str \| None=None, primary_id: str \| None=None) -> None` | 记下"这一页的成品是按 ``snapshot`` 这份参数算出来的"（失败静默）。 |
+| `clear_rembg_live_params(task_id: str, node_id: str \| None=None, primary_id: str \| None=None) -> None` | 清空单页参数台账（整批执行开始前调用；失败静默）。 |
+| `drop_rembg_live_param(task_id: str, image_key: str, node_id: str \| None=None, primary_id: str \| None=None) -> None` | 删掉某一页的台账条目（那条记录不再可信时调用；空表删文件）。 |
 | `imposition_output_dir(task_id: str) -> Path` | 「图片拼版」产出的成品拼版页图目录（列表顺序即页序）。 |
 | `print_output_pdf(task_id: str) -> Path` | print 阶段产物 print.pdf 的完整路径。 |
 | `stage_output_dir(task_id: str, stage: str, node_id: str \| None=None) -> Path` | 返回某阶段（GUI）应写入的输出目录。 |
@@ -16976,13 +17006,52 @@ TaskMixin 的共享状态：数据根、流程图/开关读盘缓存与跨 Mixin
 
 ##### `clear_rembg_page_params(task_id: str, node_id: str | None=None, primary_id: str | None=None) -> None`
 
-清空**逐张**去底色参数（阈值偏移表 + 逐张算法表）。
+清空**逐张**去底色参数（阈值偏移表 + 逐张算法表 + 单页参数台账）。
 
 「更新图片去底色」开跑前调用（用户 2026-12-12：更新 = 按当前面板的算法
 覆盖整批，手动调过的逐张参数一并作废）。两张表都是"只有用户改过才有
 条目"的稀疏表，整表删掉即回到全 0 / 面板默认算法；删完不留空文件
 （与 ``save_rembg_offset`` 的"空表删文件"同一口径，别留一堆 `{}`）。
 失败静默：参数清不掉不该挡住整批执行（最坏结果只是这一轮沿用旧覆盖）。
+
+``rembg_live_params``（单页实时调整的参数台账）一并清：整批重算会把
+每一页都按面板参数重写，台账里"某页是按旧参数算的"随之失效。
+
+##### `rembg_live_params_path(task_id: str, node_id: str | None=None, primary_id: str | None=None) -> Path`
+
+**单页实时调整的参数台账**：``{页名: 该页成品是按哪份参数算的}``。
+
+主节点沿用 ``rembg_live_params.json``；同一步骤的副本节点落
+``rembg_live_params~<节点>.json``（与 ``rembg_offsets`` 同一套命名）。
+
+为什么需要它（用户 2026-12-12 追问"切图会不会又去一遍底色"）：内存里
+的台账（``RembgLiveMixin._live_done``）一重启就没了，于是"这页是我刚才
+单张调出来的、参数没变"这件事只剩**上次全量执行**那份参数可比 —— 两边
+对不上就会白算一遍（结果一模一样，用户看到的是白闪 + 白等）。把这份
+快照落到任务目录里，切回这张图就能直接显示、不重算。
+
+##### `load_rembg_live_params(task_id: str, node_id: str | None=None, primary_id: str | None=None) -> dict[str, dict]`
+
+读单页参数台账 ``{页名: {参数键: 值}}``；坏文件/坏条目当没有。
+
+⚠️ 这里**不校验具体键**（口径在 ``services.rembg_live`` 的那一份常量，
+store 不该复制一遍）：比对时宿主只取 ``PREVIEW_PARAM_KEYS`` 里的键，
+缺的键自然不等 ⇒ 最多白算一次、随后被新快照覆盖，不会算出错图。
+
+##### `save_rembg_live_param(task_id: str, image_key: str, snapshot: dict, node_id: str | None=None, primary_id: str | None=None) -> None`
+
+记下"这一页的成品是按 ``snapshot`` 这份参数算出来的"（失败静默）。
+
+与 offset/算法两张表的差别：那两张记的是**用户的选择**，这张记的是
+**成品的出处**——所以整批执行前要清、单页算成功才写。
+
+##### `drop_rembg_live_param(task_id: str, image_key: str, node_id: str | None=None, primary_id: str | None=None) -> None`
+
+删掉某一页的台账条目（那条记录不再可信时调用；空表删文件）。
+
+唯一调用方是"结果回来了但上屏/刷新失败"的兜底：此时盘上这条记录已经
+在说谎（它说"这页是按这份参数算的"，用户屏幕却不是），必须撤掉才能让
+下一次重算；顺手保持与 ``save_rembg_offset`` 一致的"空表不留空文件"。
 
 ##### `imposition_output_dir(task_id: str) -> Path`
 

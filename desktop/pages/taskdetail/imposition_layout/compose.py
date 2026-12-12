@@ -100,6 +100,19 @@ class ComposeMixin(ImpositionLayoutHost):
         self._imposition_compose_doc_path: Path | None = None
         self._imposition_compose_doc_mtime: float | None = None
         self._imposition_composed_pages: list[int] = []
+        #: 本轮后台合成的进度 ``(已处理页, 总页数)``；None = 没在合成。
+        #: 只喂两处显示（用户 2026-12-12：与「图片去底色」同一套口径）——
+        #: 顶部流程条那个节点的「执行中 · 37/105」+ 右栏底部那根细进度条。
+        #: ⚠️ 只在**主线程**里读写。
+        self._imposition_compose_progress: tuple[int, int] | None = None
+        #: 这一轮在给**哪个拼版节点**合成（round 开始时快照）。
+        #: 流程条的进度就贴在这一格上——合成跑着用户切到另一个拼版节点时，
+        #: 那一格不该顶着别人的进度（见 ``_sync_imposition_compose_bar``）。
+        self._imposition_compose_node: str | None = None
+        #: 点「生成PDF」前那段同步等待的 **owner 任务号**（None = 没在等）。
+        #: 等的时候状态行归这段等待所有：每页把"合成到第几页"写进去，别让用户
+        #: 盯着"正在合成…"猜还要几分钟。见 :meth:`_compose_imposition_now`。
+        self._imposition_wait_owner: str | None = None
         #: 本轮合成为了给**可见页缩略图**让路，从什么时候开始往后挪的
         #: （``time.monotonic()``；None = 没在让）。见 ``_defer_compose_for_thumbs``。
         self._imposition_compose_deferred_at: float | None = None
@@ -284,6 +297,9 @@ class ComposeMixin(ImpositionLayoutHost):
         ——那边要的是"磁盘一定与落盘版面一致"，不必省这几秒）。
         默认走**增量**：只重写"内容签名变了"的那几页（用户 2026-10-18：
         「不是所有图片都重新存储一份，只存储当前拼版的图片页」）。
+
+        跑起来就把"0/共几页"写上屏，之后由 worker 的 ``page_progress`` 逐页
+        刷新（用户 2026-12-12：整本书几十上百页、一页 ~2s，没有进度就是干等）。
         """
         if not self.task_id:
             return
@@ -344,7 +360,17 @@ class ComposeMixin(ImpositionLayoutHost):
         except OSError:
             self._imposition_compose_doc_mtime = None
         self._imposition_composed_pages = list(order)
+        # 流程条上的进度贴给**这一轮真正在写产物**的那个节点（详见
+        # ``_sync_imposition_compose_bar``：合成跑着时用户可能切节点）
+        self._imposition_compose_node = self.node_of_stage("imposition")
         from desktop.workers import ImpositionComposeWorker, connect_queued
+
+        # 开跑就把"0/共几页"写上屏：第一页要 2s 左右才回进度，先让用户看到
+        # "后台确实在跑、总共多少页"，否则点了开始拼版会有一段没任何反馈的静默。
+        # ⚠️ ``order`` 为空（这轮只是清扫、没有页要写）时不显示：挂一条
+        #    "0/0" 的进度纯属噪音。
+        if order:
+            self._set_imposition_compose_progress(0, len(order))
 
         self.run_worker(
             # 成品后缀随**该页源图**走（用户 2026-10-17）：输入 png 出 png、
@@ -363,10 +389,55 @@ class ComposeMixin(ImpositionLayoutHost):
                     self, worker.page_written,
                     self._on_imposition_page_written, thread,
                 ),
+                connect_queued(
+                    self, worker.page_progress,
+                    self._on_imposition_page_progress, thread,
+                ),
                 worker.finished.connect(thread.quit),
                 worker.failed.connect(thread.quit),
             ),
         )
+
+    def _on_imposition_page_progress(self, done: int, total: int) -> None:
+        """后台每处理完一页：刷新流程条 + 右栏底部进度条（主线程槽）。"""
+        self._set_imposition_compose_progress(done, total)
+
+    def _set_imposition_compose_progress(self, done: int, total: int) -> None:
+        """把"后台合成到第几页"写上屏——**只动显示**，不碰渲染与合成。
+
+        两个落点（用户 2026-12-12：跟「图片去底色」一样）：
+
+        - **顶部流程条**那个拼版节点：「执行中 · 37/105」+ 主色实心圆
+          （``_sync_imposition_compose_bar``）；
+        - **右栏底部那根细进度条**（``_sync_imposition_status``）——与
+          去底色执行时用的是**同一个** ``stage_progress`` 控件，所以"进度条在
+          右栏底部"这件事只有一份实现。
+
+        ⚠️ 这是纯旁路显示：合成本身仍在 worker 线程里跑，写这几下不重排、不重新
+           合成、也不动缩略图队列——用户能一边看进度一边翻页/拖版面。
+        ⚠️ 「生成PDF」前那段等待额外把页数写进**状态行**：那段路执行权还在
+           ``run_stage`` 手里、按钮已置灰，用户能看的只有状态行。
+        """
+        self._imposition_compose_progress = (int(done), int(total))
+        self._sync_imposition_compose_bar()
+        self._sync_imposition_status()
+        owner = getattr(self, "_imposition_wait_owner", None)
+        if owner is not None and owner == self.task_id:
+            self._set_stage_status(
+                f"正在合成最新拼版页 {int(done)}/{int(total)}…（界面不阻塞）"
+            )
+
+    def _clear_imposition_compose_progress(self) -> None:
+        """收起合成进度（整轮收尾 / 失败 / 切任务）。
+
+        ⚠️ 只在**真的没有下一轮**时调：``_on_imposition_composed`` 里若
+           ``_imposition_dirty`` 还有改动，紧接着会补一轮，这时收起再显示只是
+           白闪一下。
+        """
+        self._imposition_compose_progress = None
+        self._imposition_compose_node = None
+        self._sync_imposition_compose_bar()
+        self._sync_imposition_status()
 
     def _on_imposition_page_written(self, index: int, signature: str) -> None:
         """后台**每写完一页**就落该页签名：整轮被关程序/崩溃打断也不丢。
@@ -445,10 +516,12 @@ class ComposeMixin(ImpositionLayoutHost):
             # 间隔显式给（让路路径改过它，见 _schedule_imposition_compose）
             self._imposition_timer.start(COMPOSE_DEBOUNCE_MS)
             return
+        self._clear_imposition_compose_progress()
         self._refresh_print_source()
 
     def _on_imposition_compose_failed(self, message: str) -> None:
         self._imposition_composing = False
+        self._clear_imposition_compose_progress()
         self.log_view.append(f"拼版合成失败：{message}")
         self._toast("error", "拼版合成失败", message)
 
@@ -514,7 +587,8 @@ class ComposeMixin(ImpositionLayoutHost):
         3. 真要合成 → **后台线程**合成（复用 `_compose_imposition_async` 的
            单飞/补轮机制），主线程用 QEventLoop 等收敛——界面保持响应
            （能看日志、滚动界面），执行权仍在 run_stage 手里（按钮已置灰，
-           不会重入）。
+           不会重入）。等待期间状态行逐页显示"正在合成最新拼版页 37/105…"
+           （用户 2026-12-12：整本一页 2s，只写"正在合成…"没法判断还要多久）。
 
         ⚠️ 前置条件含 `imposition_has_pages()`：一页都没拼时没有版面可合成
         （真正的拦路在第四步：列表为空 → 点「生成PDF」会明确提示去拼版）。
@@ -532,6 +606,9 @@ class ComposeMixin(ImpositionLayoutHost):
             self._imposition_dirty = False
             return
         owner_task = self.task_id
+        # 等的时候状态行归这段等待所有：逐页把"合成到第几页"写进去（用户
+        # 2026-12-12：整本 105 页一页 2s，光写"正在合成…"要干等几分钟）。
+        self._imposition_wait_owner = owner_task
         self.log_view.append(
             "拼版版面有更新：正在后台合成（界面不阻塞），完成后继续生成PDF…"
         )
@@ -592,6 +669,8 @@ class ComposeMixin(ImpositionLayoutHost):
         finally:
             poll.stop()
             deadline.stop()
+            # 等待结束（含超时/切任务）：状态行不再归这段等待所有
+            self._imposition_wait_owner = None
         if self.task_id != owner_task:
             # 等待期间切了任务：内存态已被 _reset_imposition_state 复位，
             # 旧任务的合成自会收尾，这里什么都不补。

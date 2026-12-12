@@ -77,6 +77,9 @@ def run(ctx) -> None:
         # 下一轮整批执行就全按面板算法算。
         repo.save_rembg_offset(tid, "0001", 9, **scope)
         repo.save_rembg_algorithm(tid, "0001", "sauvola", **scope)
+        repo.save_rembg_live_param(
+            tid, "0001", {"algorithm": "otsu", "offset": 9}, **scope
+        )
         repo.clear_rembg_page_params(tid, **scope)
         ok("更新前清逐张参数：偏移表被清空",
            repo.load_rembg_offsets(tid, **scope) == {},
@@ -84,6 +87,9 @@ def run(ctx) -> None:
         ok("更新前清逐张参数：算法表被清空",
            repo.load_rembg_algorithms(tid, **scope) == {},
            str(repo.load_rembg_algorithms(tid, **scope)))
+        ok("更新前清逐张参数：单页台账也一并清空（整批会按面板重写每一页）",
+           repo.load_rembg_live_params(tid, **scope) == {},
+           str(repo.load_rembg_live_params(tid, **scope)))
     finally:
         page.deleteLater()
         repo.delete_task(tid)

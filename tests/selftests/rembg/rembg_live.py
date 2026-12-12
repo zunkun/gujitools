@@ -23,6 +23,9 @@
 6. 按钮文案随"跑成功过"变「更新图片去底色」；更新前弹确认：
    - 拒绝 ⇒ 什么都不动（逐张参数保留）；
    - 确认 ⇒ 逐张参数清空、执行参数里的两张覆盖表都是空的。
+7. **单页台账落盘**（用户 2026-12-12「参数不变不用二次去底色」）：内存台账
+   清掉（等价重启）后仍认账——参数没变就不再重算、成品 mtime 不动；
+8. **收单只刷完成的那一页**：目标页不是当前页时不整条重刷大图（不白闪）。
 """
 
 NAME = "rembg_live"
@@ -254,6 +257,61 @@ def run(ctx) -> None:
            (d._live_done.get(stem) or {}).get("algorithm") == "otsu",
            str(d._live_done.get(stem)))
 
+        # ---- 4c. 单页台账落盘：重启（内存台账清空）后也不再白算 ----
+        # 用户 2026-12-12：「图片参数不变的话，不需要二次去底色」——内存台账
+        # （_live_done）只活到进程结束，重启后拿"上次全量执行的参数"来比就会
+        # 对不上，于是单张调过的页各白算一遍（结果一模一样）。
+        _wait(app, lambda: d._live_busy is False, timeout=40)
+        d._live_timer.stop()
+        snapshot_now = d._live_snapshot(panel.get_args())
+        on_disk = repo.load_rembg_live_params(tid, **scope)
+        ok("单页台账已落盘（这页成品是按哪份参数算的）",
+           on_disk.get(stem) == snapshot_now, f"{on_disk.get(stem)} / {snapshot_now}")
+        token_before = d._live_token
+        mtime_before = formal.stat().st_mtime_ns
+        d._live_done.clear()      # 等价重启：内存台账没了
+        d._live_disk = None       # 连缓存也丢掉，强制按盘上的台账判
+        d._maybe_run_live_preview()
+        pump(app, times=2)
+        ok("⚠️ 重启后（内存台账已清）参数没变 ⇒ 不再二次去底色",
+           d._live_token is token_before
+           and formal.stat().st_mtime_ns == mtime_before,
+           f"派发了吗={d._live_token is not token_before} "
+           f"成品被重写了吗={formal.stat().st_mtime_ns != mtime_before}")
+
+        # ---- 4d. 收单只刷**完成的那一页**，不动当前大图 ----
+        # 用户切着图看的时候，上一页的任务回来以前会整条 refresh_display
+        # → 当前页被重新加载一遍（又闪一次）。
+        reloads: list[str] = []
+        real_refresh_page = d.rembg_viewer.refresh_page
+        real_refresh = d.rembg_viewer.refresh_display
+        d.rembg_viewer.refresh_page = lambda path: reloads.append(str(path))
+        d.rembg_viewer.refresh_display = lambda: reloads.append("<整条重刷>")
+        try:
+            d._live_timer.stop()
+            d._live_restart = False
+            fake_token = object()
+            d._live_token = fake_token
+            d._live_pending = snapshot_now
+            d._live_formal = False
+            d._live_image_path = other_path
+            d._on_live_done(fake_token, str(other_formal))
+            d._live_timer.stop()
+            pump(app, times=2)
+            ok("⚠️ 别的页收单：只刷那一页，不整条重刷当前大图",
+               reloads == [str(other_path)], str(reloads))
+            ok("这次收单的台账也落盘了",
+               repo.load_rembg_live_params(tid, **scope).get(other_stem)
+               == snapshot_now,
+               str(repo.load_rembg_live_params(tid, **scope).get(other_stem)))
+        finally:
+            d.rembg_viewer.refresh_page = real_refresh_page
+            d.rembg_viewer.refresh_display = real_refresh
+            d._live_token = None
+            d._live_pending = None
+            d._live_restart = False
+            d._live_timer.stop()
+
     # ---- 5. 改回去 → 成品按原参数再算一遍 ----
     mid_mtime = formal.stat().st_mtime_ns
     snapshot = d._formal_snapshot_for(stem)
@@ -386,3 +444,4 @@ def run(ctx) -> None:
     # 收尾：台账与草稿都别留给后续模块
     d._reset_rembg_live()
     repo.clear_rembg_preview(tid, node)
+    repo.clear_rembg_live_params(tid, **scope)

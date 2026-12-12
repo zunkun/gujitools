@@ -125,6 +125,42 @@ class NodeVisibilityMixin(ImpositionBaseHost):
             self.store.load_imposition_doc(self.task_id, **scope).get("pages")
         )
 
+    # -------------------------------------------------- 后台合成进度 → 流程条
+    def _imposition_bar_index_of(self, node_id: str | None) -> int | None:
+        """某个拼版节点在流程条上的**格序**（图里没有这一格 ⇒ None）。
+
+        同一步骤可以有多个「图片拼版」节点，进度只能贴在**正在合成的那一个**
+        上（同一时刻只有一个节点在写产物）——所以按节点 id 找格，不按阶段。
+        """
+        for bar_index in self.step_bar.optional_bar_indices:
+            if self.node_at_index(bar_index) == node_id:
+                return int(bar_index)
+        return None
+
+    def _sync_imposition_compose_bar(self) -> None:
+        """把合成进度贴到流程条的拼版节点上（其它拼版节点一律不带进度）。
+
+        「执行中 · 37/105」+ 主色实心圆，与「图片去底色」在流程条上的表达同一套
+        （用户 2026-12-12：拼版结果要反馈到顶部流程图，跟去底色一样）。
+
+        ⚠️ 归属看**这一轮在给哪个节点合成**（``_imposition_compose_node``，
+           round 开始时快照的），不是现查"当前显示哪个节点"：合成跑着的时候用户
+           可能切到同一步骤的另一个拼版节点，那一格不该顶着别人的进度。
+        """
+        progress = getattr(self, "_imposition_compose_progress", None)
+        owner = getattr(self, "_imposition_compose_node", None)
+        if owner is None:
+            # 没有"这一轮在给谁合成"的快照时按当前节点算：正常路径都会先写快照
+            # （见 ``_compose_imposition_async``），这里只是兜底，别把进度吞掉。
+            owner = self.node_of_stage("imposition")
+        for bar_index in self.step_bar.optional_bar_indices:
+            mine = progress is not None and (
+                self.node_at_index(bar_index) == owner
+            )
+            self.step_bar.set_imposition_node_progress(
+                bar_index, progress if mine else None
+            )
+
     def _sync_imposition_switch(self, _visible=None) -> None:
         """把三态判据的结果刷到拼版面板的启用开关上（可用性 + 原因）。
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from desktop.store import IMPOSITION_LABEL, IMPOSITION_STAGE
+from desktop.store import IMPOSITION_STAGE
 
 if TYPE_CHECKING:
     from desktop.pages.taskdetail.imposition._host import ImpositionBaseHost
@@ -63,7 +63,10 @@ class DetailMixin(ImpositionBaseHost):
         self._sync_download_print_button()
         self.detect_stats.setVisible(False)
         self.history_block.setVisible(False)
-        self._set_stage_status(f"{IMPOSITION_LABEL}：可选节点（拼版版面）")
+        # 状态行文案 + 右栏底部那根进度条都交给同一个出口：进来时后台若正在
+        # 合成，进度条要立刻补上当前页数（用户 2026-12-12：跟去底色一样落在
+        # 右栏底部，不另起一行文字）
+        self._sync_imposition_status()
         self._apply_control_width()
         # 开关回填当前选择状态（blockSignals 避免回抛覆盖落盘值）
         checkbox = getattr(self, "imposition_enabled_checkbox", None)
@@ -90,6 +93,11 @@ class DetailMixin(ImpositionBaseHost):
         self.close_imposition_zoom_popup()
         self._imposition_dirty = False
         self._imposition_composing = False
+        # 在飞那轮的进度/等待归属随任务清：新任务的流程条上不该还挂着上个任务的
+        # "执行中 · 37/105"，也不该继续把进度写进新任务的步骤状态行/进度条
+        self._imposition_wait_owner = None
+        self._imposition_compose_node = None
+        self._clear_imposition_compose_progress()
         # 「给可见页缩略图让路」的计时随任务清（旧任务的等待不该拖住新任务合成）
         self._imposition_compose_deferred_at = None
         # 「上次落盘时的逐页签名」随任务清：新任务的版面与本任务无关，留着会让

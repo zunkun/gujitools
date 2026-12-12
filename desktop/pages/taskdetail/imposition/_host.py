@@ -89,6 +89,8 @@ class ImpositionBaseHost:
     _seed_composed_sigs_from_disk: Callable[[], None]
     _select_imposition_detail: Callable[[], None]
     _reset_imposition_state: Callable[[], None]
+    _clear_imposition_compose_progress: Callable[[], None]
+    _sync_imposition_status: Callable[[], None]
     _print_source_mark: Callable[[], tuple]
     _print_source_mark_text: Callable[[], str]
     _refresh_print_source: Callable[..., None]
