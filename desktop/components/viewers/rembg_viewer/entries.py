@@ -197,9 +197,11 @@ class EntriesMixin(RembgViewerHost):
         """某条目的去底色结果图：草稿优先，其次正式成品。
 
         1. ``self._preview_dir``（实时调整的草稿，``tasks/<任务号>/preview/rembg``）：
-           只有**这一页**在这一步里看到的预览；用户没点「执行去底色」，
-           下游取图看不到它（用户 2026-11-04）。
-        2. ``self._rembg_dir``（正式成品 ``stages/rembg[~节点]``，「执行去底色」产出）。
+           **只有本步还没跑成功过**时才会被设上（见 ``page_preview`` 的传参）。
+           那时单张调整只在这一步可见，下游没有输入（用户 2026-11-04）；
+        2. ``self._rembg_dir``（正式成品 ``stages/rembg[~节点]``）：本步跑成功过
+           之后，单张调整**直接覆盖**这里的同名页，也是下游看到的同一份
+           （用户 2026-12-12）。
         """
         entry = entry if entry is not None else self._current_entry()
         if not entry:

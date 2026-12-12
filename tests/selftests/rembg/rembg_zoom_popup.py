@@ -115,8 +115,13 @@ def run(ctx) -> None:
            len(dispatched) == 1, str(len(dispatched)))
         _pump_until(app, lambda: d._live_busy is False, 25)
         ok("那一单正常算完", d._live_busy is False)
-        out = d.store.rembg_preview_dir(tid, d.node_of_stage("rembg"))
-        ok("草稿目录里有产物", any(Path(out).glob("*.png")) if Path(out).exists() else False,
-           out)
+        # 落点按唯一判据问（跑成功过 ⇒ 正式成品目录；否则草稿）——本模块可能被
+        # 单独运行（那时去底色还没执行过），断言写死任一侧都会假失败。
+        _entry = d.rembg_viewer.current_entry_path()
+        _target_dir, _formal = d._live_output_dir()
+        _out = (Path(_target_dir) / f"{Path(_entry).stem}.png") if _entry else None
+        ok("那一单的产物落在判据给的落点（不是空算）",
+           _out is not None and _out.is_file(),
+           f"out={_out} formal={_formal}")
     finally:
         d._start_live_job = real_dispatch

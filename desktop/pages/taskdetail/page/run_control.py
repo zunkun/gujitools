@@ -28,6 +28,11 @@ class RunControlMixin:
     #: 鼠标双击间隔（通常 ≤250ms），又不至于让人感觉"点了没反应"。
     RUN_DEBOUNCE_MS = 400
 
+    #: 「已经成功执行过 → 按钮加前缀」的步骤（阶段 key → 前缀）。
+    #: 目前只有去底色：它是**一步覆盖式**产出（没有提交动作），跑完再点就是
+    #: 整批覆盖，用「更新」这个词把"会覆盖"提前说出来（用户 2026-12-12）。
+    RENAME_WHEN_COMPLETED = {"rembg": "更新"}
+
     def _busy_label(self) -> str | None:
         """当前有执行在跑就返回它的名字，空闲返回 None（按钮状态的唯一判据）。
 
@@ -87,6 +92,26 @@ class RunControlMixin:
     def _refresh_run_buttons(self) -> None:
         """执行权变化后重刷按钮（不额外读盘）。"""
         self._update_run_buttons()
+
+    def _apply_run_button_text(self, stage: str, completed: bool) -> None:
+        """主按钮文案：**跑成功过**的步骤改说「更新…」（用户 2026-12-12）。
+
+        「图片去底色」跑成功一次之后，再点它就是**覆盖已有产物**（还会按新
+        算法/新参数重算全部页），所以改叫「更新图片去底色」，执行前另弹确认
+        （见 ``runner/launch.py::_confirm_rembg_update``）。
+
+        ⚠️ 文案本体仍取 ``spec.run_button_text``（唯一事实来源），这里只加前缀：
+        把"更新图片去底色"整串写死在这里，加一步/改文案时两处就会分叉。
+        """
+        from desktop.steps import ports
+
+        spec = ports.spec_for_stage(stage)
+        base = spec.run_button_text if spec else "执行本步骤"
+        prefix = self.RENAME_WHEN_COMPLETED.get(stage) if completed else None
+        text = f"{prefix}{base}" if prefix else base
+        # 只在真变了才 setText：本方法在运行期每 ≤200ms 会被拉一次
+        if self.run_button.text() != text:
+            self.run_button.setText(text)
 
     def _update_run_buttons(self) -> None:
         running = self._busy_label() is not None

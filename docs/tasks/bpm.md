@@ -529,7 +529,7 @@ python tools/gen_default_bpmn.py --check   # 校验两个模板没写坏
 `imposition_source_files()` 又写死读 `stages/rembg` —— **一处错、一处掩盖**：
 默认流程下用户看到的候选池一直是对的，直到页面按连线取图才暴露出连线是错的。
 判据是业务事实：`-l`/`-r` 成对半页图由第二步「提交本次任务」逐框裁出、
-第三步「执行去底色」整图去底后落在 `stages/rembg`，且
+第三步「图片去底色」整图去底后落在 `stages/rembg`，且
 `task_default.bpmn` 里「图片拼版」排在「图片去底色」**之后**。
 
 ### 硬规则：流程读不出来**必须让用户看见**

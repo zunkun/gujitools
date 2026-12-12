@@ -79,15 +79,15 @@ class TaskLayoutMixin(TaskMixinBase):
                           primary_id: str | None = None) -> Path:
         """去底色「实时调整」的**草稿目录**（``tasks/<任务号>/preview/rembg[~节点]``）。
 
-        ⚠️ **必须与正式成品目录分开**（用户 2026-11-04）：改参数/切缩略图时的
-        实时结果只是"这一步里看到的预览"，用户还没点「执行去底色」——
-        - 不能落进 ``stages/rembg``（否则拼版 / 第四步直接把它当正式输入，
-          而且会覆盖掉上一轮全量执行的成品）；
-        - 不能落进 ``stages/`` 下任何地方（那边的目录一概被当成阶段产物）；
-        - 也不能顺手写 ``rembg_methods`` 侧车（``ports.rembg_methods_path``
-          只认 ``stages/`` 下的目录，草稿目录天然不命中，正好）。
+        ⚠️ 只在**本步还没成功执行过**时用（用户 2026-12-12 口径）：
+        - 那时下游本来就没有输入，改参数算出的图只该在本步看，不能落进
+          ``stages/rembg``（否则拼版 / 第四步会把它当正式产物）；
+        - 也顺手不写 ``rembg_methods`` 侧车（``ports.rembg_methods_path`` 只认
+          ``stages/`` 下的目录，草稿目录天然不命中，正好）。
 
-        草稿在「执行去底色」开始时整体清空（见 ``RembgLiveMixin._drop_live_results``）。
+        本步跑成功过之后，单张调整**直接覆盖正式成品**，本目录退休（查看器也
+        不再传它，见 ``page_preview``）；全量执行开始时整体清空
+        （见 ``RembgLiveMixin._drop_live_results``）。
         """
         if node_id:
             items = self.task_diagram(task_id).node_ids_of("rembg")
@@ -220,6 +220,26 @@ class TaskLayoutMixin(TaskMixinBase):
         if self.task_dir(task_id).exists():
             write_json(path, data)
             write_owner(path, node_id or primary_id)
+
+    def clear_rembg_page_params(self, task_id: str, node_id: str | None = None,
+                                primary_id: str | None = None) -> None:
+        """清空**逐张**去底色参数（阈值偏移表 + 逐张算法表）。
+
+        「更新图片去底色」开跑前调用（用户 2026-12-12：更新 = 按当前面板的算法
+        覆盖整批，手动调过的逐张参数一并作废）。两张表都是"只有用户改过才有
+        条目"的稀疏表，整表删掉即回到全 0 / 面板默认算法；删完不留空文件
+        （与 ``save_rembg_offset`` 的"空表删文件"同一口径，别留一堆 `{}`）。
+        失败静默：参数清不掉不该挡住整批执行（最坏结果只是这一轮沿用旧覆盖）。
+        """
+        for path in (
+            self.rembg_offsets_path(task_id, node_id, primary_id),
+            self.rembg_algorithms_path(task_id, node_id, primary_id),
+        ):
+            try:
+                path.unlink(missing_ok=True)
+                owner_path(path).unlink(missing_ok=True)
+            except OSError:
+                pass
 
     def imposition_output_dir(self, task_id: str) -> Path:
         """「图片拼版」产出的成品拼版页图目录（列表顺序即页序）。

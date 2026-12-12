@@ -629,7 +629,7 @@ guji/
     sizes.json          # 页面图片原始尺寸 {页stem: [w, h]}
     ui.json             # 界面状态（当前只有 last_stage：上次停留的步骤 key）
     drafts/<阶段>.json  # 参数暂存：用户改过但还没执行的阶段参数（进页面时优先回填）
-    preview/rembg[~节点]/ # 去底色实时调整的草稿图（只在这步显示；执行前下游看不到）
+    preview/rembg[~节点]/ # 去底色实时调整的草稿图（仅本步**还没执行过**时；执行过之后单页调整直接覆盖 stages/rembg，下游同步可见）
     inserted/           # 第四步「插入图片」的副本（唯一文件名，可重复插入同一张图）
     runs/               # 子进程执行配置 run-*.json / detect-config.json
     thumbnails/

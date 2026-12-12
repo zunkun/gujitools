@@ -1,19 +1,26 @@
 # -*- coding: utf-8 -*-
-"""第三步「图片去底色」的**实时调整**控制器（单页、只写草稿目录）。
+"""第三步「图片去底色」的**实时调整**控制器（单页、算完立刻替换这一页）。
 
 用户改 offset / type / 印章等参数或翻页时，**只重算当前页**并立刻上屏，不必等
-「执行去底色」全量任务。
+「图片去底色」全量任务。
 
-⚠️ 2026-11-04 语义再定（用户口径，取代 2026-10-22 那版）：
-1. 上一步执行，下一步才有数据；
-2. 检测版框要「检测 + 提交」两步都执行，下游才有数据；
-3. 去底色只是切缩略图/改参数时算出的图**只属于这一步的预览**——落
-   ``tasks/<任务号>/preview/rembg[~节点]/``（见 ``store.rembg_preview_dir``），
-   **绝不写进 ``stages/rembg``**。用户没点「执行去底色」之前，拼版 / 第四步
-   看不到它（它们只认正式成品目录），也不会覆盖上一轮全量执行的成品。
+⚠️ 2026-12-12 语义再定（用户口径，取代 2026-11-04 那版）。分界是**本步跑成功
+过没有**，因为下游只有两种状态：还没输入、或者已经有成品。
 
-与「执行去底色」的分工：那个是全量，开始前会清空预览草稿（
-:meth:`RembgLiveMixin._drop_live_results`）；这里只算**当前这一页**。
+1. **本步已经成功执行过**（``stages/rembg`` 里有全量成品）⇒ 单张调整就是
+   "更新这一页的成品"：直接覆盖 ``stages/rembg[~节点]/<页名>.png``，顺手刷新
+   第四步缩略图与 ``rembg_methods`` 侧车。切到下一步/拼版**看到的就是新图**
+   （2026-12-12 用户报障：以前只写草稿，下游仍是旧成品）。此时
+   ``preview/rembg`` 不再参与显示。
+2. **还没跑成功过** ⇒ 仍旧只写草稿 ``tasks/<任务号>/preview/rembg[~节点]/``
+   （见 ``store.rembg_preview_dir``）：那时下游本来就没有输入，不该冒出半套
+   "没人执行过"的图，也不能让预览覆盖上一轮成品（上一轮不存在，但规则统一）。
+
+落点判据唯一实现在 :meth:`RembgLiveMixin._live_output_dir`，查看器的
+``preview_dir`` 入参也用同一判据（``page_preview``），两处不许各写一套。
+
+与「图片去底色 / 更新图片去底色」的分工：那个是全量，开始前会清空预览草稿
+（:meth:`RembgLiveMixin._drop_live_results`）；这里只算**当前这一页**。
 参数与该页已有结果所用的取值一致时不再重算。
 """
 
@@ -36,7 +43,8 @@ if TYPE_CHECKING:
 class RembgLiveMixin:
     """依赖宿主页面提供：store / task_id / process / rembg_viewer /
     current_stage() / current_node() / node_of_stage() / run_worker /
-    _latest_success_run() / panel_host_of_step() / imposition_effective()。"""
+    _latest_success_run() / panel_host_of_step() / imposition_effective() /
+    _rembg_stage_completed() / _refresh_stale_notices()。"""
 
     if TYPE_CHECKING:
         store: TaskStore
@@ -52,6 +60,8 @@ class RembgLiveMixin:
         panel_host_of_step: Callable[[str], Any]
         _node_scope: Callable[..., dict]
         imposition_effective: Callable[[], bool]
+        _rembg_stage_completed: Callable[[], bool]
+        _refresh_stale_notices: Callable[[], None]
 
     #: 参数连发时的防抖窗口（拖一次滑块会发几十次 valueChanged）
     LIVE_DEBOUNCE_MS = 350
@@ -87,6 +97,8 @@ class RembgLiveMixin:
         #: 预处理吃 CPU，多单叠着跑会让页面明显卡顿（用户 2026-11-30）。
         self._live_busy = False
         self._live_restart = False
+        #: 在飞的那一单是不是写正式成品（见 :meth:`_live_output_dir`）
+        self._live_formal = False
         #: 待落盘的逐张 offset：(task_id, stem, value, node_id, primary_id)
         self._offset_pending: tuple | None = None
         #: 待落盘的逐张算法：(task_id, stem, algorithm, node_id, primary_id)
@@ -332,6 +344,27 @@ class RembgLiveMixin:
         """只取「影响去底色结果」的那几个键做快照。"""
         return {key: args.get(key) for key in self.PREVIEW_PARAM_KEYS}
 
+    def _live_output_dir(self) -> tuple[Path, bool]:
+        """单张实时结果的落点 → ``(目录, 是否写正式成品目录)``。
+
+        ⚠️ **唯一判据**（2026-12-12 用户口径）：本步在这个节点上**成功执行过**
+        就直接覆盖正式成品，下游（拼版 / 第四步）立刻能看到；没成功过才写草稿。
+        查看器挑显示源（``page_preview``）、派发 worker、以及"要不要按新参数
+        补算"的存在性判断，都必须问这一个方法——三处各写一套必然分叉。
+        """
+        task_id = self.task_id
+        if not task_id:
+            # 实时调整只在任务详情里有意义；没有任务上下文就没有"落点"可言，
+            # 直接说清而不是退回 ``Path("")``（那是 "."，会被当成真目录）。
+            raise RuntimeError("实时去底色需要在任务上下文中运行")
+        node = self.node_of_stage("rembg")
+        if self._rembg_stage_completed():
+            return (
+                Path(self.store.node_or_stage_output(task_id, node, "rembg")),
+                True,
+            )
+        return Path(self.store.rembg_preview_dir(task_id, node)), False
+
     def _formal_snapshot_for(self, stem: str) -> dict | None:
         """某张图片最近一次**全量执行**所用的参数（含它自己的 offset）。"""
         record = self._latest_success_run("rembg")
@@ -402,30 +435,28 @@ class RembgLiveMixin:
         stem = Path(entry_path).stem
         snapshot = self._live_snapshot(args)
         applied = self._live_done.get(stem)
-        preview_dir = self.store.rembg_preview_dir(
-            self.task_id, self.node_of_stage("rembg")
-        )
-        has_preview = (Path(preview_dir) / f"{stem}.png").exists()
-        if has_preview:
+        # 落点唯一判据（见 _live_output_dir）：本步跑成功过就认正式成品，
+        # 否则认草稿。存在性也按它问——两边混着问会"以为算过了"而不重算。
+        target_dir, _formal = self._live_output_dir()
+        has_result = (Path(target_dir) / f"{stem}.png").exists()
+        if has_result:
             if applied == snapshot:
-                return  # 草稿已经是这份参数算出来的
-        elif applied is None:
-            # 还没有草稿：正式成品与当前参数一致 ⇒ 这一步显示就是正式成品，
-            # 无需补算（补算只在"正式成品缺失 / 参数已经不一致"时发生）。
-            formal_dir = self.store.node_or_stage_output(
-                self.task_id, self.node_of_stage("rembg"), "rembg"
-            )
-            if (Path(formal_dir) / f"{stem}.png").exists():
-                if snapshot == self._formal_snapshot_for(stem):
-                    return
+                return  # 这个落点上已经是这份参数算出来的
+            if applied is None and snapshot == self._formal_snapshot_for(stem):
+                # 还没在本会话算过、盘上却已存在：它是"上一次全量执行的参数"
+                # 算出来的（刚跑完 / 刚进这一步），这一页显示就是它，不必重算。
+                return
         self._start_live_job(entry_path, args)
 
     def _start_live_job(self, image_path: str, args: dict) -> None:
-        """派发单页任务到后台线程：去底色 → **只写预览草稿**（不碰正式产物）。
+        """派发单页任务到后台线程：去底色 → 写**当前落点**（见下）。
 
-        ⚠️ 草稿目录在 ``tasks/<任务号>/preview/rembg`` 下，不是 ``stages/rembg``：
-        下游（拼版 / 第四步）按阶段产物目录取图，天然看不到它；``rembg_methods``
-        侧车也不会被写（那个只认 ``stages/`` 下的目录）。
+        ⚠️ 落点由 :meth:`_live_output_dir` 决定：
+        - 本步已成功执行过 ⇒ 覆盖 ``stages/rembg`` 的同名页 + 第四步缩略图 +
+          ``rembg_methods`` 侧车——**这是"更新这一页"**，下游马上看到（用户
+          2026-12-12：以前只写草稿，下游仍是旧成品）；
+        - 还没成功执行过 ⇒ 只写 ``preview/rembg`` 草稿，不碰正式产物、不写
+          缩略图/侧车（下游此时本来就没有输入）。
 
         ⚠️ 整段包 try：``_live_busy`` 一旦在派发中途抛异常时留成 True，页面就
         再也不算预览了（用户看到的是"卡死"）。宁可打日志、把忙标记放回去。
@@ -450,7 +481,13 @@ class RembgLiveMixin:
         """:meth:`_start_live_job` 的实际派发（异常由调用方兜住）。"""
         self._live_busy = True
         node = self.node_of_stage("rembg")
-        out_dir = self.store.rembg_preview_dir(task_id, node)
+        out_dir, formal = self._live_output_dir()
+        # ⚠️ 写正式成品时必须顺手刷新第四步缩略条（``thumbnails/print``）：
+        #    它按"mtime 不旧于成品图"判缓存有效，不刷新就会一直贴旧缩略图。
+        #    草稿阶段不写（那是下游数据，草稿不算执行过）。
+        thumb_dir = (
+            str(self.store.rembg_thumbnails_dir(task_id, node)) if formal else None
+        )
         token = object()
         # 上一单还在飞就先取消（token 守卫只丢结果，省算力）
         previous = getattr(self, "_live_worker", None)
@@ -461,6 +498,8 @@ class RembgLiveMixin:
                 pass
         self._live_token = token
         self._live_pending = self._live_snapshot(args)
+        #: 这一单写的是不是**正式成品**（回来时要按它决定是否通知下游）
+        self._live_formal = formal
         # 同页左右裁图共享阈值的上下文：最近上游 detect 的 boxes.json + 逐张
         # 算法表（占位标记与"用哪种算法"都从这两处来，不靠文件名猜）。
         live_args = dict(args)
@@ -474,9 +513,8 @@ class RembgLiveMixin:
         )
         # ⚠️ 只在**说明行**提示，**不动大图**：页面要优先显示。
         self.rembg_viewer.show_live_pending()
-        # ⚠️ thumb_dir 传 None：预览不得写第四步的缩略图缓存（那是下游数据）。
         worker = RembgLiveWorker(
-            str(image_path), live_args, str(out_dir), None, token
+            str(image_path), live_args, str(out_dir), thumb_dir, token
         )
         self._live_worker = worker
         self.run_worker(
@@ -495,8 +533,11 @@ class RembgLiveMixin:
     def _on_live_done(self, token, out_path: str) -> None:
         """单页结果回来：过期则丢弃，否则记账并刷新本步显示。
 
-        ⚠️ **不通知下游**（用户 2026-11-04）：草稿还没"执行"，拼版 / 第四步
-        取图仍旧是正式成品目录，这里刷新它们只会把预览混进下游。
+        ⚠️ **写的是正式成品时才算"下游真的变了"**（用户 2026-12-12）：这一单
+        覆盖了 ``stages/rembg`` 的同名页 ⇒ 已生成的 PDF / 拼版缩略条都成了旧
+        数据，得重算一次过期提示缓存（``_refresh_stale_notices``，只在落正式
+        成品的这一单做，草稿阶段不做）。草稿阶段仍旧不通知下游（用户
+        2026-11-04：没执行的预览不该混进下游）。
         """
         if token is not self._live_token:
             return
@@ -517,6 +558,13 @@ class RembgLiveMixin:
             #    参数会 early-return（不重算），而屏幕上是旧图——用户看到的就是
             #    "改了没反应"。所以失败必须把这一条撤掉，下次还能再算。
             self._live_done.pop(stem, None)
+        # 落正式成品 ⇒ 下游数据真的变了：重算「已生成的 PDF 还是不是当前取图
+        # 目录的产物」这份缓存（判据要读盘，只在收单这一刻算一次）。
+        if self._live_formal:
+            try:
+                self._refresh_stale_notices()
+            except Exception:  # noqa: BLE001 - 缓存没刷好不该拖垮实时调整
+                pass
         self._restart_live_if_pending()
 
     def _on_live_failed(self, token, message: str) -> None:
@@ -553,7 +601,7 @@ class RembgLiveMixin:
             try:
                 self.rembg_viewer.show_live_failed(
                     "这一页的实时预览连续超时，已停止重算；"
-                    "可以改参数再试，或直接「执行去底色」"
+                    "可以改参数再试，或直接点上面的去底色按钮"
                 )
             except Exception:  # noqa: BLE001
                 pass
@@ -570,17 +618,19 @@ class RembgLiveMixin:
 
     # ---------------------------------------------------------------- 清理
     def _drop_live_results(self) -> None:
-        """丢弃实时预览草稿（全量「执行去底色」开始前调用）。
+        """丢弃实时预览草稿（全量「图片去底色 / 更新图片去底色」开始前调用）。
 
-        ⚠️ 这里必须**删草稿文件**（用户 2026-11-04）：草稿目录只服务"执行前
-        在这一步里看"，正式执行会按逐张偏移表重写全部页并产出正式成品；
-        草稿留着只会让这一步继续显示过期预览。正式成品目录不动。
+        ⚠️ 这里必须**删草稿文件**：草稿目录只服务"还没执行过的那段时间"，正式
+        执行会重写全部页并产出正式成品；草稿留着只会让查看器继续显示过期预览
+        （已执行过的任务查看器不再认草稿，但草稿文件本身也不该留着占地方）。
+        正式成品目录不动。
         """
         self._flush_pending_offset()
         self._live_token = None
         self._live_pending = None
         self._live_busy = False
         self._live_restart = False
+        self._live_formal = False
         self._live_job_timer.stop()
         self._live_timeouts.clear()
         self._live_done.clear()
@@ -601,3 +651,4 @@ class RembgLiveMixin:
         self._live_pending = None
         self._live_busy = False
         self._live_restart = False
+        self._live_formal = False

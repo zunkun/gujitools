@@ -15,7 +15,9 @@ class StageLaunchMixin:
         _acquire_run: Any
         _input_node_mode: Any
         _release_run: Any
+        _rembg_stage_completed: Any
         _run_stage_unchecked: Any
+        control_stack: Any
         current_node: Any
         current_stage: Any
         imposition_effective: Any
@@ -85,6 +87,19 @@ class StageLaunchMixin:
                 "直接看清单或进入下一步即可。",
             )
             return
+        # 去底色**已经跑成功过** ⇒ 这一次点是「更新图片去底色」：会覆盖已有
+        # 产物（并按当前面板的算法整批重算），先弹确认（用户 2026-12-12）。
+        # ⚠️ 放在 _acquire_run **之前**：确认框是模态的，先占执行权再弹窗会让
+        #    按钮整段时间灰着，还容易和防抖窗口犯规。输入没就位时也不弹
+        #    （下面的 _run_stage_unchecked 会给出"缺输入"的准话，别让人先确认
+        #    一次再看到失败）。
+        if (
+            self.current_stage() == "rembg"
+            and self._rembg_stage_completed()
+            and self._stage_inputs_ready()
+            and not self._confirm_rembg_update()
+        ):
+            return
         if not self._acquire_run("步骤"):
             return
         try:
@@ -95,6 +110,47 @@ class StageLaunchMixin:
             # 一旦进程起来了，生命周期改由 _worker_finished 释放。
             if self.running_stage is None:
                 self._release_run()
+
+    def _rembg_panel_algorithm_label(self) -> str:
+        """面板当前选中的去底色算法（给人看的名字）；读不到退回通用说法。
+
+        确认框要把"按哪个算法重算"说清楚：逐张参数会被清空（用户 2026-12-12），
+        用户此刻能看到的唯一算法选择就是面板上那一个。
+        """
+        try:
+            panel = self.control_stack.currentWidget()
+            key = str(panel.get_args().get("algorithm") or "")
+            from utils.rembg_algorithms import ALGORITHMS
+
+            label = {item.key: item.label for item in ALGORITHMS}.get(key, key)
+            return label or "当前选中算法"
+        except Exception:  # noqa: BLE001 - 面板没建/参数没填好：只影响文案
+            return "当前选中算法"
+
+    def _confirm_rembg_update(self) -> bool:
+        """「更新图片去底色」的覆盖确认（用户 2026-12-12 定的文案）。
+
+        ⚠️ 必须走 ``desktop.ui.confirm_dialog.ConfirmDialog``：qfluent 的
+        ``MessageBox`` 是"窗口内遮罩"、模态语义不成立（点了当当作响），
+        见那个模块开头的说明。
+
+        ⚠️ 文案第二段说明"逐张参数会被清空"：这是与覆盖同时发生的事
+        （``runner/stage_exec.py`` 在开跑前清 ``rembg_offsets`` /
+        ``rembg_algorithms``），不写出来，用户会以为调过的页还照旧。
+        """
+        from desktop.ui.confirm_dialog import ConfirmDialog
+
+        dialog = ConfirmDialog(
+            "更新图片去底色",
+            "执行更新图片去底色会覆盖之前去底色产物，原本去底色结果会丢失，"
+            "确认要执行？<br><br>"
+            "逐张调过的阈值偏移 / 算法也会清空，全部按当前面板的算法"
+            f"（{self._rembg_panel_algorithm_label()}）重新去底色。",
+            self.window(),
+            rich=True,
+            yes_text="更新",
+        )
+        return bool(dialog.exec())
 
     def _stage_inputs_ready(self) -> bool:
         """**当前这一步（当前节点）**的输入齐不齐，可以开跑吗。

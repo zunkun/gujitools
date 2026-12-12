@@ -4,7 +4,7 @@
 
 桌面端：GUI 主进程、worker 子进程、存储、界面系统
 
-覆盖 377 个模块、327 个公开类、1655 个公开函数/方法（生成于 2026-12-04）。
+覆盖 377 个模块、327 个公开类、1656 个公开函数/方法（生成于 2026-12-12）。
 
 > 生成命令：`python tools/gen_api_docs.py`。签名与说明均直接取自源码，表格中标注 _—_ 表示该符号尚未编写 docstring。
 
@@ -314,7 +314,7 @@
 | [`desktop.store.tasks.base`](#desktopstoretasksbase) | 1 | 0 |
 | [`desktop.store.tasks.diagram`](#desktopstoretasksdiagram) | 1 | 5 |
 | [`desktop.store.tasks.inputs`](#desktopstoretasksinputs) | 1 | 15 |
-| [`desktop.store.tasks.paths`](#desktopstoretaskspaths) | 1 | 31 |
+| [`desktop.store.tasks.paths`](#desktopstoretaskspaths) | 1 | 32 |
 | [`desktop.store.tasks.readiness`](#desktopstoretasksreadiness) | 1 | 4 |
 | [`desktop.store.tasks.records`](#desktopstoretasksrecords) | 1 | 12 |
 | [`desktop.store.tasks.scheduling`](#desktopstoretasksscheduling) | 1 | 5 |
@@ -7312,8 +7312,9 @@ thumb_provider: (path_text) -> Path | dict | None，可选的小图来源。
 各 provider 给出检测框 / 边距 / 缩略图来源。
 
 ``preview_dir``：**实时调整的草稿目录**。里面的同名文件优先级高于
-``rembg_dir`` 的正式成品——用户改参数/翻页时的预览只存在这里，
-它没"执行"，下游看不到（见 ``store.rembg_preview_dir``）。
+``rembg_dir`` 的正式成品。宿只在**本步还没跑成功过**时传它（那段
+时间下游本来就没有输入）；跑成功过之后单张调整直接覆盖正式成品，
+草稿目录退休（见 ``store.rembg_preview_dir`` / ``page_preview``）。
 
 ``single_column_book``＋``page_width_provider``：整本书是否已判定为
 **单栏书**（``utils.book_layout``）。为真时「单个宽框」的半幅页要按
@@ -7346,8 +7347,8 @@ thumb_provider: (path_text) -> Path | dict | None，可选的小图来源。
 
 实时去底色正在计算：只在**下方说明行**给个反馈，**不动大图**。
 
-⚠️ 结果只写预览草稿（``preview_dir``），不算正式成品——算完宿主调
-:meth:`refresh_display`，大图会优先显示草稿。
+⚠️ 算完宿主调 :meth:`refresh_display`：本步跑成功过时结果**就是**正式
+成品（覆盖同名页，下游同步可见），没跑过时才是草稿（``preview_dir``）。
 
 ##### `show_live_failed(message: str) -> None`
 
@@ -8706,13 +8707,15 @@ PDF排版模块页：拖入成品图（一批或一个文件夹）→ 调版面 
 为什么独立页此前没有这个能力（用户 2026-11-21 提出）：
 
 任务流程第三步有 :class:`~desktop.pages.taskdetail.rembg_live.RembgLiveMixin`，
-它把草稿写进 ``tasks/<任务号>/preview/rembg[~节点]/``——那个路径的前提是**有
-任务号**。独立功能页没有任务，于是这条链整条空着：用户调阈值偏移必须点
-「开始去底色」跑完整批，才看得到效果。
+它把单页结果写到**有任务号才说得清**的落点（本步还没执行过 → 草稿
+``tasks/<任务号>/preview/rembg[~节点]/``；执行过 → 直接覆盖正式成品）。独立
+功能页没有任务，于是这条链整条空着：用户调阈值偏移必须点「开始去底色」跑完整
+批，才看得到效果。
 
 本模块把同一件事接到独立页上，差别只有**草稿落在哪**：
 
-- 任务流程：``tasks/<任务号>/preview/rembg[~节点]/``（随任务删除）；
+- 任务流程：``tasks/<任务号>/preview/rembg[~节点]/``（还没执行过时；执行过之后
+  单页结果直接更新正式成品，见 ``pages/taskdetail/rembg_live.py``）；
 - 独立页：``singletask/<独立功能>/preview/<源名-指纹>/``（随换源丢弃）。
 
 两条线共用同一份计算与口径：
@@ -10506,28 +10509,36 @@ PDF 路径解析、旧数据判定、另存与逐页导出。
 
 源码：[`desktop/pages/taskdetail/rembg_live.py`](../../desktop/pages/taskdetail/rembg_live.py)
 
-第三步「图片去底色」的**实时调整**控制器（单页、只写草稿目录）。
+第三步「图片去底色」的**实时调整**控制器（单页、算完立刻替换这一页）。
 
 用户改 offset / type / 印章等参数或翻页时，**只重算当前页**并立刻上屏，不必等
-「执行去底色」全量任务。
+「图片去底色」全量任务。
 
-⚠️ 2026-11-04 语义再定（用户口径，取代 2026-10-22 那版）：
-1. 上一步执行，下一步才有数据；
-2. 检测版框要「检测 + 提交」两步都执行，下游才有数据；
-3. 去底色只是切缩略图/改参数时算出的图**只属于这一步的预览**——落
-   ``tasks/<任务号>/preview/rembg[~节点]/``（见 ``store.rembg_preview_dir``），
-   **绝不写进 ``stages/rembg``**。用户没点「执行去底色」之前，拼版 / 第四步
-   看不到它（它们只认正式成品目录），也不会覆盖上一轮全量执行的成品。
+⚠️ 2026-12-12 语义再定（用户口径，取代 2026-11-04 那版）。分界是**本步跑成功
+过没有**，因为下游只有两种状态：还没输入、或者已经有成品。
 
-与「执行去底色」的分工：那个是全量，开始前会清空预览草稿（
-:meth:`RembgLiveMixin._drop_live_results`）；这里只算**当前这一页**。
+1. **本步已经成功执行过**（``stages/rembg`` 里有全量成品）⇒ 单张调整就是
+   "更新这一页的成品"：直接覆盖 ``stages/rembg[~节点]/<页名>.png``，顺手刷新
+   第四步缩略图与 ``rembg_methods`` 侧车。切到下一步/拼版**看到的就是新图**
+   （2026-12-12 用户报障：以前只写草稿，下游仍是旧成品）。此时
+   ``preview/rembg`` 不再参与显示。
+2. **还没跑成功过** ⇒ 仍旧只写草稿 ``tasks/<任务号>/preview/rembg[~节点]/``
+   （见 ``store.rembg_preview_dir``）：那时下游本来就没有输入，不该冒出半套
+   "没人执行过"的图，也不能让预览覆盖上一轮成品（上一轮不存在，但规则统一）。
+
+落点判据唯一实现在 :meth:`RembgLiveMixin._live_output_dir`，查看器的
+``preview_dir`` 入参也用同一判据（``page_preview``），两处不许各写一套。
+
+与「图片去底色 / 更新图片去底色」的分工：那个是全量，开始前会清空预览草稿
+（:meth:`RembgLiveMixin._drop_live_results`）；这里只算**当前这一页**。
 参数与该页已有结果所用的取值一致时不再重算。
 
 ### `class RembgLiveMixin`
 
 依赖宿主页面提供：store / task_id / process / rembg_viewer /
 current_stage() / current_node() / node_of_stage() / run_worker /
-_latest_success_run() / panel_host_of_step() / imposition_effective()。
+_latest_success_run() / panel_host_of_step() / imposition_effective() /
+_rembg_stage_completed() / _refresh_stale_notices()。
 
 ---
 
@@ -12569,17 +12580,19 @@ singletask「去底色」导出目录的**标记**与白底→透明**副本**�
 
 源码：[`desktop/services/rembg_live.py`](../../desktop/services/rembg_live.py)
 
-去底色参数实时调整的**单页重算**：只写预览草稿。
+去底色参数实时调整的**单页重算**。
 
-用户口径（2026-11-04）：
+用户口径（2026-12-12，取代 2026-11-04 那版）——落点看**本步跑成功过没有**：
 
-> 去底色没执行、只是切缩略图/改参数时算出来的图，**只能在去底色这一步查看**；
-> 下一步不该看到它（上一步执行，下一步才有数据）。
+- 已经成功执行过 ⇒ 单页结果**直接覆盖** ``stages/rembg[~节点]/<页名>.png``
+  （加刷第四步缩略图与 ``rembg_methods`` 侧车）。这就是"更新这一页"：
+  切到下一步 / 拼版看到的是同一份新图；
+- 还没成功执行过 ⇒ 只落 ``tasks/<任务号>/preview/rembg[~节点]/<页名>.png``
+  （草稿，见 ``store.rembg_preview_dir``）：下游此时本来就没有输入（"上一步
+  执行，下一步才有数据"），也不该冒出半套没人执行过的图。
 
-所以算出来的结果只落 ``tasks/<任务号>/preview/rembg[~节点]/<页名>.png``
-（草稿目录，见 ``store.rembg_preview_dir``）：第三步查看器优先显示它，
-拼版 / 第四步按阶段产物目录取图，看不到它。用户点「执行去底色」时，
-正式阶段会把全部页写进 ``stages/rembg[~节点]``，草稿随即清空。
+落点由宿主（``pages/taskdetail/rembg_live.py::_live_output_dir``）决定，本模块
+只负责"给它一个目录就按同一口径算 + 写"。
 
 计算口径与正式阶段同源（``utils.rembg_page`` + ``utils.save_white_as_transparent``）。
 
@@ -16882,6 +16895,7 @@ TaskMixin 的共享状态：数据根、流程图/开关读盘缓存与跨 Mixin
 | `load_rembg_algorithms(task_id: str, node_id: str \| None=None, primary_id: str \| None=None) -> dict[str, str]` | 读逐张算法表 ``{页名: 算法 key}``；坏文件/未知算法当没记录。 |
 | `rembg_algorithm(task_id: str, image_key: str, node_id: str \| None=None, primary_id: str \| None=None) -> str` | 某张图片单独指定的算法；没记录过 = 默认 Otsu。 |
 | `save_rembg_algorithm(task_id: str, image_key: str, algorithm: str, node_id: str \| None=None, primary_id: str \| None=None) -> None` | 记录某张图片的算法（用户确实在这张图上改过时才调用）。 |
+| `clear_rembg_page_params(task_id: str, node_id: str \| None=None, primary_id: str \| None=None) -> None` | 清空**逐张**去底色参数（阈值偏移表 + 逐张算法表）。 |
 | `imposition_output_dir(task_id: str) -> Path` | 「图片拼版」产出的成品拼版页图目录（列表顺序即页序）。 |
 | `print_output_pdf(task_id: str) -> Path` | print 阶段产物 print.pdf 的完整路径。 |
 | `stage_output_dir(task_id: str, stage: str, node_id: str \| None=None) -> Path` | 返回某阶段（GUI）应写入的输出目录。 |
@@ -16921,15 +16935,15 @@ TaskMixin 的共享状态：数据根、流程图/开关读盘缓存与跨 Mixin
 
 去底色「实时调整」的**草稿目录**（``tasks/<任务号>/preview/rembg[~节点]``）。
 
-⚠️ **必须与正式成品目录分开**（用户 2026-11-04）：改参数/切缩略图时的
-实时结果只是"这一步里看到的预览"，用户还没点「执行去底色」——
-- 不能落进 ``stages/rembg``（否则拼版 / 第四步直接把它当正式输入，
-  而且会覆盖掉上一轮全量执行的成品）；
-- 不能落进 ``stages/`` 下任何地方（那边的目录一概被当成阶段产物）；
-- 也不能顺手写 ``rembg_methods`` 侧车（``ports.rembg_methods_path``
-  只认 ``stages/`` 下的目录，草稿目录天然不命中，正好）。
+⚠️ 只在**本步还没成功执行过**时用（用户 2026-12-12 口径）：
+- 那时下游本来就没有输入，改参数算出的图只该在本步看，不能落进
+  ``stages/rembg``（否则拼版 / 第四步会把它当正式产物）；
+- 也顺手不写 ``rembg_methods`` 侧车（``ports.rembg_methods_path`` 只认
+  ``stages/`` 下的目录，草稿目录天然不命中，正好）。
 
-草稿在「执行去底色」开始时整体清空（见 ``RembgLiveMixin._drop_live_results``）。
+本步跑成功过之后，单张调整**直接覆盖正式成品**，本目录退休（查看器也
+不再传它，见 ``page_preview``）；全量执行开始时整体清空
+（见 ``RembgLiveMixin._drop_live_results``）。
 
 ##### `rembg_offsets_path(task_id: str, node_id: str | None=None, primary_id: str | None=None) -> Path`
 
@@ -16959,6 +16973,16 @@ TaskMixin 的共享状态：数据根、流程图/开关读盘缓存与跨 Mixin
 ⚠️ 与 offset 的「黑名单法」不同：这里**连默认值 otsu 也照存**。
 原因是算法没有"0 等价未设置"的哨兵——用户明确把某页设回 otsu 时，
 它必须继续留在表里，不能被后续的全局值覆盖。
+
+##### `clear_rembg_page_params(task_id: str, node_id: str | None=None, primary_id: str | None=None) -> None`
+
+清空**逐张**去底色参数（阈值偏移表 + 逐张算法表）。
+
+「更新图片去底色」开跑前调用（用户 2026-12-12：更新 = 按当前面板的算法
+覆盖整批，手动调过的逐张参数一并作废）。两张表都是"只有用户改过才有
+条目"的稀疏表，整表删掉即回到全 0 / 面板默认算法；删完不留空文件
+（与 ``save_rembg_offset`` 的"空表删文件"同一口径，别留一堆 `{}`）。
+失败静默：参数清不掉不该挡住整批执行（最坏结果只是这一轮沿用旧覆盖）。
 
 ##### `imposition_output_dir(task_id: str) -> Path`
 
@@ -21044,16 +21068,19 @@ GIL，界面直接冻住（2026-09-25 实测）。
 
 单页实时去底色的后台 worker（任务详情第三步「改参数 / 翻页」专用）。
 
-只负责**计算 + 写预览草稿**（``tasks/<任务号>/preview/rembg[~节点]/<页名>.png``，
-不写 ``stages/rembg``、不写第四步缩略图）。用户没点「执行去底色」之前，
-这份草稿只在第三步自己显示，下游看不到（用户 2026-11-04）。
+只负责**计算 + 写到宿主给的目录**，落点由宿主决定（``rembg_live._live_output_dir``）：
+
+- 本步**已成功执行过** ⇒ 直接覆盖 ``stages/rembg[~节点]/<页名>.png``（并刷第
+  四步缩略图）——这是"更新这一页"，下游立即可见；
+- **还没执行过** ⇒ 只写草稿 ``preview/rembg[~节点]/``，不碰正式产物（下游此时
+  本来就没有输入）。
 
 结果通过 token 回传，宿主据此丢弃"已经过期的"结果（用户连拖两次滑块时，
 慢的那次回来得晚，不能覆盖新的）。
 
 ### `class RembgLiveWorker(QObject)`
 
-一次性 worker：单页去底色 → 写预览草稿（不碰正式产物）。
+一次性 worker：单页去底色 → 写宿主给的落点（草稿或正式成品）。
 
 #### 方法
 

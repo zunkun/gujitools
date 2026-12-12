@@ -39,6 +39,7 @@ class PagePreviewMixin:
         _print_entries: Any
         _print_source_mark: Any
         _refresh_detect_stats: Any
+        _rembg_stage_completed: Any
         _set_stage_status: Any
         _stage_input_visible: Any
         _sync_manifest_to_input: Any
@@ -255,14 +256,15 @@ class PagePreviewMixin:
             #    裁好的半页图（-l/-r）是上一步「分割图片」的产物，本来就是
             #    独立文件，不需要再合成。
             paths = self._manifest_paths() if visible else []
-            # ⚠️ 实时调整的草稿目录（2026-11-04 用户）：只在这一步显示，
-            #    下游取图仍旧是正式成品目录。
-            preview_dir = (
-                self.store.rembg_preview_dir(
+            # ⚠️ 草稿目录只服务"这一步**还没跑成功过**"的那段时间（用户
+            #    2026-12-12 改口径）：跑成功之后单张调整直接覆盖正式成品，草稿
+            #    目录退休——还留着它排在成品前面，用户在这步看到的是旧草稿，
+            #    而下游（拼版 / 第四步）看到的是新成品，两边对不上。
+            preview_dir = None
+            if self.task_id and not self._rembg_stage_completed():
+                preview_dir = self.store.rembg_preview_dir(
                     self.task_id, self.node_of_stage("rembg")
                 )
-                if self.task_id else None
-            )
             self.rembg_viewer.set_images(
                 paths,
                 self._node_dir("rembg"),

@@ -18,6 +18,7 @@ class StageStateMixin:
     if TYPE_CHECKING:
         # 宿主页面/同级 Mixin 提供的成员（类型检查专用，运行期无副作用）
         _aggregate_pending: Any
+        _apply_run_button_text: Any
         _input_node_mode: Any
         _own_step_running: Any
         _print_source_mark_text: Any
@@ -26,6 +27,7 @@ class StageStateMixin:
         current_stage: Any
         flow_slots: Any
         imposition_effective: Any
+        node_of_stage: Any
         print_source_stage: Any
         stage_progress: Any
         stage_status: Any
@@ -95,6 +97,13 @@ class StageStateMixin:
             else stage_states[stage]
         )
         self._apply_stage_state(stage, state)
+        # 「本步跑成功过没有」当场记进缓存（同一次读盘顺手，别再读一遍 runs.json）：
+        # 单张实时调整的落点（``rembg_live._live_output_dir``）、按钮文案
+        # （``_apply_run_button_text``）、执行前的确认框都问它。
+        self._rembg_completed_cached = (
+            bool(state.get("completed")) if stage == "rembg" else None
+        )
+        self._apply_run_button_text(stage, bool(state.get("completed")))
         if self._input_node_mode():
             # 输入节点说清楚"为什么不给执行按钮"，别让人以为界面坏了
             if self._aggregate_pending():
@@ -106,6 +115,40 @@ class StageStateMixin:
                     "输入节点：图片由子任务汇集而来，无需执行（直接看左侧清单）"
                 )
         self._update_run_buttons()
+
+    def _rembg_stage_completed(self) -> bool:
+        """当前「图片去底色」节点是否**成功执行过**。
+
+        两个用途，判据必须同一份：
+
+        - 单张实时调整写哪儿（``rembg_live._live_output_dir``）：跑成功过就
+          覆盖 ``stages/rembg`` 的成品，下游立刻看到；没跑过才写草稿；
+        - 主按钮叫「图片去底色」还是「更新图片去底色」：跑过一次之后，再点
+          就是**覆盖**已有产物，执行前要弹确认（用户 2026-12-12）。
+
+        读 ``_refresh_stage_views`` 顺手记下的缓存（那一次本来就在读 runs.json）；
+        缓存没建立（还没走到那一步 / 停在别的步骤上）时现算一次。缓存**跟着
+        节点走**：同一步骤的两个节点各跑各的，绝不能拿另一个节点的"已完成"
+        冒充。
+        """
+        cached = getattr(self, "_rembg_completed_cached", None)
+        if cached is not None:
+            return bool(cached)
+        if not self.task_id:
+            return False
+        node = self.node_of_stage("rembg")
+        try:
+            if node:
+                return bool(
+                    self.store.node_states(self.task_id)
+                    .get(node, {}).get("completed")
+                )
+            return bool(
+                self.store.stage_states(self.task_id)
+                .get("rembg", {}).get("completed")
+            )
+        except Exception:  # noqa: BLE001 - 读不到就按"没跑过"（保守：不覆盖成品）
+            return False
 
     def _slot_of_node(self, node_id: str | None):
         """节点 id → 它在步骤条上占的那一格（没有对应格返回 ``None``）。"""

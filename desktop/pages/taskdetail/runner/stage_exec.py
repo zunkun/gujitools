@@ -30,6 +30,7 @@ class StageExecMixin:
         _print_entries: Any
         _print_source_mark_text: Any
         _refresh_manifest: Any
+        _rembg_stage_completed: Any
         _set_stage_status: Any
         _stage_inputs_ready: Any
         _toast: Any
@@ -346,6 +347,15 @@ class StageExecMixin:
                 # 写到它自己的 ``stages/rembg~<节点>``）。
                 # rembg CLI 会自行追加 "rembg" 子目录，故用 _outpath 精确覆盖。
                 self._flush_pending_offset()
+                # 「更新图片去底色」= **覆盖式**整批重跑（用户 2026-12-12）：
+                # 已经跑成功过的步骤再点一次，逐张调过的参数（阈值偏移 / 算法）
+                # 一并作废，全部按当前面板的算法重算——执行前的确认框已把这件事
+                # 说明。⚠️ 必须在下面读 offsets/algorithms **之前**清，清完再读
+                # 读到的就是空表（= 全部用面板默认值）。
+                if self._rembg_stage_completed():
+                    self.store.clear_rembg_page_params(
+                        self.task_id, **self._node_scope(node)
+                    )
                 args["_outpath"] = str(
                     self.store.node_or_stage_output(
                         self.task_id, node, "rembg"

@@ -123,8 +123,9 @@ class RembgPreviewWidget(
         各 provider 给出检测框 / 边距 / 缩略图来源。
 
         ``preview_dir``：**实时调整的草稿目录**。里面的同名文件优先级高于
-        ``rembg_dir`` 的正式成品——用户改参数/翻页时的预览只存在这里，
-        它没"执行"，下游看不到（见 ``store.rembg_preview_dir``）。
+        ``rembg_dir`` 的正式成品。宿只在**本步还没跑成功过**时传它（那段
+        时间下游本来就没有输入）；跑成功过之后单张调整直接覆盖正式成品，
+        草稿目录退休（见 ``store.rembg_preview_dir`` / ``page_preview``）。
 
         ``single_column_book``＋``page_width_provider``：整本书是否已判定为
         **单栏书**（``utils.book_layout``）。为真时「单个宽框」的半幅页要按
@@ -218,8 +219,8 @@ class RembgPreviewWidget(
     def show_live_pending(self) -> None:
         """实时去底色正在计算：只在**下方说明行**给个反馈，**不动大图**。
 
-        ⚠️ 结果只写预览草稿（``preview_dir``），不算正式成品——算完宿主调
-        :meth:`refresh_display`，大图会优先显示草稿。
+        ⚠️ 算完宿主调 :meth:`refresh_display`：本步跑成功过时结果**就是**正式
+        成品（覆盖同名页，下游同步可见），没跑过时才是草稿（``preview_dir``）。
         """
         self.toggle_caption.setText("正在按新参数去底色…")
 
