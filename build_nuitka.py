@@ -156,34 +156,6 @@ def build_nuitka_command(project_root: Path, icon: Path | None) -> tuple[list[st
     return cmd, output_dir
 
 
-def copy_openjpeg(dist_dir: Path) -> None:
-    """把 opj_decompress（JPX 快速缩略图解码器）带进产物（spec 的 _collect_openjpeg
-    同口径）。缺了也能跑：运行期自动回落 MuPDF，缩略图慢 4~5 倍，只警告。"""
-    exe = shutil.which("opj_decompress")
-    if not exe:
-        for guess in (
-            Path(sys.prefix) / "Library" / "bin",
-            Path(sys.executable).parent,
-        ):
-            for name in ("opj_decompress.exe", "opj_decompress"):
-                if (guess / name).is_file():
-                    exe = str(guess / name)
-                    break
-            if exe:
-                break
-    if not exe:
-        print("⚠️ 没找到 opj_decompress，产物将退回 MuPDF 渲染（conda install -c conda-forge openjpeg）")
-        return
-    source = Path(exe)
-    shutil.copy2(source, dist_dir / source.name)
-    # Windows 上它动态链接 openjp2 dll，必须同目录；Linux 的 libopenjp2 由
-    # 系统或 conda lib 提供，找不到只影响速度、不影响可用性。
-    for lib in sorted(source.parent.glob("openjp2*")):
-        if lib.is_file():
-            shutil.copy2(lib, dist_dir / lib.name)
-    print(f"✅ 带上 OpenJPEG 解码器：{source.name}")
-
-
 def assemble_dist(project_root: Path, output_dir: Path) -> Path:
     """把 Nuitka 产物整理成 dist/guji/（PyInstaller 同形态）。
 
@@ -240,7 +212,8 @@ def main() -> int:
         return 1
 
     dist_dir = assemble_dist(project_root, output_dir)
-    copy_openjpeg(dist_dir)
+    # 不再往产物里塞外部 opj_decompress：JPX 已走 PDFium，运行期无人调用
+    # （与 guji.spec 同口径，详见 spec 里 _collect_openjpeg 删除处的说明）。
 
     steps = [
         ("校验产物", lambda: verify_outputs(dist_dir)),
