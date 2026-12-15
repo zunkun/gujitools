@@ -194,7 +194,7 @@ python tools/check_yolo_dataset.py D:/ds/bookcontent/b1 \
 ### 模型加载
 
 - 权重文件：`static/weights/` 下**当前生效**的那份（`utils.data_package.resolve_weights`
-  按 `bookcontent.version.json` 判定；目录里可留多份 `bookcontent-v<版本>.pt`）
+  按 `bookcontent.version.json` 判定；目录里可留多份 `bookcontent-v<版本>.onnx`）
 - 进程内单例加载（双重检查锁定），多线程复用同一实例。
 
 ## 输出

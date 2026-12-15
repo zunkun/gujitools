@@ -49,8 +49,25 @@ from PyInstaller.utils.hooks import collect_all, collect_submodules
 
 # ------------------------------------------------------------------ 数据文件
 # 路径解析基于 __file__，打包后落在 _internal 下同名目录，运行时仍可找到。
+def _static_data_files():
+    """收集 ``static/``，但跳过旧版 torch 权重（``*.pt``）——推理只用 ONNX。
+
+    ⚠️ 不能直接写 ``('static', 'static')``：那样会把权重目录里残留的
+    ``bookcontent-*.pt``（开发机旧数据包/手动下载）一起打进安装包，
+    ``tools/check_bloat.py`` 会报错且白占体积。
+    """
+    collected = []
+    for base, _dirs, files in os.walk('static'):
+        dest = base.replace(os.sep, '/')
+        for name in sorted(files):
+            if name.lower().endswith('.pt'):
+                continue
+            collected.append((os.path.join(base, name), dest))
+    return collected
+
+
 datas = [
-    ('static', 'static'),                    # 根目录静态资源（guji.yaml + YOLO 权重 static/weights/）
+    *_static_data_files(),                   # 根目录静态资源（guji.yaml + YOLO 权重 static/weights/）
     ('docs/functions', 'docs/functions'),    # help 系统的 .md 文档
 ]
 binaries = []

@@ -4,7 +4,7 @@
 
 通用工具函数：几何、排序、图像 IO、PDF、YOLO
 
-覆盖 45 个模块、37 个公开类、280 个公开函数/方法（生成于 2026-12-12）。
+覆盖 45 个模块、37 个公开类、280 个公开函数/方法（生成于 2026-12-15）。
 
 > 生成命令：`python tools/gen_api_docs.py`。签名与说明均直接取自源码，表格中标注 _—_ 表示该符号尚未编写 docstring。
 
@@ -1138,16 +1138,29 @@ pHYs，而 ``rembg/*.png`` 有）。
 -----------------------------------
 YOLO 权重由**另一个仓库**（``zunkun/gujitrain``）的 ``database`` release 分发。
 那个 release 里除了权重本体，还有一份 ``data.json``，逐文件描述 ``name`` /
-``version``（整数）/ ``sha256`` / ``size`` / ``date``::
+``version``（整数）/ ``sha256`` / ``size`` / ``date``。清单里有**两套**文件表：
+
+* ``onnx_files``：当前 ONNX Runtime 推理用的权重（``*.onnx``）；
+* ``files``：旧版 torch 权重（``*.pt``，仅留作历史/训练侧）。
+
+::
 
     {
-      "generated_at": "2026-10-16T09:22:21+08:00",
+      "generated_at": "2026-12-15T12:42:01+08:00",
       "release": "database",
       "files": {
-        "bookcontent": {"name": "bookcontent-v105.onnx", "version": 105, ...},
-        "gujiline":    {"name": "gujiline-v105.pt",    "version": 105, ...}
+        "bookcontent": {"name": "bookcontent-v111.pt", "version": 111, ...},
+        "gujiline":    {"name": "gujiline-v100.pt",    "version": 100, ...}
+      },
+      "onnx_files": {
+        "bookcontent": {"name": "bookcontent-v111.onnx", "version": 111, ...},
+        "gujiline":    {"name": "gujiline-v100.onnx",    "version": 100, ...}
       }
     }
+
+⚠️ 程序只用 ONNX Runtime 推理 ⇒ 解析清单必须取 ``onnx_files``
+（见 :func:`parse_data_json`）：取 ``files`` 会下载 ``.pt``，运行时加载不了；
+只有旧清单没有 ``onnx_files`` 字段时才退回 ``files`` 兼容。
 
 桌面端据此判断"本机权重是不是旧版"，有新版就提示并可一键下载替换（**不让用户
 自己去 GitHub 下载**）。
@@ -1201,6 +1214,8 @@ YOLO 权重由**另一个仓库**（``zunkun/gujitrain``）的 ``database`` rele
 | RELEASE_DOWNLOAD_BASE | `"https://github.com/zunkun/gujitrain/releases/download/dat…"` |
 | DATA_JSON_NAME | `"data.json"` |
 | BOOKCONTENT_KEY | `"bookcontent"` |
+| ONNX_FILES_KEY | `"onnx_files"` |
+| FILES_KEY | `"files"` |
 | LOCAL_WEIGHTS_NAME | `"bookcontent.onnx"` |
 | VERSIONED_PREFIX | `"bookcontent-v"` |
 | WEIGHTS_SUFFIX | `".onnx"` |
@@ -1235,7 +1250,7 @@ YOLO 权重由**另一个仓库**（``zunkun/gujitrain``）的 ``database`` rele
 | `versioned_weights(directory=None) -> list[tuple[int, Path]]` | 目录里全部带版本号的权重，**版本号降序**（同版本 ``.onnx`` 优先）。 |
 | `resolve_weights(directory=None) -> Path \| None` | 按"只有一个生效"的口径解析出**当前要加载**的权重文件；一份都没有返回 ``None``。 |
 | `effective_info(directory=None) -> dict` | 当前生效权重的摘要：``{path, name, version, source}``。 |
-| `parse_data_json(payload) -> dict \| None` | 抽出 ``payload['files']['bookcontent']`` 并规范化；不合法返回 ``None``。 |
+| `parse_data_json(payload) -> dict \| None` | 抽出 bookcontent 权重记录并规范化；不合法返回 ``None``。 |
 | `pick_latest(entries) -> tuple[str, dict] \| None` | 从 ``[(线路前缀, data.json 内容), …]`` 里挑出**版本最高**的那份清单。 |
 | `read_local_info(directory=None) -> dict` | 本地版本 sidecar 的完整记录；缺失/损坏给一个版本 0 的空壳。 |
 | `read_local_version(directory=None) -> int` | 本机**当前生效**权重的版本号；无权重/无法确定一律 ``0``。 |
@@ -1314,7 +1329,13 @@ sidecar 决定。
 
 #### `parse_data_json(payload) -> dict | None`
 
-抽出 ``payload['files']['bookcontent']`` 并规范化；不合法返回 ``None``。
+抽出 bookcontent 权重记录并规范化；不合法返回 ``None``。
+
+⚠️ 优先读 ``payload['onnx_files']['bookcontent']``（当前 ONNX Runtime 推理用
+的 ``*.onnx``）；只有旧清单**没有** ``onnx_files`` 节时才退回
+``payload['files']['bookcontent']``（``*.pt``，仅兼容）。有 ``onnx_files`` 节
+但它里面没有合法 bookcontent 记录时返回 ``None``——绝不回退去下 ``.pt``
+（程序只加载 ONNX，下回来也加载不了）。
 
 只做"取字段 + 类型收敛"，**不做比较**：版本判断留给 :func:`has_update`，
 于是纯规则能在自测里逐条钉死，网络返回什么垃圾都只是 ``None``。

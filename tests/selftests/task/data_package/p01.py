@@ -15,18 +15,56 @@ def run(st: Any) -> None:
     import utils.download as ud
     info = dp.parse_data_json(SAMPLE_DATA_JSON)
     ok(
-        "解析样例 data.json：取到 bookcontent 版本 100 与文件名/大小",
+        "解析样例 data.json：优先取 onnx_files 里的 bookcontent（版本 100 / .onnx）",
         info is not None
         and info["version"] == 100
-        and info["name"] == "bookcontent-v100.pt"
-        and info["size"] == 6245475,
+        and info["name"] == "bookcontent-v100.onnx"
+        and info["size"] == 10569355,
         f"{info}",
+    )
+    legacy = dp.parse_data_json(
+        {
+            "files": {
+                "bookcontent": {
+                    "name": "bookcontent-v99.pt",
+                    "version": 99,
+                    "sha256": "d" * 64,
+                    "size": 6245475,
+                }
+            }
+        }
+    )
+    ok(
+        "旧清单没有 onnx_files 节 → 兼容退回 files（.pt）",
+        legacy is not None
+        and legacy["name"] == "bookcontent-v99.pt"
+        and legacy["version"] == 99,
+        f"{legacy}",
+    )
+    broken_onnx = dp.parse_data_json(
+        {
+            "files": {
+                "bookcontent": {
+                    "name": "bookcontent-v111.pt",
+                    "version": 111,
+                    "sha256": "e" * 64,
+                    "size": 5433790,
+                }
+            },
+            "onnx_files": {"bookcontent": {"name": "bookcontent-v111.onnx"}},
+        }
+    )
+    ok(
+        "有 onnx_files 节但 bookcontent 记录不合法 → None（绝不回退去下 .pt）",
+        broken_onnx is None,
+        f"{broken_onnx}",
     )
     ok(
         "解析：缺 files / 缺 bookcontent / version 非整数 一律 None（不抛异常）",
         dp.parse_data_json({}) is None
         and dp.parse_data_json({"files": {}}) is None
         and dp.parse_data_json({"files": {"bookcontent": {"name": "x"}}}) is None
+        and dp.parse_data_json({"onnx_files": {"bookcontent": {"name": "x"}}}) is None
         and dp.parse_data_json(None) is None,
         "",
     )
@@ -201,9 +239,9 @@ def run(st: Any) -> None:
          "ok": True, "reason": "", "seconds": 0.19,
          "payload": json.loads(json.dumps(SAMPLE_DATA_JSON))},
         {"prefix": "", "label": "直连", "ok": True, "reason": "", "seconds": 1.9,
-         "payload": {"files": {"bookcontent": {
-             "name": "bookcontent-v101.pt", "version": 101,
-             "sha256": "b" * 64, "size": 6232163}}}},
+         "payload": {"onnx_files": {"bookcontent": {
+             "name": "bookcontent-v101.onnx", "version": 101,
+             "sha256": "b" * 64, "size": 10569355}}}},
     ]
     real_probe = dw.probe_mirrors
     dw.probe_mirrors = lambda *a, **k: stale_ranking  # type: ignore[assignment]
@@ -214,8 +252,8 @@ def run(st: Any) -> None:
     ok(
         "清单取**版本最大**那条：旧缓存清单就算排最快也不上当（v101 胜过 v100）",
         fetched["info"]["version"] == 101
-        and fetched["asset_name"] == "bookcontent-v101.pt"
-        and fetched["download_url"].endswith("/bookcontent-v101.pt")
+        and fetched["asset_name"] == "bookcontent-v101.onnx"
+        and fetched["download_url"].endswith("/bookcontent-v101.onnx")
         and fetched["download_url"].startswith(
             "https://github.com/zunkun/gujitrain/releases/download/database/"),
         f"{fetched['info']} / {fetched['download_url']}",

@@ -13,9 +13,9 @@ NAME = "data_package"
 TITLE = "去底色数据包检查与下载"
 DEPENDS: list[str] = []
 
-#: 用户给的样例 data.json（真源形态；bookcontent 版本 100）。
+#: data.json 样例（现网形态：``files`` 是旧版 .pt，``onnx_files`` 是程序实际加载的 .onnx）
 SAMPLE_DATA_JSON = {
-    "generated_at": "2026-10-16T09:22:21+08:00",
+    "generated_at": "2026-12-15T12:42:01+08:00",
     "release": "database",
     "files": {
         "bookcontent": {
@@ -30,6 +30,22 @@ SAMPLE_DATA_JSON = {
             "version": 100,
             "sha256": "89dca4b2b0541d078500a383a29ce514e7ceb57107dff095e9d343440a92940d",
             "size": 6252707,
+            "date": "2026-09-23T01:14:32+08:00",
+        },
+    },
+    "onnx_files": {
+        "bookcontent": {
+            "name": "bookcontent-v100.onnx",
+            "version": 100,
+            "sha256": "c" * 64,
+            "size": 10569355,
+            "date": "2026-09-28T18:52:07+08:00",
+        },
+        "gujiline": {
+            "name": "gujiline-v100.onnx",
+            "version": 100,
+            "sha256": "a4cc13478df3a8434dbb4df04e71f2ca2decde1f518c8ebee36c661ea8a14f2c",
+            "size": 12258105,
             "date": "2026-09-23T01:14:32+08:00",
         },
     },
@@ -113,7 +129,7 @@ class _FakeResponse:
 
 
 def _payload(
-    version: int = 100, name: str = "bookcontent-v100.pt", size: int = 6245475
+    version: int = 100, name: str = "bookcontent-v100.onnx", size: int = 10569355
 ) -> dict:
     """``fetch_data_json`` 的返回形态（控制器测试用）。"""
     return {
@@ -125,7 +141,7 @@ def _payload(
             "date": "",
         },
         "asset_name": name,
-        "download_url": "https://v6.gh-proxy.org/https://example.invalid/x.pt",
+        "download_url": "https://v6.gh-proxy.org/https://example.invalid/x.onnx",
         "mirror_prefix": "https://v6.gh-proxy.org/",
         "mirror_label": "v6.gh-proxy.org",
         "seconds": 0.38,

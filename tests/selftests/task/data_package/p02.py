@@ -53,7 +53,7 @@ def run(st: Any) -> None:
             self.stage.emit("reload")
             self.finished.emit(
                 {
-                    "path": "X:/tmp/bookcontent-v100.pt",
+                    "path": "X:/tmp/bookcontent-v100.onnx",
                     "version": 100,
                     "sha256": "f" * 64,
                     "size": 6245475,
@@ -83,7 +83,7 @@ def run(st: Any) -> None:
             and recorder.calls[-1]["title"] == "发现新版本数据包"
             and recorder.calls[-1]["ok_text"] == menu.BUTTON_DOWNLOAD
             and "v100" in recorder.calls[-1]["body"]
-            and "bookcontent-v100.pt" in recorder.calls[-1]["body"],
+            and "bookcontent-v100.onnx" in recorder.calls[-1]["body"],
             f"{[c['title'] for c in recorder.calls]}",
         )
         ok(
