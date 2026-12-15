@@ -28,6 +28,12 @@ FORBIDDEN_FILES = [
      "SQLite：同上"),
     ("desktop/static/manual.html",
      "手册已改为 GitHub Pages 在线访问，不再打包约 11MB 的 HTML"),
+    # MuPDF 时代的 JPX 快通道（2026-12-02 切 PDFium 后已移除）：运行期无调用，
+    # guji.spec 不再收集；出现即说明有人按旧提示往构建机装了 conda openjpeg。
+    ("opj_decompress",
+     "OpenJPEG 解码器：JPX 已走 PDFium，运行期无人调用，不要打包"),
+    ("opj_decompress.exe",
+     "OpenJPEG 解码器：同上"),
 ]
 
 # 检测已经换成 onnxruntime（CPU），这些训练/绘图栈一个都不该进产物。

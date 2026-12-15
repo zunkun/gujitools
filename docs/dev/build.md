@@ -145,6 +145,14 @@ dist/gujitools_portable_<版本>_linux-x86_64.tar.gz
 Linux 没有安装包（Inno Setup 是 Windows 专属），改为 `tar.gz` 分发；需要
 AppImage 或 `.desktop` 再另行打包。
 
+> ⚠️ 渲染走 pypdfium2（PDFium），**不需要**再装外部 `opj_decompress`
+> （conda `openjpeg`）：MuPDF 时代的 JPX 快通道在 2026-12-02 切 PDFium
+> 时已经移除，运行期代码里再无对它的调用。`guji.spec` /
+> `build_nuitka.py` 里旧的收集逻辑已删除，`tools/check_bloat.py` 把
+> `opj_decompress` 列为禁止文件防回归——若构建日志再出现「退回 MuPDF」
+> 之类的提示，多半是工作区还是旧 `guji.spec`（该文件被 gitignore
+> 排除、是本地维护的那一份，先确认它已同步）。
+
 版本下限与 PyQt/PySide 版本绑定：
 
 | 目标系统          | 要求                                                                                                                   |
@@ -297,6 +305,9 @@ Linux 绿色版挑 `portable_*_linux-*.tar.gz`、deb 装的挑 `.deb`（架构�
 | `PySide6/translations`（非中文）          | 6.4 MB | 桌面端界面为中文，只保留 `*_zh_CN/_zh_TW.qm`                          |
 | `PIL/_avif*.pyd`                          | 7.5 MB | Pillow 的 AVIF 插件；项目支持的图片格式不含 AVIF                     |
 | `sqlite3.dll` / `_sqlite3.pyd`             | 1.6 MB | 旧数据迁移已移除                                                     |
+
+> 另：`opj_decompress` 不在删除清单里、也不需要——`guji.spec` 已不再收集它，
+> 若产物里出现，`tools/check_bloat.py` 会直接报出来（JPX 已走 PDFium）。
 
 > ffmpeg / Qt 的文件名会随版本变化（如 `ffmpeg500` → `ffmpeg510`），
 > `prune_bloat()` 用受限 glob 匹配，`check_bloat.py` 也会按同样的模式复核，

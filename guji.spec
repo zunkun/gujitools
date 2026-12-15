@@ -95,48 +95,14 @@ hiddenimports += collect_submodules('core')
 # 排除后 CLI（真实 ONNX 推理）+ GUI 两条链均正常。
 
 
-# --------------------------------------------- JPX 快速通道（OpenJPEG 解码 CLI）
-# 作用：扫描古籍常见内嵌 **JPX(JPEG2000)**，MuPDF 只能整帧全分辨率解码
-# （实测 ~870ms/页，且不解小图）；`opj_decompress -r N` 按小波层降分辨率解，
-# 出 256px 缩略图只要 ~170ms（**快 5 倍**）。见
-# `desktop/workers/pdf_render_service.py::_child_jpx_thumb`。
-#
-# ⚠️ **缺了也能跑**（运行期找不到就自动回落 MuPDF），只是缩略图慢 4~5 倍，
-#    所以这里**探测到就带上、探测不到只警告**，绝不让打包失败。
-def _collect_openjpeg():
-    """把 opj_decompress 连同 openjp2.dll 收进包（返回 PyInstaller binaries）。"""
-    import shutil
-    from pathlib import Path
-
-    exe = shutil.which('opj_decompress')
-    if not exe:
-        for guess in (
-            Path(sys.prefix) / 'Library' / 'bin',
-            Path(sys.executable).parent,
-        ):
-            for name in ('opj_decompress.exe', 'opj_decompress'):
-                if (guess / name).is_file():
-                    exe = str(guess / name)
-                    break
-            if exe:
-                break
-    if not exe:
-        print(
-            '[guji.spec] ⚠️ 没找到 opj_decompress，打包产物将退回 MuPDF 渲染'
-            '（缩略图会慢约 4~5 倍）。装法：conda install -c conda-forge openjpeg'
-        )
-        return []
-    source = Path(exe)
-    out = [(str(source), '.')]
-    # Windows 上它是动态链接的，dll 必须跟在同一目录（运行时按 exe 同级查找）
-    for dll in source.parent.glob('openjp2*'):
-        if dll.is_file():
-            out.append((str(dll), '.'))
-    print(f'[guji.spec] ✅ 带上 OpenJPEG 解码器：{[Path(s).name for s, _ in out]}')
-    return out
-
-
-binaries += _collect_openjpeg()
+# ⚠️ 不要在这里再收集外部解码器 `opj_decompress`（OpenJPEG）：
+# MuPDF 时代它靠小波降档给 JPX 缩略图加速，但 2026-12-02 渲染已整体切到
+# PDFium（pypdfium2），JPX 快通道随之移除——运行期代码再无任何
+# `opj_decompress` 调用（见 utils/pdf_extract/__init__.py、
+# desktop/workers/pdf_render_service/child.py 与 docs/dev/pdf-render-benchmark.md）。
+# 曾经的 _collect_openjpeg() 只会在构建机装了 conda openjpeg 时，往包里塞一个
+# 没人启动的二进制；没装则每次构建误报「退回 MuPDF、慢 4~5 倍」。已删除，
+# tools/check_bloat.py 也把 opj_decompress 列为禁止文件防回归。
 
 # ------------------------------------------------------- 仅 GUI 需要的部分
 # desktop 包内存在延迟导入（stages 里按阶段名 import），必须显式收集。

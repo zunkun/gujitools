@@ -945,7 +945,14 @@ def pack_tarball(project_root, dist_dir):
 
     用 Python 的 ``tarfile`` 而不是 subprocess 调 tar：tar 需要额外传参才能
     保留可执行位，各发行版行为也不一致；纯 Python 路径在哪都一样。
+
+    先写 ``<target>.tmp``，成功后 ``os.replace`` 原子替换正式产物：中途
+    Ctrl-C / 失败不会留下一个名字正常、内容截断的半成品 tar.gz（曾经实测
+    打到一半被中断，dist/ 里留下坏包且无任何提示）。gzip 用 6 级而不是
+    tarfile 默认的 9 级——产物大头是已压缩的 .so/.dll，9 级几乎不缩小体积
+    却慢数倍；逐文件打印进度，长耗时也不会再被误看成卡死。
     """
+    import gzip
     import tarfile
 
     if not dist_dir.is_dir():
@@ -955,11 +962,46 @@ def pack_tarball(project_root, dist_dir):
     target = project_root / "dist" / PORTABLE_TEMPLATE.format(
         version=VERSION, platform=_platform_tag()
     )
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp_target = target.with_name(target.name + ".tmp")
+    entries = sorted(dist_dir.rglob("*"))
+    files = [p for p in entries if p.is_file() and not p.is_symlink()]
+    print(
+        f"📦 打包绿色免安装版: {target.name}"
+        f"（{len(files)} 个文件，需几分钟；Ctrl-C 不会留下半成品）"
+    )
+    done = 0
+
+    def _report_progress() -> None:
+        print(f"\r   已打包 {done}/{len(files)} 个文件…", end="", flush=True)
+
     try:
-        with tarfile.open(target, "w:gz") as archive:
-            archive.add(str(dist_dir), arcname=dist_dir.name)
+        with (
+            open(tmp_target, "wb") as raw,
+            gzip.GzipFile(filename="", mode="wb", compresslevel=6, fileobj=raw) as gz,
+            tarfile.open(fileobj=gz, mode="w") as archive,
+        ):
+            archive.add(str(dist_dir), arcname=dist_dir.name, recursive=False)
+            for path in entries:
+                archive.add(
+                    str(path),
+                    arcname=(Path(dist_dir.name) / path.relative_to(dist_dir)).as_posix(),
+                    recursive=False,
+                )
+                if path.is_file() and not path.is_symlink():
+                    done += 1
+                    if done % 50 == 0 or done == len(files):
+                        _report_progress()
+        if done:
+            print()
+        os.replace(tmp_target, target)
+    except KeyboardInterrupt:
+        tmp_target.unlink(missing_ok=True)
+        print("\n⚠️ 已取消 tar.gz 打包，临时文件已清理，正式产物未生成/未被覆盖")
+        raise
     except OSError as exc:
-        print(f"⚠️ 打包 tar.gz 失败: {exc}")
+        tmp_target.unlink(missing_ok=True)
+        print(f"\n⚠️ 打包 tar.gz 失败: {exc}")
         return None
     size_mb = target.stat().st_size / 1024 / 1024 if target.exists() else 0
     print(f"📦 {target.name}（{size_mb:.0f} MB）")
