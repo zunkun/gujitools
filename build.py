@@ -162,7 +162,8 @@ def install_build_dependencies(conda_exe, project_root):
             # ⚠️ 探针里的包清单必须覆盖 requirements.txt 的全部运行时依赖：
             # 自检通过会**直接 return**，后面的 pip install 一次都不跑。
             # 曾经漏掉 markdown → 已有环境永远装不上它，手册在打包后静默退化。
-            "import importlib.metadata as metadata; import cv2, PyInstaller, onnxruntime, yaml, fpdf, PySide6, qfluentwidgets, markdown, pypdfium2; has_full_opencv=any(d.metadata['Name'].lower() == 'opencv-python' for d in metadata.distributions()); raise SystemExit(has_full_opencv)",
+            # pefile/capstone 是 tools/patch_qt_screen_null.py（Qt 空屏补丁）的依赖。
+            "import importlib.metadata as metadata; import cv2, PyInstaller, onnxruntime, yaml, fpdf, PySide6, qfluentwidgets, markdown, pypdfium2, pefile, capstone; has_full_opencv=any(d.metadata['Name'].lower() == 'opencv-python' for d in metadata.distributions()); raise SystemExit(has_full_opencv)",
         ],
         check=False,
     )
@@ -560,6 +561,7 @@ def main():
             ("校验产物", lambda: verify_outputs(dist_dir)),
             ("体积瘦身", lambda: prune_bloat(dist_dir)),
             ("瘦身检查", lambda: run_bloat_check(project_root)),
+            ("Qt 空屏补丁", lambda: patch_qt_screen_null(dist_dir)),
         ]
         if IS_WINDOWS:
             # ⚠️ 构建只出安装包，不再往 C:\Software\guji 复制一份部署副本
@@ -786,6 +788,47 @@ def run_bloat_check(project_root):
         print(output)
     if result.returncode != 0:
         print("⚠️ 瘦身检查未通过，见上方清单")
+
+
+def patch_qt_screen_null(dist_dir):
+    """瘦身后给产物 Qt6Gui.dll 打空屏补丁（tools/patch_qt_screen_null.py）。
+
+    为什么在构建里做：Qt 未修的空指针崩溃（显示器重配置时 QScreen 已销毁仍
+    被 QHighDpiScaling::screenForPosition 使用，2026-11-22 定案）会让安装版
+    随机闪退；补丁在字节层面给两处无防护调用插入判空。重打包必须重新打——
+    PyInstaller 会从构建环境重新复制原始 DLL。**幂等**：已补过会被工具跳过
+    （[SKIP]），不会重复改写；运行期启动守卫（``utils/qt_screen_guard.py``）
+    对开发环境与本产物同样执行「已补不改、未补才补」。失败只警告不中止
+    （打不上也能跑，只是保留崩溃风险）。
+    """
+    project_root = Path(__file__).resolve().parent
+    script = project_root / "tools" / "patch_qt_screen_null.py"
+    # PyInstaller 6 的两种落点都认（旧布局 _internal/PySide6/、新布局 _internal/ 根）
+    candidates = [
+        dist_dir / "_internal" / "PySide6" / "Qt6Gui.dll",
+        dist_dir / "_internal" / "Qt6Gui.dll",
+    ]
+    dll = next((p for p in candidates if p.is_file()), None)
+    if not script.is_file() or dll is None:
+        print("⚠️ 补丁工具或 Qt6Gui.dll 缺失，跳过")
+        return
+    result = subprocess.run(
+        [sys.executable, str(script), "--patch", str(dll)],
+        cwd=str(project_root),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    output = (result.stdout or "").strip()
+    if output:
+        print(output)
+    if result.returncode != 0:
+        # 一句干巴巴的警告，排查无从下手。
+        err = (result.stderr or "").strip()
+        if err:
+            print(err)
+        print("⚠️ Qt 空屏补丁未打上（见上方输出），产物保留原崩溃风险")
 
 
 def verify_outputs(dist_dir):

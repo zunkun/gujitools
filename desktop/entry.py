@@ -106,6 +106,25 @@ def _hide_auto_console() -> None:
         pass
 
 
+def _ensure_qt_screen_patched() -> None:
+    """启动期给本进程将要加载的 ``Qt6Gui.dll`` 补「空屏」补丁（Windows）。
+
+    ⚠️ **必须在 import desktop.app（第一条 PySide6 导入）之前调用**：DLL 一旦
+    加载进进程，文件被占用且已映射代码段改不了；这时再打补丁对本次进程无效。
+    开发环境（site-packages/PySide6）与打包环境（_MEIPASS 下）都走这里：
+    已补过就跳过、不写盘；未补且字节模式匹配（版本相符）才备份并打补丁；
+    模式/版本对不上则拒绝修改。细节与判据见 ``utils/qt_screen_guard.py``。
+    """
+    if sys.platform != "win32":
+        return
+    try:
+        from utils.qt_screen_guard import ensure_qt_screen_patched
+
+        ensure_qt_screen_patched()
+    except Exception:  # noqa: BLE001 - 启动守卫绝不该拦启动
+        pass
+
+
 def main() -> int:
     """桌面端统一入口：按参数路由到 GUI / worker / 扫描子进程。
 
@@ -153,6 +172,9 @@ def main() -> int:
     # ⚠️ 必须在 import desktop.app（第一条 PySide6 导入）之前跑：
     #    混在 _internal/PySide6 下的旧 Qt DLL 会让这一步直接 ImportError。
     _purge_stale_qt_runtime()
+    # ⚠️ 必须在 import desktop.app（第一条 PySide6 导入）之前：已加载的 Qt6Gui.dll
+    #    不能就地改，补丁要在这之前落盘（开发环境与打包环境同一入口）。
+    _ensure_qt_screen_patched()
     _prepare_gui_startup()
     # Nuitka 产物是 console 子系统（CLI 分支需要），双击 GUI 时把自动弹出的
     # 控制台藏掉（见函数说明；PyInstaller 产物无 _MEIPASS 之外无影响——它

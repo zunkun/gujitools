@@ -33,6 +33,9 @@ psutil>=5.9.0
 
 # ---- 打包 (build.py) ----
 pyinstaller>=6.0.0
+# tools/patch_qt_screen_null.py（Qt6Gui.dll 空屏补丁，build.py 瘦身后自动执行）依赖
+pefile>=2023.2.7
+capstone>=5.0.0
 
 # ---- CLI 交互 ----
 ruamel.yaml
