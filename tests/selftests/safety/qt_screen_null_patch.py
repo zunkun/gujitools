@@ -10,7 +10,7 @@ Qt 6.11/6.12/dev 均未修，由 ``tools/patch_qt_screen_null.py`` 对
 
 断言线：
 
-1. 静态契约：build.py 有补丁步骤、requirements.txt 有 pefile/capstone；
+1. 静态契约：build.py 有补丁步骤、工具复用守卫核心（无 pefile/capstone 依赖）；
 2. 工具在真实 Qt6Gui.dll（dist / 安装版，取其一）上 check → 副本 patch →
    check 必须呈现「可补丁 → 已补丁（2 处）」的完整状态机；
 3. 补丁后两处调用点确实指向 trampoline，且 trampoline 的 ``call`` 目标
@@ -42,8 +42,11 @@ def run(ctx) -> None:
     ok("build.py 瘦身后执行 Qt 空屏补丁",
        '("Qt 空屏补丁"' in build_src and "patch_qt_screen_null(dist_dir)" in build_src)
     req = (root / "requirements.txt").read_text(encoding="utf-8")
-    ok("requirements.txt 声明补丁依赖（pefile + capstone）",
-       "pefile>=" in req and "capstone>=" in req)
+    tool_src = (root / _TOOL).read_text(encoding="utf-8")
+    ok("补丁工具复用守卫核心（不依赖 capstone/pefile）",
+       "import capstone" not in tool_src and "import pefile" not in tool_src
+       and "qt_screen_guard" in tool_src
+       and "pefile>=" not in req and "capstone>=" not in req)
     ok("补丁工具存在", (root / _TOOL).is_file())
 
     # ---------------- 2. 找一个真实 Qt6Gui.dll ----------------
@@ -108,7 +111,7 @@ def run(ctx) -> None:
         # QPlatformScreen::screen 且 je 回退目标落在 screenForPosition 函数体内
         probe = tool("--verify", str(copy))
         lines = [ln for ln in (probe.stdout or "").splitlines() if ln.strip()]
-        ok("两个 trampoline 均正确：call→QPlatformScreen::screen，je→函数体内",
+        ok("两个 trampoline 均正确：call→QPlatformScreen::screen，jmp→函数体内",
            bool(lines) and lines[-1].strip() == "2",
            (probe.stdout or probe.stderr)[-400:])
 
@@ -170,11 +173,79 @@ def run(ctx) -> None:
         res2 = guard.patch_dll(gcopy)
         ok("守卫幂等：已补丁不改写一个字节",
            res2["action"] == "already" and gcopy.read_bytes() == snap, str(res2))
+        new_tramp = snap.count(b"\x48\x85\xC0\x75\x07\x59\x5A\xE9")
+        _p2, _l2, _u2, _r2 = guard._scan_function(guard._PEImage(snap))
+        ok("新版 trampoline 栈对齐且两条路径栈平衡（push rcx / pop rdx）",
+           new_tramp == 2 and len(_p2) == 2 and not _l2 and not _u2 and not _r2,
+           f"new={new_tramp} patched={_p2} legacy={_l2} unguarded={_u2} reason={_r2}")
         back_check = tool("--check", str(gcopy))
         ok("守卫补丁后命令行工具 check = 已补丁（2 处）",
            "已补丁（2 处）" in back_check.stdout, back_check.stdout[-200:])
         ok("命令行工具补丁结果被守卫认可为已补丁",
            guard.inspect_dll(copy)["status"] == "patched", str(guard.inspect_dll(copy)))
+
+        # 旧版 15 字节 trampoline（null 路径栈不平衡）能被识别并自动重打
+        legacy = work / "Qt6Gui_legacy.dll"
+        shutil.copy2(subject, legacy)
+        ldata = legacy.read_bytes()
+        limg = guard._PEImage(ldata)
+        _p, _l, lsites, lreason = guard._scan_function(limg)
+        lstart = min(r for n, r in limg.exports.items() if guard.FUNC_SCREEN_FOR_POS in n)
+        llater = [r for r in limg.exports.values() if r > lstart]
+        lend = min(llater) if llater else lstart + 0x800
+        lcaves = guard._find_caves(limg, 2, lstart, lend)
+        lsr = limg.exports[guard.MANGLED_SCREEN]
+        lops = []
+        for site, cave in zip(lsites, lcaves):
+            sr, nt = int(site["rva"]), int(site["null_target"])
+            lops.append((limg.rva_to_off(cave),
+                         b"\xE8" + (lsr - (cave + 5)).to_bytes(4, "little", signed=True)
+                         + b"\x48\x85\xC0\x0F\x84"
+                         + (nt - (cave + 14)).to_bytes(4, "little", signed=True)
+                         + b"\xC3"))
+            lops.append((limg.rva_to_off(sr),
+                         b"\xE8" + (cave - (sr + 5)).to_bytes(4, "little", signed=True)))
+        with open(legacy, "r+b") as fh:
+            for off, blob in lops:
+                fh.seek(off)
+                fh.write(blob)
+        ok("旧版 15 字节 trampoline 被识别为 legacy",
+           guard.inspect_dll(legacy)["status"] == "legacy",
+           str(guard.inspect_dll(legacy)))
+        migrated = guard.patch_dll(legacy)
+        ok("旧版补丁被自动重打成栈平衡新版",
+           migrated["action"] == "patched" and guard.inspect_dll(legacy)["status"] == "patched"
+           and legacy.read_bytes().count(b"\x48\x85\xC0\x75\x07\x59\x5A\xE9") == 2,
+           str(migrated))
+
+        # 中间过渡的 17 字节版（未保存 this / 未对齐栈）也要识别为 legacy 并重打
+        mid = work / "Qt6Gui_mid17.dll"
+        shutil.copy2(subject, mid)
+        mdata = mid.read_bytes()
+        mimg = guard._PEImage(mdata)
+        _mp, _ml, msites, _mr = guard._scan_function(mimg)
+        mcaves = guard._find_caves(mimg, 2, lstart, lend)
+        mops = []
+        for site, cave in zip(msites, mcaves):
+            sr, nt = int(site["rva"]), int(site["null_target"])
+            mops.append((mimg.rva_to_off(cave),
+                         b"\xE8" + (lsr - (cave + 5)).to_bytes(4, "little", signed=True)
+                         + b"\x48\x85\xC0\x75\x06\x59\xE9"
+                         + (nt - (cave + 16)).to_bytes(4, "little", signed=True)
+                         + b"\xC3"))
+            mops.append((mimg.rva_to_off(sr),
+                         b"\xE8" + (cave - (sr + 5)).to_bytes(4, "little", signed=True)))
+        with open(mid, "r+b") as fh:
+            for off, blob in mops:
+                fh.seek(off)
+                fh.write(blob)
+        ok("17 字节过渡版被识别为 legacy",
+           guard.inspect_dll(mid)["status"] == "legacy", str(guard.inspect_dll(mid)))
+        migrated2 = guard.patch_dll(mid)
+        ok("17 字节过渡版被自动重打成 20 字节新版",
+           migrated2["action"] == "patched" and guard.inspect_dll(mid)["status"] == "patched"
+           and mid.read_bytes().count(b"\x48\x85\xC0\x75\x07\x59\x5A\xE9") == 2,
+           str(migrated2))
     bad = work / "not_dll.bin"
     bad.write_bytes(b"MZ" + b"\0" * 64)
     bad_snap = bad.read_bytes()

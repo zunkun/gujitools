@@ -86,24 +86,42 @@ auto onScreen = [](QHighDpiScaling::Point position,
 ### 4.1 二进制补丁原理
 
 把 `screenForPosition` 里两处无判空的 `call QPlatformScreen::screen()` 改成
-跳到 `int3` 对齐空洞（代码洞）里的 15 字节 trampoline：
+跳到 `int3` 对齐空洞（代码洞）里的 **20 字节** trampoline：
 
 ```asm
-call QPlatformScreen::screen()   ; 原样执行
+push rcx                         ; 保存 this（call screen 会打乱 rcx）+ 对齐栈
+call QPlatformScreen::screen()   ; 原样执行（cave 内栈已对齐）
 test rax, rax                    ; 空判
-je   <"不在此屏"回退路径>          ; null ⇒ 跳过 geometry 检查
-ret                              ; 非 null ⇒ 原路径继续（栈已平衡）
+jne  +7                          ; 非空 → 跳到末尾 pop rcx; ret
+pop  rcx                         ; 空 → 恢复 this
+pop  rdx                         ; 丢掉外层 call cave 压入的返回地址（栈平衡）
+jmp  <"不在此屏"回退路径>
+pop  rcx                         ; 非空 → 恢复 this
+ret                              ; 回原调用点后
 ```
 
+这三处一个都不能省（2026-12-16 两次踩坑后定稿）：
+- ⚠️ **null 路径的栈平衡**：最初 15 字节版是 `call screen; test; je null; ret`，
+  空屏走 `je` 直接跳走时把 `call cave` 压入的返回地址留在栈上（rsp 少退 8，
+  后面按 `rsp+偏移` 读写的局部变量全部错位），20:10 实测崩在
+  `screenForPosition` 末尾 `virtualSiblings()` 返回的 `QList` 析构
+  （`lock xadd [rcx]`，`rcx` 拿到错位读出的 120.0 浮点位模式）；
+- ⚠️ **`push rcx`（保存原 this + 栈对齐）**：`call cave` 多压了 8 字节，
+  17 字节过渡版直接 `call screen` 会让被调函数入口栈未 16 字节对齐（有
+  `movaps` 风险）；且 `call screen` 会改写 rcx，必须恢复原传入的
+  `QPlatformScreen*` 供 null 回退路径使用；
 - 回退目标按 `call geometry` 后原有的条件跳转语义推导：`je X` 取 X，
   `jne X` 取 fallthrough；
 - 原调用点长度不变（`call rel32` 5 字节换成 `call cave`），后续指令原样保留；
 - 补丁前备份 `Qt6Gui.dll.orig-<文件版本>`（如 `.orig-6.10.3.0`），同一版本
   旧备份存在就不覆盖；
 - 幂等：程序内已有 2 处正确 trampoline ⇒ 判定「已补丁（2 处）」，不再写盘；
+- **旧版补丁自动重打**：守卫/工具能把 15 字节旧版与 17 字节过渡版都识别成
+  `legacy`，恢复旧调用点与旧代码洞后按 20 字节版重打（2026-12-16 已对开发
+  环境、`dist/guji`、安装版三处旧补丁就地迁移）；
 - **版本安全**：所有偏移从 PE 导出表 + 字节模式动态推导；符号缺失、补丁点
-  不是恰好 2 处、或出现半补丁 ⇒ **拒绝修改**（防 Qt 换实现/升级后误伤）；
-  写完复核 trampoline 的 `call` 目标与 `je` 落点。
+  不是恰好 2 处、代码洞不足 20 字节或出现半补丁 ⇒ **拒绝修改**（防 Qt 换
+  实现/升级后误伤）；写完复核 trampoline 的字节布局、`call` 目标与 `jmp` 落点。
 
 ### 4.2 启动期守卫（开发环境 + 打包环境都跑）
 
@@ -134,11 +152,11 @@ ret                              ; 非 null ⇒ 原路径继续（栈已平衡�
 `python tools/patch_qt_screen_null.py --patch <dist 的 Qt6Gui.dll>`：
 
 - PyInstaller 每次打包都会从构建环境重新复制原始 DLL，所以构建期必须再打；
-- 工具幂等：已补过输出 `[SKIP]`，不重复改写；
+- 工具幂等：已补过输出 `[SKIP]`，不重复改写；旧版补丁自动重打；
 - 兼容两种落点：`dist/guji/_internal/PySide6/Qt6Gui.dll` 与
   `dist/guji/_internal/Qt6Gui.dll`；
-- `pefile` / `capstone` 已写进 `requirements.txt` 的打包依赖段，`build.py`
-  的依赖探针也会 `import` 它们；构建失败只警告不中止（产物保留原崩溃风险）。
+- 工具只是 `utils/qt_screen_guard.py` 的命令行外壳，**纯标准库**，不再需要
+  `pefile` / `capstone` 打包依赖；构建失败只警告不中止（产物保留原崩溃风险）。
 
 ### 4.4 手工排障命令
 
@@ -205,7 +223,7 @@ done
 | `utils/qt_screen_guard.py` | 启动期守卫（纯标准库）：定位 DLL、识别已补/可补/不适用、版本化备份、补丁、幂等 |
 | `desktop/entry.py` | GUI 启动入口：在 `import desktop.app` 前调用守卫 |
 | `desktop/__main__.py` | `python -m desktop` / hupper 的薄路由（禁止顶层导入 PySide6） |
-| `tools/patch_qt_screen_null.py` | 命令行工具（capstone 动态推导；`--check/--patch/--verify/--restore`） |
+| `tools/patch_qt_screen_null.py` | 命令行外壳（共享 `utils/qt_screen_guard.py`；`--check/--patch/--verify/--restore`） |
 | `build.py` | 构建期「Qt 空屏补丁」步骤（瘦身后、幂等、兼容两种 DLL 落点） |
 | `tests/selftests/safety/qt_screen_null_patch.py` | 工具 + 守卫的自测（23 项） |
 | `utils/crash_dump.py` / `utils/crash_log.py` | 现场取证（dmp + 栈扫描 + 面包屑） |

@@ -25,9 +25,12 @@
 路径、不执行 ``__init__.py``）。打包后 ``PySide6`` 是冻结的，改查
 ``sys._MEIPASS`` 下的 ``PySide6/Qt6Gui.dll``（以及新版根布局）。
 
-字节级细节与 ``tools/patch_qt_screen_null.py`` 保持同一格式（15 字节
-trampoline：``call screen; test rax,rax; je null_target; ret``），两者可互相
-识别；命令行工具多了 ``--restore/--verify`` 与 capstone 推导，构建期仍用它。
+字节级细节与 ``tools/patch_qt_screen_null.py`` 保持同一格式（20 字节
+trampoline：``push rcx; call screen; test rax,rax; jne; pop rcx; pop rdx;
+jmp null_target; pop rcx; ret``——``push/pop rcx`` 保存原 this，cave 内
+``call screen`` 栈已对齐，null 路径 ``pop rdx`` 丢掉外层 ``call cave`` 的
+返回地址，两条路径都保持栈平衡），两者共用本模块，可互相识别；命令行工具
+只多了 ``--restore/--verify`` 外壳。
 """
 
 from __future__ import annotations
@@ -45,10 +48,20 @@ FUNC_SCREEN_FOR_POS = "screenForPosition@QHighDpiScaling"
 MANGLED_SCREEN = "?screen@QPlatformScreen@@QEBAPEAVQScreen@@XZ"
 MANGLED_GEOMETRY = "?geometry@QScreen@@QEBA?AVQRect@@XZ"
 
-#: trampoline 所需字节数：call rel32(5) + test rax,rax(3) + je rel32(6) + ret(1)
-TRAMPOLINE_SIZE = 15
-#: 代码洞（连续 ``int3``/0xCC）最小长度
-CAVE_MIN_LEN = 16
+#: trampoline 字节数（20）::
+#:     push rcx(1) + call rel32(5) + test rax,rax(3) + jne short(2)
+#:     + pop rcx(1) + pop rdx(1) + jmp rel32(5) + pop rcx(1) + ret(1)
+#: ⚠️ 三处都别省：
+#: - ``push rcx``：保存原调用约定里的 ``this``（``call screen`` 会打乱 rcx），
+#:   同时让 cave 里的 ``call screen`` 重新 16 字节栈对齐（``call cave`` 把 rsp
+#:   压了 8；不补 push 时被调函数入口对齐错，可能触发 movaps 崩溃）；
+#: - null 路径 ``pop rcx`` + ``pop rdx``：前者恢复 this，后者丢掉 ``call cave``
+#:   压入的返回地址——否则跳到回退目标时 rsp 少退 8 字节，按 rsp 偏移读的局部
+#:   变量全部错位（2026-12-16 20:10 实测崩在 virtualSiblings 的 QList 析构）；
+#: - 非 null 路径 ``pop rcx; ret``：同样恢复 this 并弹回原调用点后。
+TRAMPOLINE_SIZE = 20
+#: 代码洞（连续 ``int3``/0xCC）最小长度（必须容得下整套 20 字节）
+CAVE_MIN_LEN = 20
 #: 允许在 ``call screen()`` 与 ``call geometry()`` 之间塞多少字节（现有 Qt 为 9）
 _GEOMETRY_LOOKAHEAD = 16
 
@@ -150,18 +163,67 @@ def _is_trampoline_at(
     img: _PEImage, target_rva: int, screen_rva: int,
     func_start: int, func_end: int,
 ) -> bool:
-    """目标 RVA 处是否为本工具写出的 15 字节 trampoline 且语义正确。"""
+    """目标 RVA 处是否为本守卫写出的 20 字节 trampoline 且语义正确。
+
+    字节布局::
+
+        push rcx           51           ; 保存 this + 对齐栈
+        call screen()      E8 rel32     ; 偏移 +1..+5，目标 = cave+6+rel
+        test rax, rax      48 85 C0
+        jne  +7            75 07        ; 非空 → +18（pop rcx; ret）
+        pop rcx            59           ; 空 → 恢复 this
+        pop rdx            5A           ; 丢掉 call cave 的返回地址（栈平衡）
+        jmp  null_target   E9 rel32     ; 偏移 +13..+17，目标 = cave+18+rel
+        pop rcx            59           ; 非空 → 恢复 this
+        ret                C3           ; 回原调用点后
+    """
     off = img.rva_to_off(target_rva)
     if off is None or off + TRAMPOLINE_SIZE > len(img.data):
         return False
     b = img.data[off:off + TRAMPOLINE_SIZE]
-    if (b[0] != 0xE8 or b[5:8] != b"\x48\x85\xC0"
-            or b[8:10] != b"\x0F\x84" or b[14] != 0xC3):
+    if (b[0] != 0x51 or b[1] != 0xE8
+            or b[6:9] != b"\x48\x85\xC0" or b[9:11] != b"\x75\x07"
+            or b[11] != 0x59 or b[12] != 0x5A
+            or b[13] != 0xE9 or b[18] != 0x59 or b[19] != 0xC3):
         return False
-    if target_rva + 5 + _i32(b, 1) != screen_rva:
+    if target_rva + 6 + _i32(b, 2) != screen_rva:
         return False
-    je_target = target_rva + 14 + _i32(b, 10)
-    return func_start <= je_target < func_end
+    null_target = target_rva + 18 + _i32(b, 14)
+    return func_start <= null_target < func_end
+
+
+def _legacy_trampoline_len(
+    img: _PEImage, target_rva: int, screen_rva: int,
+    func_start: int, func_end: int,
+) -> int:
+    """旧版 trampoline 长度（15 = 2026-11-22 版；17 = 中间过渡版）；不是返回 0。
+
+    两者都已被 20 字节版取代：15 字节版 null 路径栈不平衡（直接把返回地址
+    留在栈上）；17 字节版补了 ``pop rcx`` 但没保存原 this、也没对齐
+    cave 里的 ``call screen`` 栈（call cave 多压了 8 字节）。
+    """
+    off = img.rva_to_off(target_rva)
+    if off is None:
+        return 0
+    data = img.data
+    # 15 字节：call screen; test rax,rax; je null; ret
+    if off + 15 <= len(data):
+        b = data[off:off + 15]
+        if (b[0] == 0xE8 and b[5:8] == b"\x48\x85\xC0"
+                and b[8:10] == b"\x0F\x84" and b[14] == 0xC3
+                and target_rva + 5 + _i32(b, 1) == screen_rva
+                and func_start <= target_rva + 14 + _i32(b, 10) < func_end):
+            return 15
+    # 17 字节：call screen; test rax,rax; jne +6; pop rcx; jmp null; ret
+    if off + 17 <= len(data):
+        b = data[off:off + 17]
+        if (b[0] == 0xE8 and b[5:8] == b"\x48\x85\xC0"
+                and b[8:10] == b"\x75\x06" and b[10] == 0x59
+                and b[11] == 0xE9 and b[16] == 0xC3
+                and target_rva + 5 + _i32(b, 1) == screen_rva
+                and func_start <= target_rva + 16 + _i32(b, 12) < func_end):
+            return 17
+    return 0
 
 
 def _find_null_target(
@@ -234,30 +296,32 @@ def _find_null_target(
 def _scan_function(img: _PEImage):
     """分析 ``screenForPosition``。
 
-    返回 ``(patched_sites, unguarded_sites, reason)``：
-    - ``patched_sites``：已指向正确 trampoline 的调用点 RVA 列表；
+    返回 ``(patched_sites, legacy_sites, unguarded_sites, reason)``：
+    - ``patched_sites``：已指向新版 20 字节 trampoline 的调用点 RVA 列表；
+    - ``legacy_sites``：仍指向旧版 15/17 字节 trampoline（需重打）的调用点；
     - ``unguarded_sites``：每项 ``{"rva", "offset", "null_target"}``；
     - ``reason``：找不到符号/函数等不适用原因（字符串，正常为空）。
     """
     data = img.data
     names = img.exports
     if MANGLED_SCREEN not in names or MANGLED_GEOMETRY not in names:
-        return [], [], "缺少依赖符号（不是匹配的 Qt6Gui）"
+        return [], [], [], "缺少依赖符号（不是匹配的 Qt6Gui）"
     screen_rva = names[MANGLED_SCREEN]
     geometry_rva = names[MANGLED_GEOMETRY]
     func_starts = [rva for name, rva in names.items() if FUNC_SCREEN_FOR_POS in name]
     if not func_starts:
-        return [], [], f"找不到 {FUNC_SCREEN_FOR_POS} 符号"
+        return [], [], [], f"找不到 {FUNC_SCREEN_FOR_POS} 符号"
     func_start = min(func_starts)
     later = [rva for rva in names.values() if rva > func_start]
     func_end = min(later) if later else func_start + 0x800
     f_off = img.rva_to_off(func_start)
     f_end_off = img.rva_to_off(func_end)
     if f_off is None or f_end_off is None or f_end_off <= f_off:
-        return [], [], "screenForPosition 函数范围不在节内"
+        return [], [], [], "screenForPosition 函数范围不在节内"
     end = min(f_end_off, len(data))
 
     patched: list[int] = []
+    legacy: list[int] = []
     unguarded: list[dict] = []
     pos = f_off
     while pos < end - 5:
@@ -268,6 +332,10 @@ def _scan_function(img: _PEImage):
         target = rva + 5 + _i32(data, pos + 1)
         if _is_trampoline_at(img, target, screen_rva, func_start, func_end):
             patched.append(rva)
+            pos += 5
+            continue
+        if _legacy_trampoline_len(img, target, screen_rva, func_start, func_end):
+            legacy.append(rva)
             pos += 5
             continue
         if target != screen_rva:
@@ -293,7 +361,7 @@ def _scan_function(img: _PEImage):
                     "rva": rva, "offset": pos, "null_target": null_target,
                 })
         pos += 1  # 继续扫（不改步长太多，函数很小）
-    return patched, unguarded, ""
+    return patched, legacy, unguarded, ""
 
 
 def _find_caves(img: _PEImage, count: int, func_start: int, func_end: int) -> list[int]:
@@ -387,7 +455,7 @@ def locate_qt6gui_dll() -> Path | None:
 def inspect_dll(path: str | os.PathLike) -> dict:
     """检查一份 Qt6Gui.dll 的补丁状态。
 
-    返回 ``{"status": "patched"|"patchable"|"unsupported", "reason": str,
+    返回 ``{"status": "patched"|"patchable"|"legacy"|"unsupported", "reason": str,
     "version": str, "sites": int}``；只读，不写盘。
     """
     p = Path(path)
@@ -403,19 +471,28 @@ def inspect_dll(path: str | os.PathLike) -> dict:
     except ValueError as exc:
         result["reason"] = str(exc)
         return result
-    patched, unguarded, reason = _scan_function(img)
+    patched, legacy, unguarded, reason = _scan_function(img)
     result["sites"] = len(patched)
     if reason:
         result["reason"] = reason
         return result
-    if len(patched) == 2 and not unguarded:
+    if len(patched) == 2 and not legacy and not unguarded:
         result["status"] = "patched"
         return result
-    if len(patched) == 0 and len(unguarded) == 2:
+    if not patched and not legacy and len(unguarded) == 2:
         result["status"] = "patchable"
         return result
-    if patched and unguarded:
-        result["reason"] = f"半补丁（已补 {len(patched)} 处，尚有 {len(unguarded)} 处未补）"
+    if legacy and not patched and not unguarded:
+        result["status"] = "legacy"
+        result["reason"] = (
+            f"旧版 trampoline（{len(legacy)} 处，null 路径栈不平衡，需要重打）"
+        )
+        return result
+    if patched or legacy:
+        result["reason"] = (
+            f"半补丁/旧版补丁（新版 {len(patched)} 处，旧版 {len(legacy)} 处，"
+            f"未补 {len(unguarded)} 处）"
+        )
     elif patched:
         result["reason"] = f"只识别到 {len(patched)} 处 trampoline（期望 2）"
     else:
@@ -423,8 +500,43 @@ def inspect_dll(path: str | os.PathLike) -> dict:
     return result
 
 
+def _unpatch_legacy_sites(p: Path) -> bool:
+    """把旧版 15/17 字节 trampoline 的调用点与代码洞恢复原状（供重打）。"""
+    data = p.read_bytes()
+    img = _PEImage(data)
+    patched, legacy, unguarded, reason = _scan_function(img)
+    if reason or patched or unguarded or not legacy:
+        return False
+    screen_rva = img.exports[MANGLED_SCREEN]
+    func_start = min(
+        rva for name, rva in img.exports.items() if FUNC_SCREEN_FOR_POS in name
+    )
+    later = [rva for rva in img.exports.values() if rva > func_start]
+    func_end = min(later) if later else func_start + 0x800
+    ops: list[tuple[int, bytes]] = []
+    for site_rva in legacy:
+        off = img.rva_to_off(site_rva)
+        if off is None:
+            return False
+        # 旧 trampoline 的代码洞地址（调用点 E8 rel32 的目标）
+        cave_rva = site_rva + 5 + _i32(data, off + 1)
+        cave_off = img.rva_to_off(cave_rva)
+        clen = _legacy_trampoline_len(img, cave_rva, screen_rva, func_start, func_end)
+        if cave_off is None or clen == 0 or cave_off + clen > len(data):
+            return False
+        rel = screen_rva - (site_rva + 5)
+        ops.append((off, b"\xE8" + rel.to_bytes(4, "little", signed=True)))
+        # 代码洞原本是 int3 对齐填充；恢复成 0xCC 才能被新版重打重新选中
+        ops.append((cave_off, b"\xCC" * clen))
+    with open(p, "r+b") as fh:
+        for off, blob in ops:
+            fh.seek(off)
+            fh.write(blob)
+    return True
+
+
 def patch_dll(path: str | os.PathLike, backup: bool = True) -> dict:
-    """给一份 Qt6Gui.dll 打空屏补丁（幂等）。
+    """给一份 Qt6Gui.dll 打空屏补丁（幂等；旧版 trampoline 自动重打）。
 
     返回与 :func:`inspect_dll` 同形，``action`` 字段为
     ``"already"`` / ``"patched"`` / ``"skipped"``。任何不适用情形都不改盘。
@@ -435,14 +547,27 @@ def patch_dll(path: str | os.PathLike, backup: bool = True) -> dict:
     if info["status"] == "patched":
         info["action"] = "already"
         return info
+    if info["status"] == "legacy":
+        # 旧版 15 字节 trampoline 的 null 路径会把栈弄歪（2026-12-16 实测）；
+        # 17 字节过渡版没保存 rcx/没对齐栈：先恢复旧调用点与代码洞再按新版重打。
+        try:
+            if not _unpatch_legacy_sites(p):
+                info["reason"] = "旧版补丁恢复失败，拒绝重打"
+                return info
+        except OSError as exc:
+            info["status"] = "unsupported"
+            info["reason"] = f"写盘失败（恢复旧版补丁）：{exc}"
+            return info
+        info = inspect_dll(p)
+        info["action"] = "skipped"
     if info["status"] != "patchable":
         return info
 
     try:
         data = p.read_bytes()
         img = _PEImage(data)
-        patched, sites, reason = _scan_function(img)
-        if reason or patched or len(sites) != 2:
+        patched, legacy, sites, reason = _scan_function(img)
+        if reason or patched or legacy or len(sites) != 2:
             info["status"] = "unsupported"
             info["reason"] = reason or "补丁点在落盘前复核失败"
             return info
@@ -468,13 +593,18 @@ def patch_dll(path: str | os.PathLike, backup: bool = True) -> dict:
         for site, cave_rva in zip(sites, caves):
             site_rva = int(site["rva"])
             null_target = int(site["null_target"])
-            call_screen = screen_rva - (cave_rva + 5)
-            je_rel = null_target - (cave_rva + 14)
+            call_screen = screen_rva - (cave_rva + 6)
+            jmp_rel = null_target - (cave_rva + 18)
             tramp = (
-                b"\xE8" + call_screen.to_bytes(4, "little", signed=True)
-                + b"\x48\x85\xC0"
-                + b"\x0F\x84" + je_rel.to_bytes(4, "little", signed=True)
-                + b"\xC3"
+                b"\x51"                      # push rcx（保存 this + 对齐栈）
+                + b"\xE8" + call_screen.to_bytes(4, "little", signed=True)
+                + b"\x48\x85\xC0"            # test rax, rax（screen() 返回值）
+                + b"\x75\x07"                # jne +7 → +18（pop rcx; ret）
+                + b"\x59"                    # pop rcx（null：恢复 this）
+                + b"\x5A"                    # pop rdx（丢弃 call cave 返回地址）
+                + b"\xE9" + jmp_rel.to_bytes(4, "little", signed=True)
+                + b"\x59"                    # 非空：pop rcx（恢复 this）
+                + b"\xC3"                    # ret
             )
             assert len(tramp) == TRAMPOLINE_SIZE
             cave_off = img.rva_to_off(cave_rva)
@@ -531,12 +661,14 @@ def ensure_qt_screen_patched() -> str:
         info = inspect_dll(dll)
         if info["status"] == "patched":
             return "already"
-        if info["status"] != "patchable":
+        if info["status"] not in ("patchable", "legacy"):
             _say(f"[qt-guard] 跳过 Qt6Gui.dll 空屏补丁（{info['reason']}）：{dll}")
             return f"skip:{info['reason']}"
+        was_legacy = info["status"] == "legacy"
         result = patch_dll(dll)
         if result["action"] == "patched":
-            _say(f"[qt-guard] 已为 Qt6Gui.dll 打上空屏补丁（版 {result['version']}）：{dll}")
+            verb = "重新打上（旧版补丁栈不平衡）" if was_legacy else "打上"
+            _say(f"[qt-guard] 已为 Qt6Gui.dll {verb}空屏补丁（版 {result['version']}）：{dll}")
             return "patched"
         _say(f"[qt-guard] Qt6Gui.dll 空屏补丁未生效（{result['reason']}）：{dll}")
         return f"failed:{result['reason']}"
