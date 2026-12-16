@@ -142,6 +142,8 @@ guji/
 
 生产版曾反复在 `Qt6Gui.dll+0xe0130`（`QScreen::geometry` 首指令）崩，而 Windows
 自带的 WER `LocalDumps` 在这台机器上实测**不落盘**（探针验证过，不是配置错）。
+根因已定位为 Qt `QHighDpiScaling::screenForPosition` 对空 `QScreen` 无判空，
+现由二进制补丁 + 启动守卫处理（见 [qt-screen-null-patch.md](qt-screen-null-patch.md)）。
 所以现场由程序自己留，三件产物全落在 `~/Documents/guji/logs/`：
 
 ```

@@ -2,6 +2,9 @@
 
 > 一句话：**我们锁在 Qt 6.10 线，而且不打算靠升级解决 Wayland 冻屏** ——
 > 那个 bug（`QTBUG-135335`）在 6.12 里一样存在，实测对比过源码。
+> 另外 **Windows 还有一条独立的 `Qt6Gui.dll` 空屏空指针崩溃**（`screenForPosition`），
+> 6.10 / 6.11 / 6.12 / dev 都未修，锁 6.10 也躲不开，靠二进制补丁 + 启动守卫解决，
+> 见 [qt-screen-null-patch.md](qt-screen-null-patch.md)。
 > 想升级的人先读完第 3、4 节，再按第 5 节的清单动手。
 >
 > 文中每条对外结论都标了可点开的出处（上游 bug、Qt 源码 tag、官方文档、PyPI），
@@ -35,10 +38,19 @@ Qt 官方口径：**Qt 6.12 是最后一个支持 Windows 10 的版本**。上�
 （原文 `Note: Qt 6.12 will be the last version to support Windows 10.`，
 该页同时列出 6.12 支持的 Win10 版本为 `1809 or later`）。
 
-### 2.2 6.11.2 / 6.11.3 有实测的原生崩溃
+### 2.2 6.11.2 / 6.11.3 的 Windows 原生崩溃（已定位：Qt6Gui 空屏空指针）
 
 2026-11 打包版实测：这两个补丁版本出现过原生崩溃（不是 Python 异常，日志里
-只有访问违例）。稳定性优先，先锁在 6.10 线。
+只有访问违例）。**2026-12-16 已定位**：崩在 `Qt6Gui.dll` 的
+`QHighDpiScaling::screenForPosition` → `QScreen::geometry()`，根因是
+`platformScreen->screen()` 返回 null 时没有判空（Windows 高 DPI /
+`WM_NCHITTEST` 路径，显示器重配置瞬间触发）。
+
+⚠️ **锁 6.10 躲不开**：实测 Qt 6.10.3 的 `Qt6Gui.dll` 里同样两处没有判空
+（6.12.1 / dev 分支源码也一样，2026-12-16 核验）。真正的解决办法是二进制补丁
+（`tools/patch_qt_screen_null.py` + 构建期重打）和启动期守卫
+（`utils/qt_screen_guard.py`，开发环境与打包产物都跑），详见
+[qt-screen-null-patch.md](qt-screen-null-patch.md)。
 
 ### 2.3 6.11 起 qfluentwidgets 的 SpinBox 内部输入框被压成 1px
 
@@ -144,7 +156,13 @@ curl -sL "https://code.qt.io/cgit/qt/qtreleasenotes.git/plain/qt/6.12.0/release-
 
 ⚠️ 上面这组命令是**唯一可信的“修没修”判据**。上游 bug 页状态会滞后（
 `Reported` 里也可能已经合了补丁），所以每轮升级前都跑一次，别只看 bug 状态。
-（顺带：`v6.12.1` 这个 tag 已经存在了——**tag 存在不等于修了**，把上面 `?h=` 换成它再 diff 一遍。）
+（顺带：`v6.12.1` 这个 tag 已经存在了——**tag 存在不等于修了**，把上面 `?h=` 换成它再 diff 一遍。
+2026-12-16 已复核：**`v6.12.1` 仍未修复**——`QWidgetWindow::handleExposeEvent()` 无相关改动，
+`QWidgetRepaintManager::sync()` 的 `!isDirty()` 早退分支仍在（`store->size() == tlw->size()` 时
+仍直接 `flush(exposedRegion)` 返回、不重绘）；6.12.1 里该文件唯一相关改动是
+「Widgets: resize outdated backing stores on expose」（修的是 unexposed resize 后
+backing store 仍为旧尺寸，另一个问题）。`QTBUG-135335` 状态仍是 `Reported`、
+无 Fix Version；6.12.1 release-note 也搜不到该编号。）
 
 ### 3.4 我们的两条应对（都已落地）
 
@@ -184,7 +202,7 @@ GUJI_QPA_PLATFORM=xcb hupper --shutdown-interval 2 -m desktop
 | 依赖兼容 | 独立 venv 装 6.12.0 + `qfluentwidgets 1.11.3`：相关 10 个自测模块 **225 项断言全绿**（与 6.10.3 同子集结果一致） |
 | 冻屏是否修复 | **否**（见 3.3） |
 | SpinBox 1px | **仍在**（1px → 兜底后 74px，见 2.3） |
-| 6.11 那次原生崩溃 | 无法在 Linux 上复验，**必须在 Windows 上实测** |
+| 6.11 那次原生崩溃 | 已定位为 Windows `QScreen` 空屏空指针；6.10.3 / 6.12.1 / dev 同样未修 ⇒ **与升级无关，靠补丁/启动守卫**（见 [qt-screen-null-patch.md](qt-screen-null-patch.md)） |
 
 **结论**：能升，但**升了也不会让冻屏消失**；升级的唯一理由是 LTS / 安全更新。
 
@@ -202,7 +220,13 @@ GUJI_QPA_PLATFORM=xcb hupper --shutdown-interval 2 -m desktop
    `QThread: Destroyed while thread is still running`，属既有现象。）
 3. 手动检查 **SpinBox / DoubleSpinBox 的数值是否可见**（6.11+ 的回归）；
    所有 Spin 必须走 `safecomponents` 里的封装，别直接 `qfluentwidgets.SpinBox`。
-4. Windows 上**实测打包版**（6.11.2/3 那次崩溃只有真机能复现）。
+4. Windows 上**实测打包版**（6.11.2/3 那次崩溃只有真机能复现）；并确认 Qt
+   空屏补丁在位：`python tools/patch_qt_screen_null.py --check` 应见
+   `已补丁（2 处）`（启动守卫 `utils/qt_screen_guard.py` 也会在每次启动时
+   自动检查/补打；开发环境重装 PySide6 后同样生效）。
+   ⚠️ 若升级后的 Qt 已经在上游修掉 `screenForPosition`（守卫/工具报
+   「只找到 0 处补丁点 / 模式不符」而拒绝修改），按
+   [qt-screen-null-patch.md](qt-screen-null-patch.md) 第 6 节撤掉补丁步骤与守卫。
 5. 打包冒烟：`build.py` 之后跑一次 `GUJI_GUI_SELFTEST=1`（退出码 0 才算过）。
 
 ### 5.2 不要为了某个 bug 顺手升级 Qt
@@ -275,6 +299,10 @@ GUJI_QPA_PLATFORM=wayland hupper --shutdown-interval 2 -m desktop
 | `tests/selftests/ui/qt_platform.py` | 平台选路的边界用例（9 项） |
 | `tests/selftests/ui/expose_repaint.py` | 兜底判据用例（6 项） |
 | `tests/selftests/ui/surface_resume.py` | surface 复位用例（21 项） |
+| `utils/qt_screen_guard.py` | **Windows 空屏崩溃**启动期守卫（不改已补丁，未补且版本模式匹配才补） |
+| `tools/patch_qt_screen_null.py` | 二进制补丁命令行工具（`--check/--patch/--verify/--restore`） |
+| `tests/selftests/safety/qt_screen_null_patch.py` | 空屏补丁/启动守卫自测（23 项） |
+| [qt-screen-null-patch.md](qt-screen-null-patch.md) | 空屏崩溃根因、上游状态与补丁/守卫说明 |
 
 ## 8. 参考链接（出处总表）
 

@@ -102,6 +102,12 @@ zip（`gujitools_portable_<版本>_<平台>.zip`）。**构建只产出 `dist/` 
 位于 Inno Setup 默认安装目录或 `PATH` 中（没装也不会让构建失败，只会跳过
 安装包，`dist/guji/` 照样可用）。不要只删除 `dist` 后重复打包。
 
+> ⚠️ 打包成功后会在**体积瘦身之后**执行「Qt 空屏补丁」步骤：给产物里的
+> `Qt6Gui.dll` 打 `QHighDpiScaling::screenForPosition` 空指针判空补丁
+> （`tools/patch_qt_screen_null.py --patch`，幂等，已补输出 `[SKIP]`）。
+> PyInstaller 每次都会重新复制原始 DLL，所以这一步每次构建都必须跑；
+> 原因、版本核验与启动守卫见 [qt-screen-null-patch.md](qt-screen-null-patch.md)。
+
 > **一次完整构建约需数分钟**：PyInstaller（两次 Analysis + COLLECT）占大头，
 > 体积瘦身视磁盘而定，Inno Setup 压缩约两分钟。每个阶段结束会打印
 > `⏱️ … 耗时 …`，**长时间无输出不等于卡死**。若把输出接给 `tail`/`grep` 之类的
