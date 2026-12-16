@@ -70,7 +70,7 @@ def run(ctx) -> None:
     )
     from tests.selftests._context import ok
     from tests.common.tmpdir import temp_dir
-    from utils.compact_png import read_png_dpi, save_png_compact
+    from utils.compact_png import encode_png_compact, read_png_dpi, save_png_compact
 
     tmp = temp_dir("png_compact_")
     rng = np.random.default_rng(20261014)
@@ -208,3 +208,29 @@ def run(ctx) -> None:
     ok("后台应用写出的底片体积仍是紧凑量级（改前 ≈ 1.15 MB）",
        bg_target.stat().st_size < 200_000, f"{bg_target.stat().st_size} 字节")
     ok("后台应用返回的图不是空的", result is not None and not result.isNull())
+
+    # ------------------- 5. 纯黑二值墨 alpha 蒙版直编（拼版快速路径）
+    from utils.compact_png import encode_binary_ink_png
+
+    rng_mask = np.random.default_rng(20261216)
+    masks = {
+        "两态": (rng_mask.random((48, 64)) > 0.55).astype(np.uint8) * 255,
+        "全透明": np.zeros((48, 64), np.uint8),
+        "全不透明": np.full((48, 64), 255, np.uint8),
+    }
+    for label, mask in masks.items():
+        rgba = np.zeros((mask.shape[0], mask.shape[1], 4), np.uint8)
+        rgba[:, :, 3] = mask
+        ref_bytes, ref_info = encode_png_compact(rgba)
+        got_bytes, got_info = encode_binary_ink_png(
+            Image.fromarray(mask, "L"))
+        ok(f"encode_binary_ink_png（{label}）与 encode_png_compact 逐字节一致",
+           got_bytes == ref_bytes and got_info == ref_info,
+           f"{got_info} vs {ref_info}")
+    refused = False
+    try:
+        encode_binary_ink_png(Image.fromarray(
+            np.full((8, 8), 128, np.uint8), "L"))
+    except ValueError:
+        refused = True
+    ok("encode_binary_ink_png 拒绝非二值蒙版（不猜不压）", refused)

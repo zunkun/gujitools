@@ -126,6 +126,56 @@ def encode_png_compact(
     return data, info
 
 
+def encode_binary_ink_png(
+    alpha,
+    *,
+    dpi: Optional[Sequence[float]] = None,
+    compress_level: int = PNG_COMPRESS_LEVEL,
+) -> tuple[bytes, dict]:
+    """**纯黑二值墨**的 alpha 蒙版（PIL ``L``，取值 0/255）→ PNG 字节。
+
+    给拼版合成快速路径用：源图是「黑墨 / 透明」两态的去底色稿（P + tRNS）时，
+    合成只操作 alpha 这一条通道，不必先铺出 4 通道 RGBA 再让
+    :func:`encode_png_compact` 重新逐像素统计。输出与把 ``(0, 0, 0, alpha)``
+    RGBA 交给 :func:`encode_png_compact` **逐字节相同**：
+
+    - 0 与 255 两态都有 → 2 项调色板（都黑）+ tRNS ``[0, 255]``，1 位/像素；
+    - 只有一态 → 1 项调色板；全透明才写 tRNS ``[0]``，全不透明不写。
+
+    ⚠️ 入参 ``alpha`` 必须是 ``L`` 模式且**只含 0 / 255**（由调用方保证：源图
+    形态或阈值化之后才调这里）；出现别的灰度值直接 ``ValueError``，不猜也不压。
+    """
+    if getattr(alpha, "mode", None) != "L":
+        raise ValueError(
+            f"encode_binary_ink_png 需要 L 模式 alpha 蒙版，收到 {getattr(alpha, 'mode', None)!r}")
+    low, high = alpha.getextrema()
+    if low not in (0, 255) or high not in (0, 255):
+        raise ValueError(f"encode_binary_ink_png 需要二值蒙版（只含 0/255），收到范围 {low}..{high}")
+    extra = {"dpi": (float(dpi[0]), float(dpi[1]))} if dpi else {}
+    if low == high:
+        image = Image.new("P", alpha.size, 0)
+        palette = bytes(3)
+        trns = bytes([0]) if high == 0 else None
+        colors = 1
+    else:
+        from utils.binary_ink import HARDEN_THRESHOLD
+
+        index_lut = bytes(
+            1 if value >= HARDEN_THRESHOLD else 0 for value in range(256))
+        image = Image.frombytes("P", alpha.size, alpha.tobytes().translate(index_lut))
+        palette = bytes(6)
+        trns = bytes([0, 255])
+        colors = 2
+    image.putpalette(palette)
+    buf = io.BytesIO()
+    kwargs = {"format": "PNG", "compress_level": compress_level, **extra}
+    if trns is not None:
+        kwargs["transparency"] = trns
+    image.save(buf, **kwargs)
+    data = buf.getvalue()
+    return data, {"encoding": "P", "colors": colors, "bits": 1, "bytes": len(data)}
+
+
 def _encode_png(
     rgba,
     sink,

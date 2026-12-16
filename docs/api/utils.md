@@ -4,7 +4,7 @@
 
 通用工具函数：几何、排序、图像 IO、PDF、YOLO
 
-覆盖 45 个模块、37 个公开类、280 个公开函数/方法（生成于 2026-12-15）。
+覆盖 46 个模块、37 个公开类、285 个公开函数/方法（生成于 2026-12-16）。
 
 > 生成命令：`python tools/gen_api_docs.py`。签名与说明均直接取自源码，表格中标注 _—_ 表示该符号尚未编写 docstring。
 
@@ -17,7 +17,7 @@
 | [`utils.box_draw`](#utilsbox_draw) | 0 | 8 |
 | [`utils.box_geometry`](#utilsbox_geometry) | 2 | 20 |
 | [`utils.color_utils`](#utilscolor_utils) | 0 | 2 |
-| [`utils.compact_png`](#utilscompact_png) | 0 | 3 |
+| [`utils.compact_png`](#utilscompact_png) | 0 | 4 |
 | [`utils.crash_dump`](#utilscrash_dump) | 0 | 1 |
 | [`utils.crash_log`](#utilscrash_log) | 1 | 16 |
 | [`utils.data_package`](#utilsdata_package) | 1 | 24 |
@@ -49,6 +49,7 @@
 | [`utils.pdf_stream`](#utilspdf_stream) | 1 | 2 |
 | [`utils.proc_job`](#utilsproc_job) | 0 | 5 |
 | [`utils.proc_utils`](#utilsproc_utils) | 0 | 1 |
+| [`utils.qt_screen_guard`](#utilsqt_screen_guard) | 0 | 4 |
 | [`utils.release_target`](#utilsrelease_target) | 1 | 15 |
 | [`utils.rembg_algorithms`](#utilsrembg_algorithms) | 14 | 12 |
 | [`utils.sort_utils`](#utilssort_utils) | 0 | 1 |
@@ -933,6 +934,7 @@ File: utils/color_utils.py
 | --- | --- |
 | `save_png_compact(rgba, path: str \| Path, *, dpi: Optional[Sequence[float]]=None, compress_level: int=PNG_COMPRESS_LEVEL) -> dict` | 把 ``(H, W, 4)`` RGBA（或 ``(H, W, 3)`` RGB / ``(H, W)`` 灰度）数组写成 |
 | `encode_png_compact(rgba, *, dpi: Optional[Sequence[float]]=None, compress_level: int=PNG_COMPRESS_LEVEL) -> tuple[bytes, dict]` | 与 :func:`save_png_compact` **同一套编码**，但把字节返回给调用方。 |
+| `encode_binary_ink_png(alpha, *, dpi: Optional[Sequence[float]]=None, compress_level: int=PNG_COMPRESS_LEVEL) -> tuple[bytes, dict]` | **纯黑二值墨**的 alpha 蒙版（PIL ``L``，取值 0/255）→ PNG 字节。 |
 | `read_png_dpi(path: str \| Path) -> Optional[tuple[float, float]]` | 读回一个已有图片文件的 pHYs（覆盖原文件时沿用，见硬约定 5）。 |
 
 #### `save_png_compact(rgba, path: str | Path, *, dpi: Optional[Sequence[float]]=None, compress_level: int=PNG_COMPRESS_LEVEL) -> dict`
@@ -961,6 +963,21 @@ atomic``）要求**原子写**（临时文件 + ``os.replace``），自己已经
 
 返回 ``(png 字节, 与 save_png_compact 同形的 dict)``；dict 里的 ``bytes``
 由这里的 ``len(data)`` 填，与"文件大小"逐字节一致。
+
+#### `encode_binary_ink_png(alpha, *, dpi: Optional[Sequence[float]]=None, compress_level: int=PNG_COMPRESS_LEVEL) -> tuple[bytes, dict]`
+
+**纯黑二值墨**的 alpha 蒙版（PIL ``L``，取值 0/255）→ PNG 字节。
+
+给拼版合成快速路径用：源图是「黑墨 / 透明」两态的去底色稿（P + tRNS）时，
+合成只操作 alpha 这一条通道，不必先铺出 4 通道 RGBA 再让
+:func:`encode_png_compact` 重新逐像素统计。输出与把 ``(0, 0, 0, alpha)``
+RGBA 交给 :func:`encode_png_compact` **逐字节相同**：
+
+- 0 与 255 两态都有 → 2 项调色板（都黑）+ tRNS ``[0, 255]``，1 位/像素；
+- 只有一态 → 1 项调色板；全透明才写 tRNS ``[0]``，全不透明不写。
+
+⚠️ 入参 ``alpha`` 必须是 ``L`` 模式且**只含 0 / 255**（由调用方保证：源图
+形态或阈值化之后才调这里）；出现别的灰度值直接 ``ValueError``，不猜也不压。
 
 #### `read_png_dpi(path: str | Path) -> Optional[tuple[float, float]]`
 
@@ -3429,6 +3446,90 @@ pid 对应的进程是否还活着。
 ⚠️ **保守优先**：任何"说不清"的情况（权限不足、psutil 不可用、平台差异）
 都返回 True（当作活着）。调用方是拿它做**删除判据**的（删暂存目录、删发现
 文件），把"不确定"当成"已死"就会误删正在用的东西；反过来只是少清一点垃圾。
+
+---
+
+## `utils.qt_screen_guard`
+
+源码：[`utils/qt_screen_guard.py`](../../utils/qt_screen_guard.py)
+
+启动期 Qt6Gui.dll「空屏补丁」守卫（纯标准库，不导入 Qt）。
+
+为什么要有这一层（2026-12-16）：开发环境直接跑 ``python desktop.py`` /
+``python -m desktop`` 时用的是 conda / venv 里 ``site-packages/PySide6``
+的 ``Qt6Gui.dll``，不是打包产物里的那一份。Qt 的这个空指针 bug 在 6.10 /
+6.11 的二进制里都存在（``QHighDpiScaling::screenForPosition`` 对
+``platformScreen->screen()->geometry()`` 没有判空，显示器重配置瞬间
+``QScreen`` 为 null 即访问违例），所以只给 ``dist/guji`` 打补丁不够：
+**每一个实际要加载的 Qt6Gui.dll 都要打**。
+
+做法：在 GUI 入口（``desktop/entry.py``）**首次 import PySide6 之前**调用
+:func:`ensure_qt_screen_patched`——
+- 已经补过（两处调用点都指向本工具写出的 trampoline）⇒ 一个字节都不动；
+- 没补过且字节模式与已知版本一致（恰好两处无判空调用）⇒ 先备份
+  ``Qt6Gui.dll.orig-<文件版本>`` 再打补丁；
+- 版本/模式对不上（Qt 换了实现、文件损坏、已被别的工具改过）⇒ **拒绝修改**，
+  只记一行说明，不拦启动（防误伤比多修一次更重要）。
+- 任何异常都吞掉：启动守卫不能成为新的启动失败源。
+
+⚠️ 必须在 ``import desktop.app``（第一条 PySide6 导入）之前执行：DLL 一旦
+被加载进进程，文件被占用且已映射的代码段改不了——这时再打补丁对本次进程
+无效（对 Windows 甚至可能因共享冲突失败）。
+⚠️ 本模块**不 import PySide6**：找 DLL 用 ``importlib.util.find_spec``（只查
+路径、不执行 ``__init__.py``）。打包后 ``PySide6`` 是冻结的，改查
+``sys._MEIPASS`` 下的 ``PySide6/Qt6Gui.dll``（以及新版根布局）。
+
+字节级细节与 ``tools/patch_qt_screen_null.py`` 保持同一格式（15 字节
+trampoline：``call screen; test rax,rax; je null_target; ret``），两者可互相
+识别；命令行工具多了 ``--restore/--verify`` 与 capstone 推导，构建期仍用它。
+
+### 模块常量
+
+| 名称 | 值 |
+| --- | --- |
+| FUNC_SCREEN_FOR_POS | `"screenForPosition@QHighDpiScaling"` |
+| MANGLED_SCREEN | `"?screen@QPlatformScreen@@QEBAPEAVQScreen@@XZ"` |
+| MANGLED_GEOMETRY | `"?geometry@QScreen@@QEBA?AVQRect@@XZ"` |
+| TRAMPOLINE_SIZE | `15` |
+| CAVE_MIN_LEN | `16` |
+| _GEOMETRY_LOOKAHEAD | `16` |
+
+### 模块函数
+
+| 函数 | 说明 |
+| --- | --- |
+| `locate_qt6gui_dll() -> Path \| None` | 找**本进程将会加载**的 Qt6Gui.dll（不导入 PySide6）。 |
+| `inspect_dll(path: str \| os.PathLike) -> dict` | 检查一份 Qt6Gui.dll 的补丁状态。 |
+| `patch_dll(path: str \| os.PathLike, backup: bool=True) -> dict` | 给一份 Qt6Gui.dll 打空屏补丁（幂等）。 |
+| `ensure_qt_screen_patched() -> str` | 启动守卫入口（Windows 生效）：已补丁不动，未补丁且匹配则补。 |
+
+#### `locate_qt6gui_dll() -> Path | None`
+
+找**本进程将会加载**的 Qt6Gui.dll（不导入 PySide6）。
+
+打包环境（PyInstaller ``sys._MEIPASS`` / Nuitka）优先查产物目录；
+源码运行按 ``PySide6`` 包位置查 ``site-packages``。
+
+#### `inspect_dll(path: str | os.PathLike) -> dict`
+
+检查一份 Qt6Gui.dll 的补丁状态。
+
+返回 ``{"status": "patched"|"patchable"|"unsupported", "reason": str,
+"version": str, "sites": int}``；只读，不写盘。
+
+#### `patch_dll(path: str | os.PathLike, backup: bool=True) -> dict`
+
+给一份 Qt6Gui.dll 打空屏补丁（幂等）。
+
+返回与 :func:`inspect_dll` 同形，``action`` 字段为
+``"already"`` / ``"patched"`` / ``"skipped"``。任何不适用情形都不改盘。
+
+#### `ensure_qt_screen_patched() -> str`
+
+启动守卫入口（Windows 生效）：已补丁不动，未补丁且匹配则补。
+
+返回状态串（``"skip:..."``/``"already"``/``"patched"``/``"failed:..."``），
+永远不抛异常。调用方必须确保此时 PySide6 尚未被导入。
 
 ---
 

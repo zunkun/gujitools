@@ -142,6 +142,56 @@ def run(ctx) -> None:
         ok("软边页的成品不是二值（说明判据真的按图走，不是按页）",
            _colors(soft_out) > 2)
 
+        # ---- 4b. 纯黑二值墨源的 alpha 快速路径（2026-12-16 提速）--------
+        from desktop.services.imposition import WHITE_BACKGROUND
+        from desktop.services.imposition.compose import (
+            _compose_alpha_canvas, _compose_page_legacy, _save_alpha_page_atomic,
+        )
+
+        fast_alpha = _compose_alpha_canvas(page)
+        ok("纯黑二值墨 P+tRNS 源走 alpha 单通道快速路径",
+           fast_alpha is not None)
+        legacy = _compose_page_legacy(page)
+        fast_rgba = compose_page(page)
+        ok("快速路径 compose_page 与旧 RGBA 路径逐像素一致",
+           np.array(fast_rgba).shape == np.array(legacy).shape
+           and bool((np.array(fast_rgba) == np.array(legacy)).all()))
+        ok("白底不走 alpha 快速路径（底色不是透明黑，必须回退）",
+           _compose_alpha_canvas(page, WHITE_BACKGROUND) is None)
+        ok("带软边的源不走 alpha 快速路径",
+           _compose_alpha_canvas(soft_page) is None)
+        if fast_alpha is not None:
+            fast_target = tmp / "fast.png"
+            _save_alpha_page_atomic(fast_alpha, fast_target)
+            reference, _ = encode_png_compact(np.array(legacy))
+            ok("快速路径落盘 PNG 与旧路径逐字节一致",
+               fast_target.read_bytes() == reference)
+
+        # ---- 4c. 页级并行合成：顺序/字节与串行一致 ------------------------
+        from desktop.services.imposition import compose_doc
+        from desktop.services.imposition.compose import _compose_worker_count
+
+        ok("页级并发预算：单页收为 1（不空起线程）",
+           _compose_worker_count(1) == 1)
+        probe_target = tmp / "probe.png"
+        _save_alpha_page_atomic(fast_alpha, probe_target)
+        multi_seen: list = []
+        multi_written: list = []
+        multi_out = tmp / "multi"
+        files = compose_doc(
+            {"pages": [page, page, page]}, multi_out,
+            report=lambda done, total: multi_seen.append((done, total)),
+            on_written=lambda index, _p: multi_written.append(index),
+        )
+        ok("多页合成：进度回调按页序单调递增",
+           multi_seen == [(1, 3), (2, 3), (3, 3)], str(multi_seen))
+        ok("多页合成：签名回调按页序", multi_written == [0, 1, 2],
+           str(multi_written))
+        ok("多页合成：每页成品与单页快速路径逐字节一致",
+           len(files) == 3 and all(
+               (multi_out / f"{i + 1:04d}.png").read_bytes()
+               == probe_target.read_bytes() for i in range(3)))
+
         # ---- 5. 落盘走紧凑编码 ------------------------------------------
         target = tmp / "0001.png"
         _save_page_atomic(composed, target)

@@ -168,3 +168,60 @@ PSNR 数值不低，但**古籍细笔画对 JPEG 的 8×8 块效应比照片敏�
    PDF 排版为 JPEG 直嵌，否则 JPEG 在现有链路里是负收益。
 4. 若下一步继续优化 PDF 排版，方向应是**把逐页 Flate 压缩并行化**，
    而不是换图像格式——它以无损、体积不变的方式拿回大部分串行时间。
+
+## 7. 附记（2026-12-16）：拼版「写盘慢」的实测与单通道 alpha 提速
+
+现场任务 0041：121 页拼版（120 页为 42MP 双图对开，源图全是 `rembg` 产出的
+P + tRNS 纯黑二值墨稿）。实测一页 42MP 成品从合成到落盘约 **3.5s**，拆开：
+
+| 阶段 | 耗时（单页，42MP） | 说明 |
+| --- | ---: | --- |
+| 打开/转 RGBA ×2 | ~0.15s | 每张源图都要 4 通道 RGBA（~85MB/张） |
+| 缩放（LANCZOS RGBA） | ~0.76s | 实际只有 alpha 通道有信息，RGB 恒为 0 |
+| 合成（alpha_composite） | ~0.23s | 透明画布 170MB |
+| 二值判定 / 裁边 / 阈值化 | ~0.28s | 都在 4 通道图上扫 |
+| `np.array(image)` | ~0.18s | 再拷一份 170MB 给编码 |
+| `encode_png_compact` | ~0.85~1.1s | `_plan` 逐像素统计 ~0.7s + PNG 保存 ~0.17s |
+| `write_bytes_atomic`（含 fsync） | ~0.007s | **磁盘 IO 不是瓶颈（<1%）** |
+
+结论：用户感知的「写盘慢」几乎全是**合成前的 4 通道像素运算 + 紧凑编码的
+逐像素统计**（单线程串行、每页 ~3.5s），不是磁盘吞吐；`_save_page_atomic` 的
+临时文件 + `fsync` 每页只占几毫秒。
+
+已落地（2026-12-16）：
+
+- 源图为 P + tRNS 纯黑二值墨（所有不透明调色板项 RGB=(0,0,0)、alpha 只含
+  0/255）时，`compose_page` 走 **L 单通道 alpha** 路径：只解索引字节、只在
+  一条通道上裁边/缩放/旋转/阈值化，再按 alpha paste 合成（与旧 RGBA 输出
+  **逐像素一致**，`tests/selftests/printing/imposition_binary.py` 钉住）；
+- `compose_doc` 落 PNG 时直接从 alpha 蒙版编 1 位调色板（
+  `utils.compact_png.encode_binary_ink_png`），跳过 RGBA 拷贝与 `_plan` 扫描，
+  成品**逐字节一致**；
+- 实测同页：合成 1.5s → 0.52s，落盘 1.1s → 0.28s，整页 **~3.5s → ~0.8s
+  （约 3~4 倍）**；其余形态（白底、软边、非纯黑墨、JPEG 成品）自动回退旧路径。
+- `docs/api` 已随 `tools/gen_api_docs.py` 重生成。
+
+页级多线程（2026-12-16 同日追加，已落地）：
+
+- `compose_doc` 在 `len(order) > 1` 时开页级 `ThreadPoolExecutor`（上限 4 线程，
+  并发预算走 `core.args.default_workers()`）：工作线程只做**合成 + 编码**、返回
+  字节；落盘 / `_drop_other_format` / 进度 / `on_written` 仍由调用线程按 `order`
+  顺序执行，输入输出与串行路径逐字节一致（`should_stop` 在提交每页前问一次，
+  已提交在飞的页会写完再停）。
+- 实测 12 页 42MP：串行 7.06s → 4 线程 3.62s（**1.95x**，叠加单通道 alpha 后
+  约旧实现的 6~7 倍）；12 页通用 RGBA/JPEG 输入也有 ~2.0x。线程数 6~8 只再
+  多 ~0.2~0.4x（PIL/zlib 仍受 GIL 限制）。
+- 通用输入（如用户上传的 3508×2480 RGBA + 小图，9MP 成品）单页现在约 0.6s：
+  合成 ~0.37s（RGBA 裁边/缩放）+ 紧凑编码 ~0.23s；其中 PIL 已编译为
+  **zlib-ng 2.3.3**（见 `PIL.features.pilinfo`），PNG deflate 不是慢在旧 zlib 上。
+
+仍未做、可评估的下一步：
+
+1. **页级多进程**：12 核实测 4~6 进程把 12 页从 6.48s 降到 3.31~2.88s（含
+   spawn 启动开销，批更大时线性度更好），但每 worker 峰值数百 MB、需 `spawn`
+   且在 Windows 打包环境验证，内存/复杂度成本最高；
+2. PNG `compress_level` 6 → 3：二值调色板实测编码 159ms → 87ms，体积 671KB →
+   755KB（+12%）；可只对拼版成品单独放宽（无损，见 §3）；
+3. 若单个大图仍要更快，优先用现有 C 库并行/降级（zlib-ng 已在用），
+   而不是引入 Rust 重写 PNG 编解码（Pillow 的 zlib-ng/libjpeg-turbo 已是 C
+   优化实现，Rust `fdeflate`/`zune-png` 等最多作用于 zlib 那 20~30% 的时间）。

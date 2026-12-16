@@ -4,7 +4,7 @@
 
 桌面端：GUI 主进程、worker 子进程、存储、界面系统
 
-覆盖 377 个模块、327 个公开类、1662 个公开函数/方法（生成于 2026-12-15）。
+覆盖 377 个模块、327 个公开类、1664 个公开函数/方法（生成于 2026-12-16）。
 
 > 生成命令：`python tools/gen_api_docs.py`。签名与说明均直接取自源码，表格中标注 _—_ 表示该符号尚未编写 docstring。
 
@@ -184,7 +184,7 @@
 | [`desktop.pages.taskdetail.imposition.node_visibility`](#desktoppagestaskdetailimpositionnode_visibility) | 1 | 1 |
 | [`desktop.pages.taskdetail.imposition.print_source`](#desktoppagestaskdetailimpositionprint_source) | 1 | 0 |
 | [`desktop.pages.taskdetail.imposition.sources`](#desktoppagestaskdetailimpositionsources) | 1 | 5 |
-| [`desktop.pages.taskdetail.imposition_layout.compose`](#desktoppagestaskdetailimposition_layoutcompose) | 1 | 0 |
+| [`desktop.pages.taskdetail.imposition_layout.compose`](#desktoppagestaskdetailimposition_layoutcompose) | 1 | 1 |
 | [`desktop.pages.taskdetail.imposition_layout.constants`](#desktoppagestaskdetailimposition_layoutconstants) | 0 | 0 |
 | [`desktop.pages.taskdetail.imposition_layout.layout_ops`](#desktoppagestaskdetailimposition_layoutlayout_ops) | 1 | 0 |
 | [`desktop.pages.taskdetail.imposition_layout.mixin`](#desktoppagestaskdetailimposition_layoutmixin) | 1 | 0 |
@@ -230,7 +230,7 @@
 | [`desktop.pages.taskdetail.runner.widget`](#desktoppagestaskdetailrunnerwidget) | 1 | 0 |
 | [`desktop.pages.taskdetail.runner.worker_events`](#desktoppagestaskdetailrunnerworker_events) | 1 | 0 |
 | [`desktop.pages.taskdetail.runner.worker_output`](#desktoppagestaskdetailrunnerworker_output) | 1 | 0 |
-| [`desktop.pages.taskdetail.submit`](#desktoppagestaskdetailsubmit) | 1 | 4 |
+| [`desktop.pages.taskdetail.submit`](#desktoppagestaskdetailsubmit) | 1 | 5 |
 | [`desktop.pages.taskdetail.view`](#desktoppagestaskdetailview) | 1 | 0 |
 | [`desktop.pages.taskdetail.view.controls`](#desktoppagestaskdetailviewcontrols) | 1 | 0 |
 | [`desktop.pages.taskdetail.view.header`](#desktoppagestaskdetailviewheader) | 1 | 1 |
@@ -9548,6 +9548,21 @@ label 记身份，而下游文件名可能跨版本不一致（计划无后缀�
 
 拼版成品合成：防抖排期、单飞/补轮、增量签名与打印源通知。
 
+#### 方法
+
+| 方法 | 说明 |
+| --- | --- |
+| `cancel_imposition_compose() -> None` | 终止正在进行的后台拼版合成（右栏进度条右侧的图标按钮）。 |
+
+##### `cancel_imposition_compose() -> None`
+
+终止正在进行的后台拼版合成（右栏进度条右侧的图标按钮）。
+
+不阻塞界面：置取消标记 → ``ImpositionComposeWorker.cancel()``，worker
+在**当前页**做完、进入下一页之前看到标记就停手（已写出的页是原子落盘、
+签名也逐页记下了，下次只补剩下没合成的页）。收尾统一走
+``_on_imposition_composed``：那边看到取消标记就不再自动补轮。
+
 ---
 
 ## `desktop.pages.taskdetail.imposition_layout.constants`
@@ -10771,8 +10786,19 @@ control_stack、submit_button/submit_hint、log_view、_toast()。
 
 | 函数 | 说明 |
 | --- | --- |
+| `detect_ready_for_submit(state: dict \| None) -> bool` | 「检测版框」的结果能不能拿来「分割图片」。 |
 | `missing_labels_message(labels) -> str` | 漏标注提示的**正文**（纯函数：页数/页码怎么折都在这里，便于自测钉住）。 |
 | `confirm_missing_labels(parent, labels) -> bool` | 「还有页面没有标注」的二次确认 → ``True`` 表示**执行任务**。 |
+
+#### `detect_ready_for_submit(state: dict | None) -> bool`
+
+「检测版框」的结果能不能拿来「分割图片」。
+
+判据是**成功过**（``completed``），不是"最近一次运行成功"：二次执行
+「检测版框」中途被终止（或失败）并不会抹掉之前那次成功产出的框——
+用户 2026-12-16 现场：「之前检测成功过，所以可以显示分割图片按钮」。
+``completed`` 是 ``node_states`` / ``stage_states`` 的历史口径（重试失败/
+中断不翻案），与步骤条打勾同一判据。
 
 #### `missing_labels_message(labels) -> str`
 
@@ -11760,6 +11786,12 @@ YOLO 预热 → 字体扫描，同一时刻只跑一件。
 从 ``desktop/services/imposition.py`` 拆出（2026-11-22）：``compose_page``
 管单页、``compose_doc`` 管整轮（持锁 + 清扫）。
 
+### 模块常量
+
+| 名称 | 值 |
+| --- | --- |
+| _COMPOSE_MAX_WORKERS | `4` |
+
 ### 模块函数
 
 | 函数 | 说明 |
@@ -11797,6 +11829,10 @@ PDF 侧 ``functions/print._load_image`` 压平到白纸；编辑器/预览按 RG
 尺寸没变就不做 LANCZOS 缩放、角度为 0 就不旋转、没发生几何变换就不做
 二值阈值化（源图 alpha 本来就只有 0/255），没有透明通道的源图不裁透明边、
 也不走 alpha 合成（直接 ``paste``）。输出与逐步全做**逐像素一致**。
+
+⚠️ 去底色源图（P + tRNS 的纯黑二值墨）走**单通道 alpha** 快速路径
+（:func:`_compose_alpha_canvas`，2026-12-16 提速）：输出与旧 RGBA 路径
+逐像素一致，只是不再让 4 通道整幅缩放/旋转/合成。
 
 参数:
     page: 版面页字典（``normalize_page`` 过的口径）。
@@ -11871,6 +11907,13 @@ PDF 侧 ``functions/print._load_image`` 压平到白纸；编辑器/预览按 RG
 已写出的页下次不必重跑（2026-12-03 用户报「很早拼过的页这次又全部重算」）。
 ⚠️ 与 ``report`` 一样在 :data:`_COMPOSE_LOCK` 内调用：只许发信号/写小文件，
     不许重入本模块（再调 ``compose_doc`` 会死锁）。
+
+⚠️ 多页时走**页级线程池**（:func:`_compose_worker_count`，最多
+:data:`_COMPOSE_MAX_WORKERS` = 4 线程）：每页的合成 + PNG/JPEG 编码在工作
+线程里并行完成（实测再快 2~2.6 倍），落盘、清扫、``report`` / ``on_written``
+仍在调用线程按 ``order`` 顺序执行——进度单调递增、签名按页序记录，与串行
+路径逐字节一致。``should_stop`` 在**提交每一页前**问一次；已经提交在飞的页
+会写完再停（最多 workers 页）。单页或单核机器仍走原串行路径。
 
 ---
 

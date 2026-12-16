@@ -187,6 +187,177 @@ def page_bounds(page: dict) -> tuple[float, float, float, float]:
     )
 
 
+def _black_binary_alpha_lut(raw) -> bytes | None:
+    """P + tRNS 的源图若为**纯黑二值墨**形态，返回 ``索引 -> alpha`` 查找表。
+
+    判据（全部满足才返回；宁可不走快速路径，也不猜错形态）：
+    - ``raw.mode == "P"`` 且带 ``transparency`` 表；
+    - 每个调色板项的有效 alpha 只有 0 / 255（有软边的一律不走）；
+    - 不透明项（alpha = 255）的 RGB 恒为黑 ``(0, 0, 0)``——旧路径把它
+      ``alpha_composite`` 到透明黑底，成品里也就只有黑墨一种颜色。透明项的
+      RGB 不参与成品（alpha = 0 的源像素不会改动透明画布）。
+    """
+    if getattr(raw, "mode", None) != "P":
+        return None
+    info = getattr(raw, "info", {}) or {}
+    transparency = info.get("transparency")
+    if transparency is None:
+        return None
+    palette = raw.getpalette() or []
+    entries = len(palette) // 3
+    if entries <= 0 or entries > 256:
+        return None
+    if isinstance(transparency, int):
+        if not 0 <= transparency < entries:
+            return None
+        alphas = [255] * entries
+        alphas[transparency] = 0
+    elif isinstance(transparency, (bytes, bytearray)):
+        if len(transparency) > entries:
+            return None
+        alphas = list(transparency) + [255] * (entries - len(transparency))
+    else:
+        return None
+    for index, alpha in enumerate(alphas):
+        if alpha not in (0, 255):
+            return None
+        if alpha == 255 and tuple(palette[index * 3:index * 3 + 3]) != (0, 0, 0):
+            return None
+    table = bytearray([255] * 256)
+    table[:entries] = bytes(alphas)
+    return bytes(table)
+
+
+def _open_black_alpha(path: str):
+    """把一张纯黑二值墨源图直接解成 ``L`` alpha 蒙版；不是该形态/读不到返回 None。
+
+    ⚠️ 走 ``P`` 模式的索引字节 ``translate`` 出 alpha，**不**经 ``convert("RGBA")``：
+    30MP 页的 RGBA 缓冲 120MB，而这里只有 30MB，且后续缩放/旋转只算一条通道
+    （与旧路径逐像素一致：黑墨的 RGB 恒为 0，只有 alpha 带信息）。
+    """
+    from PIL import Image
+
+    try:
+        raw = Image.open(path)
+    except Exception:  # noqa: BLE001 - 坏图交回旧路径逐页兜底（跳过该图）
+        return None
+    try:
+        lut = _black_binary_alpha_lut(raw)
+        if lut is None:
+            return None
+        raw.load()
+        data = raw.tobytes().translate(lut)
+        if len(data) != raw.width * raw.height:
+            return None
+        return Image.frombytes("L", raw.size, data)
+    except Exception:  # noqa: BLE001 - 解不开就回退旧路径
+        return None
+    finally:
+        try:
+            raw.close()
+        except Exception:  # noqa: BLE001 - 关闭失败不影响回退
+            pass
+
+
+def _compose_alpha_canvas(page: dict, background=TRANSPARENT_BACKGROUND):
+    """拼版的**只算 alpha** 快速路径：透明底 + 全是纯黑二值墨源 ⇒ ``L`` 蒙版。
+
+    与旧 RGBA 路径逐像素一致（输出 RGBA 时再补成 ``(0,0,0,alpha)``）：
+
+    - 去底色源图（``rembg`` 产物，P + tRNS）只有「黑墨 / 透明」两态，旧路径把
+      4 通道 RGBA 整个拿去 LANCZOS 缩放、BICUBIC 旋转、阈值化、alpha 合成，
+      真正有信息的只有 alpha 一条通道——实测 42MP 双页合成 1.5s，改后 ~0.5s；
+    - 缩放/旋转后的阈值化口径不变（先变换再按 :data:`_HARDEN_LUT` 压回 0/255）；
+      只有**源图确实同时用了 0 与 255 两态**（``is_binary_source`` 同口径）才压，
+      与旧路径的 ``binary`` 判据一致；
+    - 二进制透明层叠加到透明黑底 = alpha 取并集，``paste(255, pos, alpha)`` 与
+      ``alpha_composite`` 等价。
+
+    不适用（非透明底、非 P 源图、带软边、非黑墨、空页等）返回 None，调用方
+    回退旧路径，保证任何形态下输出逐像素不变。
+    """
+    from PIL import Image
+
+    if tuple(background) != tuple(TRANSPARENT_BACKGROUND):
+        return None
+    raw_items = (page or {}).get("items") or []
+    if not raw_items:
+        return None
+    loaded = []
+    for item in raw_items:
+        try:
+            x, y, w, h = item["rect"]
+            w = float(w)
+            h = float(h)
+            rotation = float(item.get("rotation") or 0.0)
+        except (KeyError, TypeError, ValueError):
+            return None
+        if w <= 0 or h <= 0:
+            continue                      # 旧路径同样跳过无效项
+        alpha = _open_black_alpha(str(item.get("file") or ""))
+        if alpha is None:
+            return None
+        loaded.append((float(x), float(y), w, h, rotation, alpha))
+    if not loaded:
+        return None                       # 空页/全无效：交回旧路径保持原行为
+    left, top, right, bottom = page_bounds(page)
+    width = max(1, int(round(right - left)))
+    height = max(1, int(round(bottom - top)))
+    canvas = Image.new("L", (width, height), 0)
+    for x, y, w, h, rotation, alpha in loaded:
+        box = alpha.getbbox()
+        if box is not None and box != (0, 0, alpha.width, alpha.height):
+            alpha = alpha.crop(box)
+        target = (max(1, int(round(w))), max(1, int(round(h))))
+        resizing = alpha.size != target
+        # 与旧路径逐像素一致：只有真发生几何变换时才判/压二值；
+        # 判据是**源图**是否同时含 0 与 255（与 is_binary_source 一致）。
+        harden = False
+        if resizing or rotation:
+            low, high = alpha.getextrema()
+            harden = low == 0 and high == 255
+        if resizing:
+            alpha = alpha.resize(target, Image.Resampling.LANCZOS)
+        if rotation:
+            alpha = alpha.rotate(
+                -rotation, expand=True, resample=Image.Resampling.BICUBIC)
+        if harden:
+            alpha = alpha.point(_HARDEN_LUT)
+        center_x = x + w / 2.0 - left
+        center_y = y + h / 2.0 - top
+        position = (
+            int(round(center_x - alpha.width / 2.0)),
+            int(round(center_y - alpha.height / 2.0)),
+        )
+        # PIL 的 paste 与 alpha_composite 对越界/负坐标同样按画布裁剪，无需特判
+        canvas.paste(255, position, alpha)
+    return canvas
+
+
+def _alpha_to_rgba(alpha):
+    """``L`` alpha 蒙版 → 纯黑墨 RGBA 图（与旧 ``compose_page`` 成品逐像素一致）。"""
+    from PIL import Image
+
+    image = Image.new("RGBA", alpha.size, (0, 0, 0, 0))
+    image.putalpha(alpha)
+    return image
+
+
+def _encode_alpha_page_bytes(alpha, target: Path) -> bytes:
+    """纯黑二值墨的 ``L`` alpha 蒙版 → 成品字节（PNG / 需压白底的 JPEG）。"""
+    if Path(target).suffix.lower() in _JPG_SUFFIXES:
+        return _encode_page_bytes(_alpha_to_rgba(alpha), target)
+    from utils.compact_png import encode_binary_ink_png
+
+    data, _info = encode_binary_ink_png(alpha)
+    return data
+
+
+def _save_alpha_page_atomic(alpha, target: Path) -> None:
+    """把纯黑二值墨的 ``L`` alpha 蒙版原子落成紧凑 PNG（与旧落盘逐字节一致）。"""
+    write_bytes_atomic(target, _encode_alpha_page_bytes(alpha, target))
+
+
 def compose_page(page: dict, background=TRANSPARENT_BACKGROUND):
     """一页拼版 → PIL **RGBA** 图：所有图外接框的紧裁。
 
@@ -206,11 +377,23 @@ def compose_page(page: dict, background=TRANSPARENT_BACKGROUND):
     二值阈值化（源图 alpha 本来就只有 0/255），没有透明通道的源图不裁透明边、
     也不走 alpha 合成（直接 ``paste``）。输出与逐步全做**逐像素一致**。
 
+    ⚠️ 去底色源图（P + tRNS 的纯黑二值墨）走**单通道 alpha** 快速路径
+    （:func:`_compose_alpha_canvas`，2026-12-16 提速）：输出与旧 RGBA 路径
+    逐像素一致，只是不再让 4 通道整幅缩放/旋转/合成。
+
     参数:
         page: 版面页字典（``normalize_page`` 过的口径）。
         background: 画布底色 RGBA 四元组；透明底 :data:`TRANSPARENT_BACKGROUND`
             （默认）或白底 :data:`WHITE_BACKGROUND`。
     """
+    alpha = _compose_alpha_canvas(page, background)
+    if alpha is not None:
+        return _alpha_to_rgba(alpha)
+    return _compose_page_legacy(page, background)
+
+
+def _compose_page_legacy(page: dict, background=TRANSPARENT_BACKGROUND):
+    """旧 RGBA 路径（通用形态 / 白底 / 带软边 / 非纯黑墨）；语义见 :func:`compose_page`。"""
     from PIL import Image
 
     left, top, right, bottom = page_bounds(page)
@@ -262,23 +445,8 @@ def compose_page(page: dict, background=TRANSPARENT_BACKGROUND):
     return canvas
 
 
-def _save_page_atomic(image, target: Path) -> None:
-    """把一页合成图**原子**写进 ``target``。
-
-    ⚠️ 这是**第二道防线**，别以为有 :data:`_COMPOSE_LOCK` 就够了（实测两者
-    各挡一类故障，缺一不可）：
-
-    1. **锁挡的是"线程间打架"**：两个线程同时 ``image.save()`` 同一个
-       ``0003.png``，Windows 上后者会撞上前者正开着的文件句柄直接抛
-       ``PermissionError``（实测 8 线程并发，老实现必炸）；``_sweep_stale``
-       还会在另一线程写到一半时把它 unlink 掉。
-    2. **原子写挡的是"进程内也躲不过的"**：写到一半失败/被杀/断电留下的
-       **半张 PNG**，mtime 是新的、体积也不为零 —— 第四步「PDF排版」照单
-       全收，读出来就是半张图或直接抛解码错。锁救不了这种情况（同一个线程
-       自己也会中途挂）。
-
-    做法与项目既有的 JSON / 缩略图缓存一致：同目录临时文件 + ``os.replace``
-    （Windows 上还要短暂重试，目标正被 PDF 渲染器打开时会 ``PermissionError``）。
+def _encode_page_bytes(image, target: Path) -> bytes:
+    """按目标后缀把一页成品编码成字节（落盘与页级并行共用同一口径）。
 
     ⚠️ **编码按目标后缀选**（用户 2026-10-17）：``.png`` 走**紧凑编码**
     （:func:`utils.compact_png.encode_png_compact`，与去底色/编辑器写回同一口径）；
@@ -297,8 +465,7 @@ def _save_page_atomic(image, target: Path) -> None:
         _flatten_white(image).save(
             buf, format="JPEG", quality=JPEG_QUALITY, subsampling=0,
         )
-        write_bytes_atomic(target, buf.getvalue())
-        return
+        return buf.getvalue()
     # 调色板/1 位等模式先收敛成 RGB(A)：``encode_png_compact`` 只认像素数组，
     # 直接 ``np.array(P 图)`` 会把调色板索引当灰度值（会画出乱码）。
     if image.mode not in ("RGB", "RGBA", "L"):
@@ -308,7 +475,28 @@ def _save_page_atomic(image, target: Path) -> None:
     from utils.compact_png import encode_png_compact
 
     data, _info = encode_png_compact(np.array(image))
-    write_bytes_atomic(target, data)
+    return data
+
+
+def _save_page_atomic(image, target: Path) -> None:
+    """把一页合成图**原子**写进 ``target``（编码口径见 :func:`_encode_page_bytes`）。
+
+    ⚠️ 这是**第二道防线**，别以为有 :data:`_COMPOSE_LOCK` 就够了（实测两者
+    各挡一类故障，缺一不可）：
+
+    1. **锁挡的是"线程间打架"**：两个线程同时 ``image.save()`` 同一个
+       ``0003.png``，Windows 上后者会撞上前者正开着的文件句柄直接抛
+       ``PermissionError``（实测 8 线程并发，老实现必炸）；``_sweep_stale``
+       还会在另一线程写到一半时把它 unlink 掉。
+    2. **原子写挡的是"进程内也躲不过的"**：写到一半失败/被杀/断电留下的
+       **半张 PNG**，mtime 是新的、体积也不为零 —— 第四步「PDF排版」照单
+       全收，读出来就是半张图或直接抛解码错。锁救不了这种情况（同一个线程
+       自己也会中途挂）。
+
+    做法与项目既有的 JSON / 缩略图缓存一致：同目录临时文件 + ``os.replace``
+    （Windows 上还要短暂重试，目标正被 PDF 渲染器打开时会 ``PermissionError``）。
+    """
+    write_bytes_atomic(target, _encode_page_bytes(image, target))
 
 
 def _flatten_white(image):
@@ -350,6 +538,48 @@ def flatten_onto_background(source, target, background=WHITE_BACKGROUND) -> None
     # 不透明底直接落 RGB：体积更小，消费方（PDF/看图）也少一层 alpha 分支
     image = canvas if background[3] < 255 else canvas.convert("RGB")
     _save_page_atomic(image, Path(target))
+
+
+#: 页级合成线程数上限。实测（12 页 42MP 二值双页）：4 线程约 2.2x、6 线程
+#: 2.2~2.3x 基本到顶（PIL/zlib 仍持 GIL）；再高只增内存/GIL 抖动。
+_COMPOSE_MAX_WORKERS = 4
+
+
+def _compose_worker_count(page_count: int) -> int:
+    """这一轮拼版合成的页级并发线程数；1 = 走原串行路径。"""
+    if page_count <= 1:
+        return 1
+    try:
+        from core.args import default_workers
+
+        budget = max(1, int(default_workers(page_count)))
+    except Exception:  # noqa: BLE001 - 拿不到并发预算就保守串行
+        return 1
+    return max(1, min(_COMPOSE_MAX_WORKERS, budget, int(page_count)))
+
+
+def _prepare_page_bytes(page: dict, target: Path, background) -> bytes | None:
+    """工作线程里完成一页的**合成 + 编码**，返回落盘字节（不改目录、不回调）。
+
+    返回 None = 该页合成失败（旧路径的 ``compose_page`` 抛错、跳过该页）。
+    OSError / 编码异常照旧抛给调用方，由收尾线程按原口径决定"跳过这页"还是失败。
+    """
+    alpha = None
+    try:
+        alpha = _compose_alpha_canvas(page, background)
+    except Exception:  # noqa: BLE001 - 快速路径异常回退旧路径
+        alpha = None
+    if alpha is not None:
+        if target.suffix.lower() in _JPG_SUFFIXES:
+            image = _alpha_to_rgba(alpha)
+        else:
+            return _encode_alpha_page_bytes(alpha, target)
+    else:
+        try:
+            image = _compose_page_legacy(page, background)
+        except Exception:  # noqa: BLE001 - 单页失败不影响其余页
+            return None
+    return _encode_page_bytes(image, target)
 
 
 def compose_doc(doc: dict, dest_dir, report=None,
@@ -407,6 +637,13 @@ def compose_doc(doc: dict, dest_dir, report=None,
     已写出的页下次不必重跑（2026-12-03 用户报「很早拼过的页这次又全部重算」）。
     ⚠️ 与 ``report`` 一样在 :data:`_COMPOSE_LOCK` 内调用：只许发信号/写小文件，
         不许重入本模块（再调 ``compose_doc`` 会死锁）。
+
+    ⚠️ 多页时走**页级线程池**（:func:`_compose_worker_count`，最多
+    :data:`_COMPOSE_MAX_WORKERS` = 4 线程）：每页的合成 + PNG/JPEG 编码在工作
+    线程里并行完成（实测再快 2~2.6 倍），落盘、清扫、``report`` / ``on_written``
+    仍在调用线程按 ``order`` 顺序执行——进度单调递增、签名按页序记录，与串行
+    路径逐字节一致。``should_stop`` 在**提交每一页前**问一次；已经提交在飞的页
+    会写完再停（最多 workers 页）。单页或单核机器仍走原串行路径。
     """
     dest = Path(dest_dir)
     pages = [
@@ -428,39 +665,130 @@ def compose_doc(doc: dict, dest_dir, report=None,
             range(total) if wanted is None
             else [index for index in wanted if 0 <= index < total]
         )
-        for index in order:
-            # 退出收尾：每页开始前问一次（见 ``should_stop`` 的说明）。
-            if should_stop is not None:
-                try:
-                    if should_stop():
-                        break
-                except Exception:  # noqa: BLE001 - 判停失败按"继续"处理
-                    pass
-            page = pages[index]
-            try:
-                image = compose_page(page, background)
-            except Exception:  # noqa: BLE001 - 单页失败不影响其余页
-                _report_page(report, index + 1, total)
-                continue
-            target = (
+        def _target_for(index: int, page: dict) -> Path:
+            return (
                 dest / FILE_FMT.format(index + 1)
                 if suffix_for is None
                 else product_path(dest, index, page)
             )
-            # 同一页号、**别的后缀**的旧成品要先删：格式随源图一变（png↔jpg）
-            # 旧文件会留下，第四步把它当成同一页的**第二页**打进 PDF。
-            _drop_other_format(dest, index + 1, target.suffix.lower())
-            try:
-                _save_page_atomic(image, target)
-            except OSError as exc:
-                # 合成本身没问题、只是写不下去（PDF 正被外部程序打开等）：
-                # 记一笔继续下一页，别让整轮拼版白跑。
-                print(f"[imposition] 第 {index + 1} 页写盘失败：{exc}")
+
+        workers = _compose_worker_count(len(order))
+        if workers <= 1:
+            for index in order:
+                # 退出收尾：每页开始前问一次（见 ``should_stop`` 的说明）。
+                if should_stop is not None:
+                    try:
+                        if should_stop():
+                            break
+                    except Exception:  # noqa: BLE001 - 判停失败按"继续"处理
+                        pass
+                page = pages[index]
+                target = _target_for(index, page)
+                # 快速路径：透明底 + 纯黑二值墨 P 源（去底色产物的常态形态）直接算
+                # alpha 蒙版并写紧凑调色板 PNG；与旧路径逐像素、逐字节一致（见
+                # ``_compose_alpha_canvas`` / ``_save_alpha_page_atomic``）。
+                # JPEG 成品需要白底压平，仍转回 RGBA 交给 _save_page_atomic（合成段同样受益）。
+                alpha = None
+                try:
+                    alpha = _compose_alpha_canvas(page, background)
+                except Exception:  # noqa: BLE001 - 快速路径异常回退旧路径
+                    alpha = None
+                try:
+                    if alpha is None:
+                        image = _compose_page_legacy(page, background)
+                    elif target.suffix.lower() in _JPG_SUFFIXES:
+                        image = _alpha_to_rgba(alpha)   # JPEG 仍由 _save_page_atomic 压白底
+                    else:
+                        image = None
+                except Exception:  # noqa: BLE001 - 单页失败不影响其余页
+                    _report_page(report, index + 1, total)
+                    continue
+                # 同一页号、**别的后缀**的旧成品要先删：格式随源图一变（png↔jpg）
+                # 旧文件会留下，第四步把它当成同一页的**第二页**打进 PDF。
+                _drop_other_format(dest, index + 1, target.suffix.lower())
+                try:
+                    if image is None:
+                        _save_alpha_page_atomic(alpha, target)
+                    else:
+                        _save_page_atomic(image, target)
+                except OSError as exc:
+                    # 合成本身没问题、只是写不下去（PDF 正被外部程序打开等）：
+                    # 记一笔继续下一页，别让整轮拼版白跑。
+                    print(f"[imposition] 第 {index + 1} 页写盘失败：{exc}")
+                    _report_page(report, index + 1, total)
+                    continue
+                written.append(target)
+                _notify_written(on_written, index, page)
                 _report_page(report, index + 1, total)
-                continue
-            written.append(target)
-            _notify_written(on_written, index, page)
-            _report_page(report, index + 1, total)
+        else:
+            from concurrent.futures import ThreadPoolExecutor
+
+            with ThreadPoolExecutor(max_workers=workers) as executor:
+                pending: dict[int, object] = {}
+                next_submit = 0
+                stop_requested = False
+
+                def _ask_stop() -> bool:
+                    nonlocal stop_requested
+                    if stop_requested:
+                        return True
+                    if should_stop is None:
+                        return False
+                    try:
+                        if should_stop():
+                            stop_requested = True
+                    except Exception:  # noqa: BLE001 - 判停失败按"继续"处理
+                        pass
+                    return stop_requested
+
+                def _fill() -> None:
+                    nonlocal next_submit
+                    while (not stop_requested and next_submit < len(order)
+                           and len(pending) < workers):
+                        if _ask_stop():
+                            break
+                        pos = next_submit
+                        next_submit += 1
+                        index = order[pos]
+                        page = pages[index]
+                        target = _target_for(index, page)
+                        pending[pos] = executor.submit(
+                            _prepare_page_bytes, page, target, background
+                        )
+
+                pos = 0
+                _fill()
+                while pos in pending:
+                    future = pending.pop(pos)
+                    index = order[pos]
+                    page = pages[index]
+                    target = _target_for(index, page)
+                    pos += 1
+                    try:
+                        data = future.result()
+                    except OSError as exc:
+                        print(f"[imposition] 第 {index + 1} 页写盘失败：{exc}")
+                        _report_page(report, index + 1, total)
+                        _fill()
+                        continue
+                    if data is None:
+                        _report_page(report, index + 1, total)
+                        _fill()
+                        continue
+                    # 同一页号、**别的后缀**的旧成品要先删：格式随源图一变（png↔jpg）
+                    # 旧文件会留下，第四步把它当成同一页的**第二页**打进 PDF。
+                    _drop_other_format(dest, index + 1, target.suffix.lower())
+                    try:
+                        write_bytes_atomic(target, data)
+                    except OSError as exc:
+                        print(f"[imposition] 第 {index + 1} 页写盘失败：{exc}")
+                        _report_page(report, index + 1, total)
+                        _fill()
+                        continue
+                    written.append(target)
+                    _notify_written(on_written, index, page)
+                    _report_page(report, index + 1, total)
+                    _fill()
         # ⚠️ 清理基准是**页数**而不是"写成功的文件数"：文件名按页序下标取，
         # 中间某一页合成失败会留下编号空洞（0001 / 0003），按写成功数（2）去清
         # 会**误删 0003**——把一页好内容清掉比留个空洞严重得多。
