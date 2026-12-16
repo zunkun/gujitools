@@ -1,13 +1,12 @@
 # -*- coding: utf-8 -*-
 """分层依赖方向守卫。
 
-`utils ← core ← {cli, functions, desktop}` 这条单向规则过去只写在文档里，靠人
+`utils ← core ← {functions, desktop}` 这条单向规则过去只写在文档里，靠人
 记。本模块把它变成会红的断言：
 
 1. **模块级**跨层 import 必须在白名单内（这是真的启动期耦合，会拖慢启动、
    绑死模块）；
-2. `desktop` **任何位置**（含函数内）都不得引用 `cli` —— GUI 不该依赖命令行
-   入口，否则界面没法脱离 CLI 单独演进；
+2. CLI 入口已整体移除（`cli.py` / `cli/` 不存在，desktop 不得引用 `cli`）；
 3. 元守卫：确认真的扫到了足够多的文件，避免「一个都没扫到」时全绿。
 
 ⚠️ **只查模块级（行首）import**；缩进的 import 是**函数内延迟导入**，属于
@@ -22,13 +21,11 @@ NAME = "layering"
 DEPENDS: list[str] = []
 TITLE = "分层依赖方向"
 
-_LAYERS = ("utils", "core", "cli", "functions", "desktop")
+_LAYERS = ("utils", "core", "functions", "desktop")
 
 #: 允许的模块级跨层依赖（依赖方 → 被依赖方）
 _ALLOWED = {
     ("core", "utils"),
-    ("cli", "utils"),
-    ("cli", "core"),
     ("functions", "utils"),
     ("functions", "core"),
     ("desktop", "utils"),
@@ -66,7 +63,10 @@ def run(ctx) -> None:
     detail = {k: sorted(set(v)) for k, v in violations.items()}
     ok("模块级跨层依赖全部在白名单内", not violations, f"违规={detail}")
 
-    # ---- 2. desktop 不得引用 cli（含函数内）----
+    # ---- 2. CLI 入口已移除，desktop 不得引用 cli ----
+    ok("CLI 入口已移除（cli.py / cli/ 不存在）",
+       not (root / "cli.py").exists() and not (root / "cli").exists(),
+       "CLI 入口仍存在")
     cli_hits = [
         f.relative_to(root).as_posix()
         for f in sorted((root / "desktop").rglob("*.py"))

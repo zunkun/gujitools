@@ -2,9 +2,9 @@
 
 # core API 参考
 
-中立共享层：CLI 与 desktop 都依赖且语义必须一致的契约
+中立共享层：desktop 与 functions 共用的参数规格与结果契约
 
-覆盖 4 个模块、9 个公开类、40 个公开函数/方法（生成于 2026-12-16）。
+覆盖 4 个模块、8 个公开类、36 个公开函数/方法（生成于 2026-12-16）。
 
 > 生成命令：`python tools/gen_api_docs.py`。签名与说明均直接取自源码，表格中标注 _—_ 表示该符号尚未编写 docstring。
 
@@ -12,7 +12,7 @@
 
 | 模块 | 类 | 函数 |
 | --- | --- | --- |
-| [`core.args`](#coreargs) | 3 | 14 |
+| [`core.args`](#coreargs) | 2 | 10 |
 | [`core.command_spec`](#corecommand_spec) | 1 | 9 |
 | [`core.reporter`](#corereporter) | 3 | 11 |
 | [`core.result`](#coreresult) | 2 | 6 |
@@ -26,18 +26,14 @@
 File: core/args.py
 命令参数容器与只读接口协议。
 
-本模块从中立层提供参数容器，使 `functions` 层不再需要反向导入 `cli`：
+本模块从中立层提供参数容器，供 `functions` 层与桌面端共用：
 
-- `ArgsProvider`：只读协议。`functions` 只依赖这个 Protocol，不再依赖具体容器类，
-  因此 cli 与 desktop 双方都可以传入各自的实现；
-- `CommandArgs`：标准容器（原 `cli.command_args.CommandArgs` 迁入），
-  负责注入默认值、标准化 input/output/workers 等；
+- `ArgsProvider`：只读协议。`functions` 只依赖这个 Protocol，不依赖具体容器类；
+- `CommandArgs`：标准容器，负责注入默认值、标准化 input/output/workers 等；
 - `default_workers()` / `default_worker_cap()` / `MAX_DEFAULT_WORKERS` /
   `MAX_DEFAULT_DETECT_WORKERS`：默认并发数的唯一来源（函数层、检测、提取都从
   这里取，不许各自写 `cpu_count()`；`detect` 的上限与通用值不同，见
   `_COMMAND_DEFAULT_WORKER_CAP`）。
-- `InitArgs`：init 命令专用容器，保留原始参数、不注入默认值
-  （原 `cli.init_args.InitArgs` 迁入）。
 
 默认值不再在本文件逐条硬编码，而是从 `core.command_spec` 读取，
 保证与 GUI 表单使用同一份定义。
@@ -112,35 +108,6 @@ command 后调用 _build_args 注入默认值并标准化 input/output/workers �
 
 校验规则来自 `CommandSpec.validators`，与 GUI 共用同一份定义，
 避免「命令行拒绝、界面放过」这类不一致。
-
-### `class InitArgs(ArgsProvider)`
-
-`init` 命令专用参数容器：保留用户显式传入的原始参数。
-
-与 `CommandArgs` 不同，本容器**不添加任何默认值**、不标准化路径——
-因为 init 需要区分「用户显式给了 -i/-o」与「用了默认值」。
-实现 ArgsProvider 协议，故可直接传入 FunctionBase。
-
-#### 方法
-
-| 方法 | 说明 |
-| --- | --- |
-| `__init__(raw: Optional[Dict[str, Any]]=None)` | 参数: |
-| `get(key: str, default: Any=None) -> Any` | 仅在用户显式提供时返回其值，否则返回 default（不注入任何默认值）。 |
-| `as_dict() -> Dict[str, Any]` | — |
-| `is_defaulted(key: str) -> bool` | init 不注入任何默认值：一切以用户显式传入为准，故恒为 False。 |
-
-##### `__init__(raw: Optional[Dict[str, Any]]=None)`
-
-参数:
-    raw: 原始参数字典。若为 None 则回退读取 sys.argv
-         （直接构造 InitArgs() 时的便利行为）。
-
-##### `is_defaulted(key: str) -> bool`
-
-init 不注入任何默认值：一切以用户显式传入为准，故恒为 False。
-
-（实现 ArgsProvider 协议的该成员，避免类型检查器把本类判为抽象。）
 
 ### 模块函数
 
@@ -274,7 +241,7 @@ File: core/reporter.py
 
 **为什么需要这一层**
 
-`functions/` 是 CLI 与 desktop 共用的核心层，但它同时要做两件事：
+`functions/` 是桌面端 worker 与库调用共用的功能实现层，但它同时要做两件事：
 给人看的日志（「输入路径：…」「处理完成: x.jpg」）与给程序读的信号
 （当前进度、每页检测框、图片尺寸）。历史上这两件事**都**走 `print()`，
 于是 desktop 侧只能在 stdout 上跑正则去把信号捞回来：
@@ -295,13 +262,12 @@ File: core/reporter.py
     reporter.event("page_boxes", image=…, left=…, right=…)   # 结构化负载
 
 `CoreReporter` 是**空实现**（Null Object）：不注入 reporter 时，所有方法都是
-no-op，行为与「只 print 日志」完全一致 —— 因此 CLI 路径零改动、零风险。
+no-op，行为与「只 print 日志」完全一致 —— 因此库调用默认零改动、零风险。
 
 各层的分工：
 - `core/`：本模块（事件协议定义）。只依赖标准库，是依赖图上的叶子。
 - `functions/`：在关键节点调用 `self.reporter.*`，**同时保留**人类可读的 print。
-- `utils/pdf_utils.py`：同样接受可选 reporter（extract 的渲染在 utils 层）。
-- `cli/`：不注入 → 空实现，输出与人读日志不变。
+- `utils/pdf_extract`：同样接受可选 reporter（extract 的渲染在 utils 层）。
 - `desktop/`：注入 `JsonLinesReporter`，把事件直接写成 JSON Lines。
 
 ⚠️ 渐进式迁移约定：本轮先把「有明确机器读者的信号」结构化（进度 / 检测框 /

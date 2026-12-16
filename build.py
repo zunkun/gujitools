@@ -1,36 +1,32 @@
 #!/usr/bin/env python
-"""PyInstaller 打包脚本（CLI + GUI 一体）。
+"""PyInstaller 打包脚本（桌面端 GUI）。
 
 用法:
     python build.py
 
 会通过 conda 环境 ``yolobuild`` 构建（缺依赖时自动安装），产出
-**一个目录内同时含 CLI 与 GUI 两个可执行文件**，随后生成安装包。
+**一个桌面端可执行文件**，随后生成安装包。
 
 输出（**一份可执行目录 + 两条分发产物**）:
-    dist/guji/guji.exe       命令行工具（console，安装后 PATH 可直接用 guji）
-    dist/guji/guji-desktop.exe   桌面 GUI（windowed，安装包会建快捷方式）
+    dist/guji/gujitools.exe   桌面 GUI（windowed，安装包会建快捷方式）
     dist/gujitools_setup_<版本>_<平台>.exe          安装包
     dist/gujitools_portable_<版本>_<平台>.zip       绿色免安装版（解压即用）
 
 ⚠️ **构建脚本不负责部署**：本脚本只把产物落到 ``dist/``，**不再往
 ``C:\\Software\\guji`` 之类的地方复制一份**——那是历史行为，会让人分不清
 "到底装在哪、跑的是哪一份"。要部署就走安装包（安装目录由
-``guji_setup.iss`` 的 ``DefaultDirName`` 决定，PATH 也随之指向实际安装
-目录）；只想就地跑一下，双击 ``dist/guji/guji-desktop.exe`` 即可。
-
-两者共享同一份 dist/guji/_internal：onnxruntime/cv2 等二进制只落地一份。
+``guji_setup.iss`` 的 ``DefaultDirName`` 决定）；只想就地跑一下，双击
+``dist/guji/gujitools.exe`` 即可。
 
 ⚠️ **PyInstaller 不能交叉编译**，所以 Linux 产物只能在 Linux 上构建
 （物理机 / WSL2 / CI runner），Windows 上怎么配置都变不出 ELF。同一份
 ``build.py`` 在 Ubuntu 上执行即可，差异由脚本自动处理：
 
-    dist/guji/guji            （无 .exe 后缀）
-    dist/guji/guji-desktop
-    dist/guji_<版本>_<时间戳>_linux-x86_64.tar.gz
+    dist/guji/gujitools    （无 .exe 后缀）
+    dist/gujitools_portable_<版本>_<平台>.tar.gz
 
 Linux 侧除 tar.gz 绿色版外，还会用 dpkg-deb 生成 ``.deb`` 安装包
-（装到 ``/opt/gujitools``，并建 CLI/GUI 启动入口与 .desktop 文件）；
+（装到 ``/opt/gujitools``，并建 GUI 启动入口与 .desktop 文件）；
 Inno Setup 仍是 Windows 专属。另外 Linux 目标机往往没有中文字体，
 构建结束脚本会打印安装提示（程序运行时也会自行体检并弹安装引导，
 见 ``utils/font_setup.py``）。
@@ -49,8 +45,7 @@ Windows 上执行本脚本时，还会**自动探测 WSL 里的 Debian**：能�
 注意：Linux 与 Windows 一样，统一在 ``yolobuild`` 构建环境里安装 **CPU 版**
 onnxruntime（见 ``install_build_dependencies``）——检测推理已从 torch 换成
 ONNX Runtime，产物里不再有 torch / ultralytics 那一大套依赖。
-GUI 依赖（PySide6 / qfluentwidgets）也在同一环境内安装，因为两个 EXE 必须
-同一次构建产出才能合并 _internal。
+GUI 依赖（PySide6 / qfluentwidgets）也在同一环境内安装。
 """
 
 import sys
@@ -77,8 +72,7 @@ PIP_INDEX_URL = os.environ.get(
 IS_WINDOWS = sys.platform == "win32"
 
 #: 可执行文件名（Linux 无后缀）
-CLI_EXE = "guji.exe" if IS_WINDOWS else "guji"
-GUI_EXE = "guji-desktop.exe" if IS_WINDOWS else "guji-desktop"
+GUI_EXE = "gujitools.exe" if IS_WINDOWS else "gujitools"
 
 #: 绿色免安装版压缩包的文件名模板（解压即用，无需安装）。
 #: 命名口径与安装包一致：``<名称>_<版本>_<平台>``，**不带时间戳**
@@ -162,7 +156,7 @@ def install_build_dependencies(conda_exe, project_root):
             # ⚠️ 探针里的包清单必须覆盖 requirements.txt 的全部运行时依赖：
             # 自检通过会**直接 return**，后面的 pip install 一次都不跑。
             # 曾经漏掉 markdown → 已有环境永远装不上它，手册在打包后静默退化。
-            "import importlib.metadata as metadata; import cv2, PyInstaller, onnxruntime, yaml, fpdf, PySide6, qfluentwidgets, markdown, pypdfium2; has_full_opencv=any(d.metadata['Name'].lower() == 'opencv-python' for d in metadata.distributions()); raise SystemExit(has_full_opencv)",
+            "import importlib.metadata as metadata; import cv2, PyInstaller, onnxruntime, fpdf, PySide6, qfluentwidgets, markdown, pypdfium2; has_full_opencv=any(d.metadata['Name'].lower() == 'opencv-python' for d in metadata.distributions()); raise SystemExit(has_full_opencv)",
         ],
         check=False,
     )
@@ -257,7 +251,7 @@ def install_build_dependencies(conda_exe, project_root):
     (site_packages / "zz_guji_vendor.pth").write_text(
         str(vendor) + "\n", encoding="utf-8"
     )
-    # 依赖只有 requirements.txt 一份（CLI + GUI 全量），上面的
+    # 依赖只有 requirements.txt 一份（全量），上面的
     # `pip install -r requirements.txt` 已包含 PySide6 / markdown 等 GUI 依赖。
     #
     # ⚠️⚠️ 不要再在下面补一份「GUI 增量」手写清单。曾经有过：怕 pip 重解析把
@@ -306,9 +300,7 @@ def ensure_build_environment(project_root):
     print(f"切换到 Conda 环境: {BUILD_ENV_NAME}")
     child_environment = os.environ.copy()
     child_environment["GUJI_BUILD_ENV_READY"] = "1"
-    # ⚠️ 重跑的是**当前执行的脚本**（sys.argv[0]），不是写死的 build.py：
-    #    build_nuitka.py 复用本函数时，重跑仍须是它自己，否则 Nuitka 方案
-    #    会被偷换成 PyInstaller 构建。
+    # ⚠️ 重跑的是**当前执行的脚本**（sys.argv[0]），不是写死的 build.py。
     script = Path(sys.argv[0]).resolve()
     result = subprocess.run(
         [
@@ -515,8 +507,7 @@ def main():
         print(f"❌ 缺少打包规格文件: {spec}")
         sys.exit(1)
 
-    # 用 spec 构建：一个目录内同时产出 guji.exe(CLI) 与 guji-desktop.exe(GUI)，
-    # 共享同一份 _internal（onnxruntime 等二进制只落地一次）。
+    # 用 spec 构建：产出 gujitools.exe（GUI，worker 复用同一可执行文件）。
     # ⚠️ 不再加 --clean：它会 rmtree 掉整个 workpath（上千项，会被批量删除
     # 钩子拦下）。改成每次用一个新的 workpath，天然干净、无须清理。
     workpath = project_root / "build" / f"pyi_{time.strftime('%Y%m%d_%H%M%S')}"
@@ -547,7 +538,7 @@ def main():
         dist_dir = output_root / "guji"
         shown_dist = dist_dir.relative_to(project_root).as_posix()
         built = (
-            [p.name for p in dist_dir.iterdir() if p.name in (CLI_EXE, GUI_EXE)]
+            [p.name for p in dist_dir.iterdir() if p.name in (GUI_EXE,)]
             if dist_dir.is_dir()
             else []
         )
@@ -602,8 +593,7 @@ def prune_bloat(dist_dir):
     异常，因此这里逐个文件/目录显式列出；仅对**文件名随版本变化**的少量项
     （Qt 的 Quick/Qml 系列）用受限 glob。
 
-    布局：PyInstaller 是 ``dist/guji/_internal/``，Nuitka standalone 没有这一层
-    （一切平铺在 ``.dist/`` 下），这里两者都兼容。
+    布局：PyInstaller 是 ``dist/guji/_internal/``。
 
     ⚠️ cv2 的视频编解码库**只有 Windows 能删**：Windows 上它是
     ``opencv_videoio_ffmpeg*.dll``，由 videoio 在运行期按需加载（卸掉不影响
@@ -645,11 +635,10 @@ def prune_bloat(dist_dir):
             "cv2 视频编解码（运行期按需加载，项目只用 imread/imwrite 等图像 API）",
         )
 
-    # PySide6 可能落在多处（多种构建形态都扫，glob 不匹配就自然跳过）：
+    # PySide6 可能落在多处（glob 不匹配就自然跳过）：
     # - PyInstaller：``_internal/PySide6/``（Qt 库 Windows 平铺在根、Linux 在
     #   ``_guji_vendor/PySide6/Qt/lib/``——Linux 上 PyInstaller 保留了 vendor
-    #   目录的相对布局）；
-    # - Nuitka standalone：``<dist>/PySide6/`` 或独立的 ``<dist>/Qt/``。
+    #   目录的相对布局）。
     pyside_roots = [
         root
         for root in (
@@ -716,7 +705,7 @@ def prune_bloat(dist_dir):
 
     # 只保留中文翻译；其它语言每个几百 KB，合计约 6MB。
     # 翻译目录随构建形态变化：Windows ``PySide6/translations/``、
-    # Linux ``PySide6/Qt/translations/``、Nuitka 可能是独立 ``Qt/``。
+    # Linux ``PySide6/Qt/translations/``。
     translation_roots = [root / "translations" for root in pyside_roots]
     translation_roots += [root / "Qt" / "translations" for root in pyside_roots]
     translation_roots.append(internal / "translations")
@@ -831,15 +820,15 @@ def patch_qt_screen_null(dist_dir):
 
 
 def verify_outputs(dist_dir):
-    """确认 CLI 与 GUI 两个可执行文件都在，缺失即中止后续步骤。"""
+    """确认 GUI 可执行文件存在，缺失即中止后续步骤。"""
     if not dist_dir.is_dir():
         print(f"⚠️ 未找到输出目录: {dist_dir}")
         return
-    missing = [name for name in (CLI_EXE, GUI_EXE) if not (dist_dir / name).is_file()]
+    missing = [GUI_EXE] if not (dist_dir / GUI_EXE).is_file() else []
     if missing:
         print(f"⚠️ 输出目录缺少可执行文件: {', '.join(missing)}")
     else:
-        print("   CLI 与 GUI 可执行文件均已生成")
+        print("   GUI 可执行文件已生成")
 
 
 def build_installer(project_root, icon=None, wizard_images=None):
@@ -1071,9 +1060,8 @@ def build_deb_package(project_root: Path, dist_dir: Path):
 
     安装后目录::
 
-        /opt/gujitools/{guji,guji-desktop,_internal,...}
-        /usr/bin/guji            -> /opt/gujitools/guji
-        /usr/bin/guji-desktop    -> /opt/gujitools/guji-desktop
+        /opt/gujitools/{gujitools.exe,_internal,...}
+        /usr/bin/gujitools      -> /opt/gujitools/gujitools.exe
         /usr/share/applications/gujitools.desktop
         /usr/share/icons/hicolor/{64x64,128x128,256x256}/apps/gujitools.png
         /usr/share/metainfo/gujitools.appdata.xml
@@ -1113,13 +1101,12 @@ def build_deb_package(project_root: Path, dist_dir: Path):
             _link_or_copy(path, dst)
             n_files += 1
 
-    # CLI/GUI 全局入口。
+    # GUI 全局入口。
     usr_bin = root / "usr" / "bin"
     usr_bin.mkdir(parents=True, exist_ok=True)
-    for link_name, exe in (("guji", CLI_EXE), ("guji-desktop", GUI_EXE)):
-        link = usr_bin / link_name
-        if not (link.exists() or link.is_symlink()):
-            os.symlink(f"{DEB_INSTALL_DIR}/{exe}", link)
+    link = usr_bin / "gujitools"
+    if not (link.exists() or link.is_symlink()):
+        os.symlink(f"{DEB_INSTALL_DIR}/{GUI_EXE}", link)
 
     # 桌面入口：中文名 + Keywords 让 GNOME 活动搜索能按「古籍 / PDF / 版面」命中。
     apps = root / "usr" / "share" / "applications"
@@ -1134,14 +1121,14 @@ def build_deb_package(project_root: Path, dist_dir: Path):
         "GenericName[zh_CN]=文档版面识别工具\n"
         "Comment=PDF layout detection and annotation\n"
         "Comment[zh_CN]=PDF 版面识别与标注工具\n"
-        "Exec=guji-desktop\n"
-        "TryExec=guji-desktop\n"
+        "Exec=gujitools\n"
+        "TryExec=gujitools\n"
         "Icon=gujitools\n"
         "Terminal=false\n"
         "Categories=Office;Utility;\n"
         "Keywords=pdf;layout;yolo;ocr;古籍;版面;识别;标注;\n"
         "StartupNotify=true\n"
-        "StartupWMClass=guji-desktop\n"
+        "StartupWMClass=gujitools\n"
         "NoDisplay=false\n"
     )
     desktop_file = apps / "gujitools.desktop"
@@ -1228,7 +1215,7 @@ def build_deb_package(project_root: Path, dist_dir: Path):
         "Maintainer: gujitools <noreply@localhost>\n"
         "Description: PDF layout detection and annotation tool\n"
         " Guji Tools detects page layout with YOLO and exports annotated\n"
-        " pages and PDF reports. CLI and desktop GUI share one runtime.\n"
+        " pages and PDF reports. Desktop GUI and worker share one runtime.\n"
     )
     (debian / "control").write_text(control, encoding="utf-8")
     (debian / "control").chmod(0o644)
@@ -1558,7 +1545,7 @@ def print_font_hint():
 # 3. 那一步还是整条构建最脆弱的环节（上千文件跨盘复制 + 删除，曾被批量
 #    删除钩子拦下，把 16 分钟的构建判成失败）。
 #
-# 想在本机跑一份：直接双击 ``dist/guji/guji-desktop.exe``，或装一次安装包。
+# 想在本机跑一份：直接双击 ``dist/guji/gujitools.exe``，或装一次安装包。
 # 守卫：``tests/selftests/architecture/installer_paths.py``。
 
 

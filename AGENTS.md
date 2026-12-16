@@ -15,21 +15,22 @@ conda activate py310
 ## 项目一句话
 
 古籍扫描件重制工具：PDF 提图 → 检测版框 → 裁剪/去底色 → 生成 PDF。
-**双入口共用同一套算法**：`cli.py`（打包后 `guji`）与 `desktop.py`（PySide6 + qfluentwidgets 桌面端）。
+桌面端入口是 `desktop.py`（PySide6 + qfluentwidgets）；命令行入口（`cli.py` / `cli/` /
+打包后的 `guji.exe`）已整体移除，`functions` 由桌面 worker 与库调用共用。
 
 ## 分层与方向（有自测守卫）
 
 ```
-cli.py / desktop.py（入口，只做路由）
+desktop.py（入口，只做路由）
     ↓
-desktop（界面）/ cli（命令行）        ← 两个入口互不依赖，desktop 禁止 import cli
+desktop（界面 / worker 编排）
     ↓
-functions（图像/PDF 功能，CLI 与 GUI 共用的唯一实现）
+functions（图像/PDF 功能，worker 与库调用共用的唯一实现）
     ↓
-core（命令定义、reporter）   →   utils（纯算法：box_geometry、image_io、page_layout…）
+core（命令规格、reporter）   →   utils（纯算法：box_geometry、image_io、page_layout…）
 ```
 
-- 严格单向：`utils ← core ← {cli, functions, desktop}`；跨层白名单见
+- 严格单向：`utils ← core ← {functions, desktop}`；跨层白名单见
   `tests/selftests/architecture/layering.py`（函数内延迟导入放行）。
 - **GUI 主进程不许进重依赖**（cv2/onnxruntime）：主进程要用的纯规则放 `utils`；
   重活全部走 worker 子进程（`functions.detect.detect_page_content` 是唯一检测入口）。
@@ -41,8 +42,8 @@ core（命令定义、reporter）   →   utils（纯算法：box_geometry、ima
 | ---- | -------------------------------------------------------- | ------------------------------------ |
 | 位置 | `desktop/pages/taskdetail/`（+ `pages/tasklist/`）       | `desktop/modules/<key>/`             |
 | 本质 | 「任务 → 四步 + 可选拼版」的**编排**，数据随任务存       | 把流程中的一步**拆出来**的独立功能页 |
-| 数据 | `~/Documents/guji/tasks/<任务号>/`                       | 产物落在源文件旁（`<源名>_<后缀>/`） |
-| 缓存 | `tasks/<id>/thumbnails/{source,print,imposition,detect}` | `~/Documents/guji/singletask/<key>/` |
+| 数据 | `~/Documents/gujitools/tasks/<任务号>/`                       | 产物落在源文件旁（`<源名>_<后缀>/`） |
+| 缓存 | `tasks/<id>/thumbnails/{source,print,imposition,detect}` | `~/Documents/gujitools/singletask/<key>/` |
 
 **契约（破坏即 bug）**：
 
@@ -62,7 +63,7 @@ core（命令定义、reporter）   →   utils（纯算法：box_geometry、ima
 
 | 事实                                                           | 唯一来源                                                                                                                                                 |
 | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CLI 参数                                                       | `core/command_spec.py`                                                                                                                                   |
+| 命令规格与默认参数（`core/command_spec.py`）                   | `core/command_spec.py`（桌面参数面板与 functions 校验共用的事实来源）                                                                                     |
 | 桌面参数面板默认值                                             | `desktop/components/panels/params_spec.py`                                                                                                               |
 | 步骤元数据（文案/过滤串/输出规则/导航/流程角色）               | `desktop/steps/spec.py::SPECS`（`STAGES`/`MODULES`/`PANEL_CLASSES` 全部派生）                                                                            |
 | 同类型多节点的落点（`stages/<阶段>~<节点>`、`boxes~<节点>.json`…） | `desktop/steps/ports.py::scoped_name`（**主节点沿用旧路径 ⇒ 零迁移**）；读写统一走 `store.node_or_stage_output` / `store.scoped_file_scope`，别在各处自己拼 `~<节点>` |
@@ -119,7 +120,8 @@ python publish_release.py             # 真发布；加 --build 会先跑 python
 
 - 脚本读 `config.py` 的 `VERSION`，到 **`dist/`** 找同版本的发布资产
   （Windows：`gujitools_setup_<版本>_<平台>.exe` +
-  `gujitools_portable_<版本>_<平台>.zip`；Linux：`gujitools_portable_*.tar.gz`），
+  `gujitools_portable_<版本>_<平台>.zip`；Linux：`gujitools_portable_*.tar.gz` +
+  `gujitools_<版本>_<架构>.deb`），
   一起作为同一个 Release 的资产上传。产物名**不含时间戳**，同版本重打覆盖同名
   文件；`dist/` 被 `.gitignore` 忽略（含几百 MB 的安装包与绿色版），**不进仓库**。
 - 只有本地版本比线上新才继续，自动完成：提交 `config.py`（`update: version`）
@@ -131,8 +133,7 @@ python publish_release.py             # 真发布；加 --build 会先跑 python
 
 ## AI 写代码 / 写文件的落点（临时文件必清理）
 
-- **测试代码只进 `tests/`**：能被自测框架发现的用例放
-  `tests/selftests/<分类>/<模块名>.py`（分类见 `tests/selftests/` 下现有目录，如
+- **测试代码只进 `tests/`**：能被自测框架发现的用例放  `tests/selftests/<分类>/<模块名>.py`（分类见 `tests/selftests/` 下现有目录，如
   `flow` / `printing` / `image_editor`；顶部必须有 `NAME` / `TITLE`，依赖写
   `DEPENDS`）；探针、截图等辅助脚本放 `tests/probes/`，进度协议双跑放
   `tests/reporter/`，共享设施放 `tests/common/`。**`tests/` 根目录只留入口
@@ -179,7 +180,6 @@ python publish_release.py             # 真发布；加 --build 会先跑 python
 | 桌面端细节（模块树、数据区、编辑生效链）                         | [`docs/dev/gui/gui-architecture.md`](docs/dev/gui/gui-architecture.md)     |
 | Worker 协议 / JSON 格式 / area 几何                              | [`docs/dev/gui/gui-technical-spec.md`](docs/dev/gui/gui-technical-spec.md) |
 | 用户操作手册（推送 main 后 GitHub Pages 自动发布，不进安装包）   | [`docs/guide/user-guide.md`](docs/guide/user-guide.md)                     |
-| CLI 手册（`guji help` 运行时读 `docs/functions/`，**位置固定**） | [`docs/functions/`](docs/functions/overview.md)                            |
 | API 参考（自动生成）                                             | [`docs/api/`](docs/api/README.md)                                          |
 | 模块化解耦历史与路线图                                           | [`docs/dev/refactor-modularity.md`](docs/dev/refactor-modularity.md)       |
 | I/O 路径规则                                                     | [`docs/dev/io_path_rules.md`](docs/dev/io_path_rules.md)                   |

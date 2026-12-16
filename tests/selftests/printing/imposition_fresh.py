@@ -103,6 +103,18 @@ def run(ctx) -> None:
                 f"calls={calls['compose']} products={_product_count(out_dir)}",
             )
             ok("合成后判为新鲜", page._imposition_products_fresh())
+            from PIL import Image as _PILImage
+
+            _first_product = next(out_dir.glob("*.png"))
+            with _PILImage.open(_first_product) as _pim:
+                _pim.load()
+                _pmode = _pim.mode
+                _ptrns = "transparency" in _pim.info
+                _palpha = _pim.convert("RGBA").getchannel("A").getextrema()
+            ok("任务流程拼版成品写白底（不透明白底 PNG）",
+               not _ptrns and _pmode in ("P", "L", "RGB")
+               and _palpha == (255, 255),
+               f"mode={_pmode} tRNS={_ptrns} alpha={_palpha}")
 
             # ---------------- 核心回归：已新鲜 → 零合成 ----------------
             page._compose_imposition_now()
@@ -140,6 +152,20 @@ def run(ctx) -> None:
                 calls["compose"] == 3 and page._imposition_products_fresh(),
                 f"calls={calls['compose']}",
             )
+
+            # ---------------- 旧版透明底成品：签名一致也要重合成白底 ----------------
+            from PIL import Image as _PILImage2
+
+            _transparent = next(out_dir.glob("*.png"))
+            _PILImage2.new("RGBA", (12, 16), (0, 0, 0, 0)).save(
+                _transparent, format="PNG")
+            ok("旧透明底成品（即使签名/时间一致）判为不新鲜",
+               not page._imposition_products_fresh())
+            page._compose_imposition_now()
+            pump(ctx.app, times=8)
+            ok("旧透明底成品重合成后恢复白底新鲜",
+               calls["compose"] == 4 and page._imposition_products_fresh(),
+               f"calls={calls['compose']}")
 
             # ---------------- 页数不符（多出来的旧编号）----------------
             (out_dir / "0009.png").write_bytes(b"junk")

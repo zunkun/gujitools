@@ -5,9 +5,8 @@
 
 路由实现体在 `desktop/entry.py`（GUI / worker / --scan-fonts / --yolo-service 的
 分支与 GUI 启动前处理都在那里）。之所以拆开：`import desktop` 永远解析到
-`desktop/` 包，desktop.py 的实现体在打包后无法按名导入；Nuitka 统一入口
-（nuitka_entry.py）因此直接用 `desktop.entry.main`，本文件保持薄壳与源码运行
-兼容（PyInstaller 打包入口仍是本文件，见 guji.spec）。
+`desktop/` 包，desktop.py 的实现体在打包后无法按名导入；本文件保持薄壳与源码
+运行兼容（PyInstaller 打包入口是本文件，见 guji.spec）。
 """
 
 import multiprocessing

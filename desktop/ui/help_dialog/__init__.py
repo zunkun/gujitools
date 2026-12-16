@@ -38,9 +38,8 @@ Pages 产物（截图全部内联成 data URI）。
 
 - **开发模式的截图必须写成绝对 ``file://`` URL**：HTML 落在临时目录，不能靠
   相对路径（也不能加 ``<base>``，否则 ``#锚点`` 会被解析成目录 URL）；
-- **指南之间的互链要改成页内 tab 跳转**：``user-guide.md`` 里有
-  ``[cli.md](cli.md)``，浏览器会把 .md 当纯文本显示，必须改写为
-  ``#tab-cli`` 交给 JS 切页；
+- **手册之间的互链要改成页内 tab 跳转**：浏览器把 Markdown 文件当纯文本显示，
+  因此 ``MANUAL_ENTRIES`` 里登记的文件互链会改写为 ``#tab-<key>`` 交给 JS 切页；
 - **打开本地文件时只把「原生路径」交给系统，绝不传 ``file:///`` URI**：见
   ``_open_with_system`` 的注释，这是「点了按钮没反应」的元凶；在线手册传
   http(s) 地址，不要用 raw.githubusercontent.com（raw 对 .html 返回

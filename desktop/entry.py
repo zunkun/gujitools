@@ -2,8 +2,7 @@
 
 ⚠️ 从顶层 ``desktop.py`` 迁入：``desktop.py`` 与 ``desktop/`` 包同名，Python 解析
 ``import desktop`` 永远得到**常规包**，所以 desktop.py 的 main() 在打包后无法被
-其它编译模块按名导入。Nuitka 打包的统一入口（``nuitka_entry.py``）因此改从
-``desktop.entry`` 导入；``desktop.py`` 保留为薄壳，源码运行（``python desktop.py``
+其它编译模块按名导入。``desktop.py`` 保留为薄壳，源码运行（``python desktop.py``
 或 ``hupper -m desktop``）行为不变。
 """
 
@@ -27,7 +26,7 @@ def _purge_stale_qt_runtime() -> None:
 
     判据：根目录同名文件存在，则子目录里的副本必是旧版残留（新版布局不会
     两处都放）。只在 ``sys._MEIPASS`` 存在（PyInstaller frozen）时执行，源码
-    与 Nuitka（无 _MEIPASS）运行不受影响。
+    运行不受影响。
     """
     base = getattr(sys, "_MEIPASS", None)
     if not base:
@@ -82,30 +81,6 @@ def _prepare_gui_startup() -> None:
     sys.modules["darkdetect"] = stub
 
 
-def _hide_auto_console() -> None:
-    """Windows 下隐藏「双击启动时自动创建的控制台窗口」（Nuitka 打包专用）。
-
-    PyInstaller 的 GUI 用 windowed 模式没有控制台；Nuitka 方案是 console 子系统
-    （否则 ``guji`` 命令行没输出），双击 ``guji-desktop.exe`` 会弹一个空控制台。
-    处理方式：仅当控制台是**本进程自己带起来的**（GetConsoleProcessList 只有
-    自己，即双击/启动器场景）才隐藏——从终端里启动调试时控制台属于用户的
-    终端，保留不动。设 ``GUJI_KEEP_CONSOLE=1`` 可整体关掉这一行为。
-    """
-    if sys.platform != "win32" or os.environ.get("GUJI_KEEP_CONSOLE") == "1":
-        return
-    try:
-        import ctypes
-
-        kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
-        user32 = ctypes.windll.user32  # type: ignore[attr-defined]
-        attached = (ctypes.c_ulong * 1)()
-        if kernel32.GetConsoleProcessList(attached, 1) <= 1:
-            user32.ShowWindow(kernel32.GetConsoleWindow(), 0)  # SW_HIDE
-    except Exception:
-        # 拿不到控制台句柄就算了，不影响 GUI 启动
-        pass
-
-
 def _ensure_qt_screen_patched() -> None:
     """启动期给本进程将要加载的 ``Qt6Gui.dll`` 补「空屏」补丁（Windows）。
 
@@ -133,11 +108,10 @@ def main() -> int:
     ``desktop.services.font_catalog``），否则启动 GUI（desktop.app.main()）。
     返回值为进程退出码。
     """
-    # 常驻 YOLO 服务**只属于 desktop 侧**（原则：cli 与 desktop 是两套系统、内存
-    # 不互通；CLI 在自己的入口 cli/entry.py 里显式置 0，一次性任务用完即释放）。
-    # 在这里 setdefault，GUI 进程与它派生的所有 worker 子进程都会带上这个标记，
-    # 检测于是交给常驻服务、模型全局只加载一次。用 setdefault 而非直接赋值：
-    # 外部显式设 0 仍可整体关掉（排障用）。
+    # 常驻 YOLO 服务由 desktop 入口统一管理：在这里 setdefault，GUI 进程与
+    # 它派生的所有 worker 子进程都会带上这个标记，检测于是交给常驻服务、
+    # 模型全局只加载一次。用 setdefault 而非直接赋值：外部显式设 0 仍可整体
+    # 关掉（排障用）。
     os.environ.setdefault("GUJI_YOLO_SERVICE", "1")
 
     if "--yolo-service" in sys.argv:
@@ -176,10 +150,6 @@ def main() -> int:
     #    不能就地改，补丁要在这之前落盘（开发环境与打包环境同一入口）。
     _ensure_qt_screen_patched()
     _prepare_gui_startup()
-    # Nuitka 产物是 console 子系统（CLI 分支需要），双击 GUI 时把自动弹出的
-    # 控制台藏掉（见函数说明；PyInstaller 产物无 _MEIPASS 之外无影响——它
-    # 本来就没有控制台，GetConsoleWindow 为 None，函数体自然不动作）。
-    _hide_auto_console()
 
     from desktop.app import main as app_main
 

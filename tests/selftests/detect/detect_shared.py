@@ -14,7 +14,7 @@ fullcontent 整幅单区）」，且 `crop = detect + 裁剪`、`cropremove = de
 1. 检测只在 `functions/detect.py` 一处调用 `utils.detect_content_boxes`；
 2. `TextRegionProcessor`（crop/cropremove 的公共基类）走 detect 模块，不再自调原语；
 3. GUI 的 detect 阶段走 detect 模块，不再自调原语；
-4. `detect` 已登记为真实命令（工厂可构造、CLI 有子命令）；
+4. `detect` 已登记为真实命令（工厂可构造）；
 5. `extract_first_box` 的边界行为（空列表/None → None）；
 6. `PageBoxes` 的槽位约定（半幅 2 槽 / 整幅 1 槽）。
 """
@@ -289,54 +289,7 @@ def run(ctx) -> None:
 
     _sh.rmtree(work, ignore_errors=True)
 
-    # ---- 9. 命令行空跑拦截：detect 不带 --save 直接拒绝 ----
-    # 命令行下 detect 不落盘 = 没有任何产出，纯属白算一趟；
-    # 但代码调用（crop/cropremove 的中间步骤、GUI detect 阶段）必须照常可用，
-    # 所以拦截只放在 CLI 入口，不进 CommandArgs.validate()。
-    from cli.__main__ import _reject_dry_run
-
-    # 拦截会打印一大段中文提示，压掉以免污染自测输出
-    import contextlib as _ctx
-    import io as _io
-
-    def _quiet_reject(cmd, cargs):
-        with _ctx.redirect_stdout(_io.StringIO()):
-            return _reject_dry_run(cmd, cargs)
-
-    ok("无 --save 的命令行 detect 被拒绝",
-       _quiet_reject("detect", CommandArgs(command="detect", input=".")) is True,
-       "空跑未被拦截")
-    ok("有 --save 的命令行 detect 放行",
-       _quiet_reject(
-           "detect", CommandArgs(command="detect", input=".", save=True)
-       ) is False,
-       "带 --save 却被拦截")
-    ok("--save 来自配置文件时同样放行（run detect）",
-       _quiet_reject("detect", CommandArgs(command="detect", input=".", save=True))
-       is False)
-    for other in ("crop", "rembg", "cropremove", "extract"):
-        ok(f"{other} 不受空跑拦截影响",
-           _quiet_reject(other, CommandArgs(command=other, input=".")) is False,
-           f"{other} 被误拦")
-
-    # 拦截必须**没有副作用**：不能因为拒绝就建目录/写文件
-    _before = set(_P(".").iterdir())
-    _quiet_reject("detect", CommandArgs(command="detect", input="."))
-    ok("拦截本身不产生任何文件",
-       set(_P(".").iterdir()) == _before, "拒绝路径上产生了磁盘副作用")
-
-    # 提示文本必须真的给出可执行的替代方案，而不是干巴巴一句报错
-    _hint = _io.StringIO()
-    with _ctx.redirect_stdout(_hint):
-        _reject_dry_run("detect", CommandArgs(command="detect", input="."))
-    _msg = _hint.getvalue()
-    ok("拒绝提示写明缺失的是 --save", "--save" in _msg, _msg[:80])
-    ok("拒绝提示给出 crop / cropremove 替代路径",
-       "cropremove" in _msg and "crop" in _msg, _msg[:80])
-    ok("拒绝提示说明代码调用不受限",
-       "detect_page_boxes" in _msg, _msg[:80])
-
-    # 关键约束：validate() 不得强制 save（否则 GUI detect 阶段会被拦死）
+    # ---- 9. validate() 不强制 save（GUI detect 阶段本就不落盘）----
     # ⚠️ 必须剥掉 docstring 只查**函数体**——校验器的文档里正是在解释
     # 「为什么不在这里强制 save」，直接搜整段源码会假失败。
     import ast as _ast
@@ -353,8 +306,11 @@ def run(ctx) -> None:
     ok("validate() 仍正常校验 detect 的 ext",
        "_check_choice" in _body_src, _body_src)
 
-    # GUI 的 detect 阶段不落盘，必须与 CLI 拦截解耦
-    from desktop.stages import detect_stage as _ds
-
-    ok("GUI detect 阶段不经过 CLI 拦截",
-       "_reject_dry_run" not in inspect.getsource(_ds), "GUI 被 CLI 规则污染")
+    # 旧的 CLI 空跑拦截已随 CLI 入口移除
+    ok("仓库中不再有 _reject_dry_run（CLI 已移除）",
+       all(
+           "_reject_dry_run" not in p.read_text(encoding="utf-8", errors="ignore")
+           for p in (root / "desktop").rglob("*.py")
+           if "__pycache__" not in p.parts
+       ),
+       "desktop 中仍残留 CLI 拦截引用")

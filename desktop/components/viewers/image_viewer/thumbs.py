@@ -27,7 +27,7 @@ class ThumbsCacheMixin(ImageViewerHost):
         """清单是真实图片，但左侧缩略图走 ``cache_dir`` 下的**缓存小图**。
 
         用户 2026-10-03：所有独立任务左侧都显示缩略图，且统一缓存在
-        ``~/Documents/guji/singletask``。清单本身**仍然是真实图片路径**——
+        ``~/Documents/gujitools/singletask``。清单本身**仍然是真实图片路径**——
         右侧大图、检测框按 ``Path(path).stem`` 取键、放大弹窗的编辑回写，
         全都指着真实文件；缓存只喂缩略图条。
 

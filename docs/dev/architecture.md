@@ -1,34 +1,34 @@
 # 全仓架构：入口、分层与两种页面形态
 
-> 本文是**全仓视角**的架构总览（CLI + 桌面端一起讲）。桌面端内部的模块树、
+> 本文是**全仓视角**的架构总览（桌面端）。桌面端内部的模块树、
 > 数据区、编辑生效链等细节见 [`gui-architecture.md`](gui/gui-architecture.md)；
 > 给 AI 的快速上手入口在仓库根 [`AGENTS.md`](../../AGENTS.md)。
 
 ## 1. 全景图
 
 ```
-                 ┌──────────────┐        ┌──────────────┐
-   用户操作      │  desktop.py  │        │    cli.py    │   脚本/批处理
-                 │  (PySide6)   │        │  (argparse)  │
-                 └──────┬───────┘        └──────┬───────┘
-                        │  desktop/             │  cli/
-                        │  界面 + 编排 + worker  │  参数解析 + 调用
-                        └──────────┬────────────┘
-                                   ▼
-                    ┌──────────────────────────┐
-                    │  functions/（功能实现）    │  extract / detect / crop /
-                    │  CLI 与 GUI 共用的唯一实现 │  rembg / cropremove / print
-                    └──────────┬───────────────┘
-                               ▼
-              core/（命令定义、reporter）＋ utils/（纯算法）
+                 ┌──────────────┐
+   用户操作      │  desktop.py  │
+                 │  (PySide6)   │
+                 └──────┬───────┘
+                        │  desktop/
+                        │  界面 + 编排 + worker
+                        ▼
+           ┌──────────────────────────┐
+           │  functions/（功能实现）    │  extract / detect / crop /
+           │  worker 与库调用共用实现   │  rembg / cropremove / print
+           └──────────┬───────────────┘
+                      ▼
+     core/（命令定义、reporter）＋ utils/（纯算法）
 ```
 
-- **一套算法，两个入口**：`functions/` 是图像与 PDF 处理的唯一实现，CLI 直接调它，
-  桌面端的 worker 子进程也跑同一份代码——因此两边对同一输入的处理结果完全一致。
-- **分层严格单向**：`utils ← core ← {cli, functions, desktop}`；`desktop` 不 import
-  `cli`，`cli` 不 import `desktop`。白名单与例外见 `tests/selftests/architecture/layering.py`。
+- **一套算法**：`functions/` 是图像与 PDF 处理的唯一实现，桌面端的 worker 子进程
+  与独立任务页都跑同一份代码——因此不同入口对同一输入的处理结果完全一致。
+  命令行入口（`cli.py` / `cli/` / `guji.exe`）已整体移除。
+- **分层严格单向**：`utils ← core ← {functions, desktop}`。白名单与例外见
+  `tests/selftests/architecture/layering.py`。
 - **进程模型**：桌面端主进程只做界面；所有重活（YOLO 推理、批量处理）在独立
-  worker 子进程里跑。打包环境下 worker 以 `guji-desktop.exe --worker --config …`
+  worker 子进程里跑。打包环境下 worker 以 `gujitools.exe --worker --config …`
   启动自身（`desktop.py` 负责路由），不需要额外可执行文件。
 
 ## 2. 桌面端的两种页面形态
@@ -41,7 +41,7 @@
   **固定四步**推进：提取图片 → 检测版框 → 图片去底色 →（可选拼版）→ PDF排版；
 - 它的核心职责是**编排**：步骤顺序、上一步产物作为下一步输入、跨步骤联动
   （改了去底色参数 → 第四步产物过期）、历史参数回填、每步产物存进任务目录；
-- 一切数据落在 `~/Documents/guji/tasks/<任务号>/`（纯 JSON，无数据库），
+- 一切数据落在 `~/Documents/gujitools/tasks/<任务号>/`（纯 JSON，无数据库），
   删除任务即删目录。
 
 ### 独立任务 singletask（`desktop/modules/<key>/`）
@@ -90,7 +90,7 @@ singletask 与 taskdetail 功能相似是**设计结果**而非耦合：同一�
 
 ## 4. 数据与缓存布局
 
-根目录 `~/Documents/guji/`（`desktop/utils/files.py::guji_data_dir`）：
+根目录 `~/Documents/gujitools/`（`desktop/utils/files.py::guji_data_dir`）：
 
 ```
 guji/
@@ -144,7 +144,7 @@ guji/
 自带的 WER `LocalDumps` 在这台机器上实测**不落盘**（探针验证过，不是配置错）。
 根因已定位为 Qt `QHighDpiScaling::screenForPosition` 对空 `QScreen` 无判空，
 现由二进制补丁 + 启动守卫处理（见 [qt-screen-null-patch.md](qt-screen-null-patch.md)）。
-所以现场由程序自己留，三件产物全落在 `~/Documents/guji/logs/`：
+所以现场由程序自己留，三件产物全落在 `~/Documents/gujitools/logs/`：
 
 ```
 logs/
@@ -206,7 +206,7 @@ logs/
 - 运行器：`tests/gui_selftest.py`（offscreen），`--only` 选模块自动补依赖、
   `--list` 列出全部。**按改动范围分档跑**，不要每次全量。
 - 守护契约的自测：
-  - `selftests/architecture/layering.py` — 分层白名单（含「desktop 不 import cli」）；
+  - `selftests/architecture/layering.py` — 分层白名单 + CLI 入口已移除校验；
   - `selftests/ui/modules_shell.py` — 导航注册表 = `NAV_STEPS` 派生、模块惰性构造；
   - `selftests/flow/step_ports/` — BPM 端口：spec 声明的 inputs/outputs 与落点一致；
   - `selftests/printing/imposition/` — 拼版全链，含**缓存边界断言**（拼版缩略图必须写
@@ -216,7 +216,7 @@ logs/
   - `selftests/safety/crash_forensics.py` — 崩溃取证：日志/面包屑/excepthook 链、Qt 消息、
     真 AV 崩溃产生**报告 + minidump + Python 栈**三件套、安装顺序静态契约；
   - `selftests/architecture/params_spec.py` — 面板默认值单一来源。
-- CLI 侧契约：`tests/reporter/reporter_cli_parity.py` 等（改 progress 事件协议前先看它）。
+- Worker 协议契约：`tests/reporter/reporter_worker_e2e.py`（改 progress 事件协议前先看它）。
 
 ## 6. 演进方向：BPM 流程化
 

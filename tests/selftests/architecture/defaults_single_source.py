@@ -210,26 +210,3 @@ def run(ctx) -> None:
        not cpu_count_hits, f"命中={cpu_count_hits}")
     ok("并发兜底都引用 default_workers（不是各写一份）",
        not missing, f"没引用的={missing}")
-
-    import yaml
-
-    template = yaml.safe_load((root / "static" / "guji.yaml").read_text(encoding="utf-8"))
-    # 逐段比对：模板的 workers 示例值 ≤ 绝对封顶（2026-09-27 起默认并发是
-    # **按机器动态**的，模板是静态文件没法逐机相等——只钉"不超封顶"）。
-    template_wrong = {
-        name: section["workers"]
-        for name, section in (template or {}).items()
-        if isinstance(section, dict)
-        and isinstance(section.get("workers"), int)
-        and not (1 <= section["workers"] <= MAX_DEFAULT_WORKERS)
-    }
-    template_seen = sorted(
-        name
-        for name, section in (template or {}).items()
-        if isinstance(section, dict) and isinstance(section.get("workers"), int)
-    )
-    ok("配置模板扫到了各命令的 workers 段（不是空跑）",
-       len(template_seen) >= 5, f"扫到={template_seen}")
-    ok("配置模板各段的 workers 示例值不超封顶 8",
-       not template_wrong,
-       f"不符={template_wrong}（封顶={MAX_DEFAULT_WORKERS}，本机预算={want_cap}）")

@@ -206,7 +206,7 @@ class UpdateTarget:
 def detect_form(executable=None, platform_name: str | None = None) -> str:
     """本机这份程序的发行形态（见模块头两条判据，**只看运行时事实**）。
 
-    ``executable`` 默认取 ``sys.executable``（打包后就是 ``guji-desktop``）；
+    ``executable`` 默认取 ``sys.executable``（打包后就是 ``gujitools``）；
     自测可传任意路径 + 假平台名，因此判据本身可离线验证。
     """
     raw_platform = platform_name or sys.platform
@@ -224,7 +224,13 @@ def detect_form(executable=None, platform_name: str | None = None) -> str:
             resolved = exe.resolve()
         except OSError:      # 路径诡异（不存在/无权限）时退回原样比较
             resolved = exe
-        install_root = Path(DEB_INSTALL_DIR)
+        # ⚠️ 安装根目录**也要 resolve**：/opt 可能是软链；且自测在 Windows 上
+        # 跑 Linux 路径用例时，未 resolve 的 '/opt/gujitools' 没有盘符，
+        # 与 resolve 后的 exe 路径永远比不上（自测 2026-12-16 逮到）。
+        try:
+            install_root = Path(DEB_INSTALL_DIR).resolve()
+        except OSError:
+            install_root = Path(DEB_INSTALL_DIR)
         return (
             FORM_DEB
             if resolved == install_root or install_root in resolved.parents

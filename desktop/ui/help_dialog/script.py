@@ -36,7 +36,7 @@ _JS = """
 
   const activePanel = () => document.querySelector('.tab-content.active');
 
-  // 目录从**当前激活**的分段里现采 h2/h3 —— 两份手册各自成目录
+  // 目录从**当前激活**的分段里现采 h2/h3 —— 每个手册各自成目录
   function buildToc() {
     if (!tocNav) { return; }
     tocNav.innerHTML = '';
@@ -44,8 +44,8 @@ _JS = """
     if (!panel) { return; }
     const heads = panel.querySelectorAll('h2, h3');
     // ⚠️ id 必须**按页签加前缀**。曾经用的是无前缀的「sec- + 序号」写法：
-    // 两份手册都从 sec-0 开始，于是 sec-0..sec-11 在两个 <section> 里各有一份，
-    // 在 CLI 页签点目录时，浏览器按文档顺序跳到**第一个**同名元素——那在隐藏的
+    // 多个手册都从 sec-0 开始，于是同一 id 在多个 <section> 里各有一份，
+    // 在另一页签点目录时，浏览器按文档顺序跳到**第一个**同名元素——那在隐藏的
     // GUI 页签里（display:none 无法滚动）→ 表现为「点目录跳到别处 / 根本没定位」。
     const prefix = (panel.id || 'tab').replace(/^tab-/, '') + '-sec-';
     for (let i = 0; i < heads.length; i++) {

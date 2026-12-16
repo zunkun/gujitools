@@ -4,7 +4,7 @@ File: core/reporter.py
 
 **为什么需要这一层**
 
-`functions/` 是 CLI 与 desktop 共用的核心层，但它同时要做两件事：
+`functions/` 是桌面端 worker 与库调用共用的功能实现层，但它同时要做两件事：
 给人看的日志（「输入路径：…」「处理完成: x.jpg」）与给程序读的信号
 （当前进度、每页检测框、图片尺寸）。历史上这两件事**都**走 `print()`，
 于是 desktop 侧只能在 stdout 上跑正则去把信号捞回来：
@@ -25,13 +25,12 @@ File: core/reporter.py
     reporter.event("page_boxes", image=…, left=…, right=…)   # 结构化负载
 
 `CoreReporter` 是**空实现**（Null Object）：不注入 reporter 时，所有方法都是
-no-op，行为与「只 print 日志」完全一致 —— 因此 CLI 路径零改动、零风险。
+no-op，行为与「只 print 日志」完全一致 —— 因此库调用默认零改动、零风险。
 
 各层的分工：
 - `core/`：本模块（事件协议定义）。只依赖标准库，是依赖图上的叶子。
 - `functions/`：在关键节点调用 `self.reporter.*`，**同时保留**人类可读的 print。
-- `utils/pdf_utils.py`：同样接受可选 reporter（extract 的渲染在 utils 层）。
-- `cli/`：不注入 → 空实现，输出与人读日志不变。
+- `utils/pdf_extract`：同样接受可选 reporter（extract 的渲染在 utils 层）。
 - `desktop/`：注入 `JsonLinesReporter`，把事件直接写成 JSON Lines。
 
 ⚠️ 渐进式迁移约定：本轮先把「有明确机器读者的信号」结构化（进度 / 检测框 /

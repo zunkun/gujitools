@@ -156,8 +156,14 @@ def run(ctx) -> None:
         ok("快速路径 compose_page 与旧 RGBA 路径逐像素一致",
            np.array(fast_rgba).shape == np.array(legacy).shape
            and bool((np.array(fast_rgba) == np.array(legacy)).all()))
-        ok("白底不走 alpha 快速路径（底色不是透明黑，必须回退）",
-           _compose_alpha_canvas(page, WHITE_BACKGROUND) is None)
+        ok("白底也走墨蒙版快速路径（与旧 RGBA 白底成品逐像素一致）",
+           _compose_alpha_canvas(page, WHITE_BACKGROUND) is not None)
+        white_legacy = _compose_page_legacy(page, WHITE_BACKGROUND)
+        white_fast = compose_page(page, WHITE_BACKGROUND)
+        ok("白底快速路径 compose_page 与旧白底路径逐像素一致",
+           np.array_equal(np.array(white_fast), np.array(white_legacy))
+           and white_fast.getpixel((0, 0)) == (255, 255, 255, 255),
+           f"corner={white_fast.getpixel((0, 0))}")
         ok("带软边的源不走 alpha 快速路径",
            _compose_alpha_canvas(soft_page) is None)
         if fast_alpha is not None:
@@ -166,6 +172,13 @@ def run(ctx) -> None:
             reference, _ = encode_png_compact(np.array(legacy))
             ok("快速路径落盘 PNG 与旧路径逐字节一致",
                fast_target.read_bytes() == reference)
+            white_alpha = _compose_alpha_canvas(page, WHITE_BACKGROUND)
+            white_target = tmp / "white.png"
+            _save_alpha_page_atomic(white_alpha, white_target, WHITE_BACKGROUND)
+            white_ref, _ = encode_png_compact(np.array(white_legacy))
+            ok("白底快速路径落盘 PNG 与旧白底路径逐字节一致（不透明、无 tRNS）",
+               white_target.read_bytes() == white_ref
+               and b"tRNS" not in white_target.read_bytes()[:128])
 
         # ---- 4c. 页级并行合成：顺序/字节与串行一致 ------------------------
         from desktop.services.imposition import compose_doc
@@ -235,6 +248,16 @@ def run(ctx) -> None:
         ok("二值页降采样后仍只有 2 级灰（LANCZOS 的灰边被还原）",
            img.mode == "L" and levels == 2,
            f"mode={img.mode} 灰度级={levels}")
+
+        # 白底成品（P 无 tRNS）：PDF 侧也要走 L + 二值降采样，不被当 8bit Indexed 压
+        white_loaded = load(0, str(tmp / "white.png"), w // 2, h // 2)
+        white_img = white_loaded["img"]
+        white_levels = sum(1 for count in white_img.histogram() if count)
+        ok("PDF 载入白底 P 无 tRNS 成品：转 L、白底为白、二值降采样仍 2 级灰",
+           white_img.mode == "L" and white_img.getpixel((0, 0)) == 255
+           and white_levels == 2,
+           f"mode={white_img.mode} pixel={white_img.getpixel((0, 0))} "
+           f"levels={white_levels}")
 
         # ---- 9. 非二值页不被阈值化 --------------------------------------
         soft_target = tmp / "0002.png"

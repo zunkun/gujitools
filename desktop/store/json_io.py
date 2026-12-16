@@ -118,8 +118,8 @@ def _tmp_path(path: Path) -> Path:
     """临时文件名必须**带上 pid 与线程号**，不能是固定的 `x.json.tmp`。
 
     为什么（2026-09-26 审计）：单例守卫是**按构建目录**判定的，开发版与安装版
-    会同时运行、共用 `~/Documents/guji` 数据区（`desktop/single_instance.py` 的
-    注释明说了这一点）。固定名会让两个进程同时 `open(tmp,"w")`：A 写完 fsync
+    会同时运行、共用数据区（默认 ``~/Documents/gujitools``，`desktop/single_instance.py`
+    的注释明说了这一点）。固定名会让两个进程同时 `open(tmp,"w")`：A 写完 fsync
     准备 replace 时，B 正在往同一个 tmp 里写半截内容 → `os.replace` 把**半截
     JSON** 换成正式文件 → 下次 `read_json` 判为损坏、把 `tasks.json` 改名进
     `*.corrupt-*` 并返回默认值 → 用户看到"全部任务凭空消失"。

@@ -11,7 +11,7 @@
 1. ``compose_print_page`` 不再接受 ``annotate`` 开关，预览里**不再出现**
    任何标注红像素；
 2. 绘制函数 ``_draw_margin_annotation`` 已不存在；
-3. 参数三层（CLI 默认 / 桌面表单 / guji.yaml 模板）都不再有这个键；
+3. 参数（命令规格 / 桌面表单）都不再有这个键；
 4. 成品 PDF 的生成路径不碰它（这条原本就有，保留）；
 5. 顺带保留一条有价值的几何断言：**PDF 与预览同几何**（≤1.5pt）。
 """
@@ -81,8 +81,8 @@ def run(ctx) -> None:
        _count_annotation_pixels(rendered) == 0,
        str(_count_annotation_pixels(rendered)))
 
-    # ---- 3. 参数三层都不再有这个键 ----
-    ok("CLI 默认不含 annotate_margins",
+    # ---- 3. 参数都不再有这个键 ----
+    ok("命令规格默认不含 annotate_margins",
        "annotate_margins" not in PRINT_DEFAULTS,
        f"{sorted(PRINT_DEFAULTS)[:4]}…")
 
@@ -90,18 +90,6 @@ def run(ctx) -> None:
 
     ok("桌面表单默认不含 annotate_margins",
        "annotate_margins" not in DEFAULT_PARAMS)
-
-    import yaml
-
-    root = ctx.project_root if hasattr(ctx, "project_root") else None
-    if root is None:
-        root = os.path.dirname(os.path.dirname(os.path.dirname(
-            os.path.abspath(__file__))))
-    template = yaml.safe_load(
-        open(os.path.join(str(root), "static", "guji.yaml"), encoding="utf-8")
-    )
-    ok("模板 print 段不含 annotate_margins",
-       "annotate_margins" not in template.get("print", {}))
 
     # ---- 4. 成品 PDF 的生成路径不碰它 ----
     fp_src = Path(__import__(

@@ -5,10 +5,10 @@
 导入阻塞器，让指定的模块名抛 ModuleNotFoundError，效果和 PyInstaller 排除后
 运行时找不到模块基本一致，然后跑**两条真实链路**验证：
 
-  CLI 链：import onnxruntime → 加载 ONNX 权重 → 一次推理
+  推理链：import onnxruntime → 加载 ONNX 权重 → 一次推理
   GUI 链：import qfluentwidgets → qframelesswindow → win32_utils（win32api！）
 
-⚠️ **两条链都必须跑**。曾经只跑 CLI 链，把 pywin32（win32api）判成"可安全排除"
+⚠️ **两条链都必须跑**。曾经只跑推理链，把 pywin32（win32api）判成"可安全排除"
 写进 guji.spec，结果 GUI 启动即崩 ModuleNotFoundError: No module named 'win32api'
 ——因为 qframelesswindow/utils/win32_utils.py 第 9 行顶层 `import win32api`。
 
@@ -82,7 +82,7 @@ def _import_gui_chain() -> None:
 
 
 def run_chain() -> tuple[bool, str]:
-    """跑 CLI 链 + GUI 链，返回（是否成功, 说明）。两条都必须过。"""
+    """跑推理链 + GUI 链，返回（是否成功, 说明）。两条都必须过。"""
     try:
         import numpy as np
         import onnxruntime  # noqa: F401
@@ -99,7 +99,7 @@ def run_chain() -> tuple[bool, str]:
                 np.zeros((256, 256, 3), dtype=np.uint8)
             )
     except ModuleNotFoundError as exc:
-        return False, f"[CLI 链] ModuleNotFoundError: {exc}"
+        return False, f"[推理链] ModuleNotFoundError: {exc}"
     except Exception as exc:  # noqa: BLE001
         # 只关心「模块找不到」；其它异常（如模型结构问题）与 excludes 无关
         pass
@@ -117,7 +117,7 @@ def run_chain() -> tuple[bool, str]:
 def run_one(blocked: list[str]) -> tuple[bool, str]:
     """在独立子进程里测一组排除项。"""
     cmd = [sys.executable, str(Path(__file__).resolve()), "--one", ",".join(blocked)]
-    # ⚠️ 子进程的 sys.path[0] 是 tools/ 目录，项目根不在路径上——CLI 链的
+    # ⚠️ 子进程的 sys.path[0] 是 tools/ 目录，项目根不在路径上——推理链的
     # ``from utils import load_yolo_model`` 会误报 ``No module named 'utils'``，
     # 让任何候选项都判成"不可排"。把项目根挂进 PYTHONPATH。
     env = os.environ.copy()

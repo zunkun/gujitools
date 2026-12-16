@@ -1,5 +1,5 @@
 """
-工具函数包：图像处理、文件操作、PDF 渲染、YOLO 检测、排序、路径解析、帮助。
+工具函数包：图像处理、文件操作、PDF 渲染、YOLO 检测、排序、路径解析。
 
 各模块职责:
 - `image_utils`: Otsu 阈值计算、红色印章提取、区域/整图去底、border 参数解析。
@@ -18,17 +18,16 @@
 - `compact_png`: 任意 RGBA/RGB/灰度数组 → **最省形态** PNG（逐像素无损，实体图回写用）。
 - `exif_clean`: 剥掉图片的 EXIF 方向标签（像素原样）——自己落盘的页面图一律不带方向语义。
 - `proc_job`: Windows 作业对象——本进程一退出（含崩溃）就带走全部子进程，不留孤儿。
-- `help`: man 风格帮助文本加载与分页显示。
 
 `color_utils` 与 `margin_utils` 位于最低层，供 core 与 functions 共用，
-以保证命令行、GUI 表单、PDF 生成三处对同一参数的解释完全一致。
+以保证 GUI 表单、PDF 生成两处对同一参数的解释完全一致。
 
 加载策略:
 - `path_utils`、`file_utils`、`sort_utils` 无重依赖，在包初始化时直接导入，
   以同时支持 `from utils import xxx` 与 `utils.xxx` 两种取用方式；
 - 其余模块一律通过 `from utils.<module> import <name>` 直接导入；
 - `yolo_utils`（依赖 cv2/onnxruntime）和 `image_utils`（依赖 cv2/numpy）
-  使用 `__getattr__` 延迟加载，避免 `from utils.help import ...` 时触发不必要的导入。
+  使用 `__getattr__` 延迟加载，避免 `from utils.<模块> import ...` 时触发不必要的导入。
 """
 
 # 无重依赖的模块在包初始化时直接导入，使 `utils.xxx` 与 `from utils import xxx`

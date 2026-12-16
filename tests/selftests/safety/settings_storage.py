@@ -28,10 +28,12 @@ def run(ctx) -> None:
         plan_migration,
         resolve_data_root,
     )
+    from desktop.utils import files as files_mod
     from desktop.utils.files import (
         DATA_LOCATION_FILE_ENV,
         default_guji_data_dir,
         guji_data_dir,
+        migrate_legacy_default_data_dir,
         reload_guji_data_dir,
         set_guji_data_dir,
     )
@@ -41,6 +43,21 @@ def run(ctx) -> None:
     old_root = work / "old_guji"
     new_root = work / "new_guji"
     pointer = work / "location.json"
+
+    # ⚠️ guji_data_dir() 无指针时走 _resolved_default_data_dir() → 真实的
+    # ``~/Documents/guji`` 改名迁移——自测绝不能碰开发机真实数据目录，
+    # 所以把迁移入口替身成隔离目录（守卫口径见模块头）。
+    real_migrate = files_mod.migrate_legacy_default_data_dir
+
+    def _isolated_migrate(new_dir=None, old_dir=None):
+        # 新目录沿用真实默认口径（gujitools），旧目录指到 tests/tmp——
+        # 真实的 ~/Documents/guji 永远不会作为迁移源出现。
+        return real_migrate(
+            new_dir if new_dir is not None else default_guji_data_dir(),
+            old_dir if old_dir is not None else work / "legacy_old",
+        )
+
+    files_mod.migrate_legacy_default_data_dir = _isolated_migrate
 
     old_root.mkdir(parents=True, exist_ok=True)
     (old_root / "tasks").mkdir()
@@ -52,10 +69,43 @@ def run(ctx) -> None:
     previous = os.environ.get(DATA_LOCATION_FILE_ENV)
     os.environ[DATA_LOCATION_FILE_ENV] = str(pointer)
     try:
+        # ---- 0. 升级迁移：旧默认目录 guji → gujitools（用户 2026-12-16）----
+        # 四种情形都要钉住，尤其"改名失败 ⇒ 继续用旧目录"这条兜底。
+        mig_new = work / "mig_new"
+        ok(
+            "迁移：旧目录不存在 ⇒ 返回新目录（首次使用时再创建）",
+            migrate_legacy_default_data_dir(mig_new, work / "no_such_old")
+            == mig_new,
+        )
+        mig_old = work / "mig_old"
+        mig_old.mkdir()
+        (mig_old / "tasks").mkdir()
+        ok(
+            "迁移：旧目录存在且改名成功 ⇒ 数据搬到新目录",
+            migrate_legacy_default_data_dir(mig_new, mig_old) == mig_new
+            and (mig_new / "tasks").is_dir() and not mig_old.exists(),
+        )
+        mig_old2 = work / "mig_old2"
+        mig_old2.mkdir()
+        ok(
+            "迁移：新目录已存在 ⇒ 用新目录，旧目录原样保留",
+            migrate_legacy_default_data_dir(mig_new, mig_old2) == mig_new
+            and mig_old2.is_dir(),
+        )
+        # 改名失败的可复现模拟：新目录落在旧目录**里面**（且尚不存在），
+        # rename 把源搬进自己的子树必然 OSError。
+        fail_old = work / "mig_fail_old"
+        (fail_old / "x").mkdir(parents=True)
+        ok(
+            "迁移：改名失败（权限/占用）⇒ 继续使用旧目录，数据不丢",
+            migrate_legacy_default_data_dir(fail_old / "x" / "new", fail_old)
+            == fail_old,
+        )
+
         # ---- 1. 没有指针文件时用历史默认位置 ----
         reload_guji_data_dir()
         ok(
-            "无指针文件时回落到 ~/Documents/guji",
+            "无指针文件时回落到默认数据根 ~/Documents/gujitools",
             guji_data_dir() == default_guji_data_dir(),
             str(guji_data_dir()),
         )
@@ -91,15 +141,21 @@ def run(ctx) -> None:
         )
         set_guji_data_dir(new_root)  # 恢复指针，后续节次沿用
 
-        # ---- 3. 所选目录 → 数据根：始终带 guji 包裹 ----
+        # ---- 3. 所选目录 → 数据根：始终带 gujitools 包裹 ----
         ok(
-            "选普通目录时自动补 guji 文件夹",
+            "选普通目录时自动补 gujitools 文件夹",
             resolve_data_root(work / "backup")
-            == (work / "backup" / "guji").resolve(),
+            == (work / "backup" / "gujitools").resolve(),
             str(resolve_data_root(work / "backup")),
         )
         ok(
-            "选中的目录本身叫 guji 时不再嵌套",
+            "选中的目录本身叫 gujitools 时不再嵌套",
+            resolve_data_root(work / "gujitools")
+            == (work / "gujitools").resolve(),
+            str(resolve_data_root(work / "gujitools")),
+        )
+        ok(
+            "选中的目录叫旧名 guji 时也不再嵌套（兼容老数据）",
             resolve_data_root(work / "guji") == (work / "guji").resolve(),
             str(resolve_data_root(work / "guji")),
         )
@@ -150,6 +206,7 @@ def run(ctx) -> None:
         )
         ok("已存在时不覆盖", not copy_file_if_missing(old_root / "config.json", target))
     finally:
+        files_mod.migrate_legacy_default_data_dir = real_migrate
         if previous is None:
             os.environ.pop(DATA_LOCATION_FILE_ENV, None)
         else:

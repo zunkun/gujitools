@@ -10,7 +10,6 @@
 3. 缩略图缓存与 extract 快路径原来是**非原子写**，而缓存可用性判据是 `mtime`
    → 截断文件的 mtime 更新，会被**永久**当成有效缓存、不自愈。
 4. 第四步的版面 `rect_changed` 只在松手时发 → 「拖住不放直接关窗口」丢掉这次改动。
-5. `functions/init.py` 原本在库层 `sys.exit(1)`、模板损坏时不捕获、写配置非原子。
 """
 
 NAME = "data_safety"
@@ -131,15 +130,11 @@ def run(ctx) -> None:
         "desktop/pages/taskdetail/page/stage_switch.py")
     ok("关窗口前补发未提交的版面改动", "flush_layout_pending()" in page)
     ok("切步骤前也补发", "self.flush_layout_pending()" in page)
-    init_code = code_of("functions/init.py")
-    ok("init 不在库层 sys.exit", "sys.exit" not in init_code)
-    ok("init 的模板缺失/损坏会抛异常（不是打印后退出）",
-       "模板文件未找到" in init_code and "模板文件无法解析" in init_code)
-    ok("init 写配置是原子的（不留半截覆盖用户配置）",
-       "replace_with_retry(tmp, target)" in init_code)
     extract = code_of("utils/pdf_extract/quick.py")
-    ok("extract 快路径的图片落盘改成原子写",
-       "write_bytes_atomic(img_path" in extract)
+    ok("extract 快路径的图片落盘走原子写（直接或经 write_bytes_if_changed）",
+       "write_bytes_atomic(img_path" in extract
+       or "write_bytes_if_changed(img_path" in extract,
+       "quick.py 里找不到原子落盘调用")
     thumbs = code_of("desktop/workers/source_thumbnails_worker.py")
     ok("缩略图落盘改成原子写", "write_bytes_atomic(target, data)" in thumbs)
     preview = code_of("desktop/workers/preview_worker/worker.py")

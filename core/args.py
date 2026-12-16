@@ -2,18 +2,14 @@
 File: core/args.py
 命令参数容器与只读接口协议。
 
-本模块从中立层提供参数容器，使 `functions` 层不再需要反向导入 `cli`：
+本模块从中立层提供参数容器，供 `functions` 层与桌面端共用：
 
-- `ArgsProvider`：只读协议。`functions` 只依赖这个 Protocol，不再依赖具体容器类，
-  因此 cli 与 desktop 双方都可以传入各自的实现；
-- `CommandArgs`：标准容器（原 `cli.command_args.CommandArgs` 迁入），
-  负责注入默认值、标准化 input/output/workers 等；
+- `ArgsProvider`：只读协议。`functions` 只依赖这个 Protocol，不依赖具体容器类；
+- `CommandArgs`：标准容器，负责注入默认值、标准化 input/output/workers 等；
 - `default_workers()` / `default_worker_cap()` / `MAX_DEFAULT_WORKERS` /
   `MAX_DEFAULT_DETECT_WORKERS`：默认并发数的唯一来源（函数层、检测、提取都从
   这里取，不许各自写 `cpu_count()`；`detect` 的上限与通用值不同，见
   `_COMMAND_DEFAULT_WORKER_CAP`）。
-- `InitArgs`：init 命令专用容器，保留原始参数、不注入默认值
-  （原 `cli.init_args.InitArgs` 迁入）。
 
 默认值不再在本文件逐条硬编码，而是从 `core.command_spec` 读取，
 保证与 GUI 表单使用同一份定义。
@@ -182,8 +178,7 @@ def default_workers(files: int | None = None, command: str | None = None) -> int
 
 #: 默认值是 `None` 但语义为数字的键——没法从默认值推断类型，只能显式登记。
 #: 其余数字键（`zoom`/`dpi`/`batch_size`/`area`/`sealarea`…）都按**默认值的类型**
-#: 自动推断，所以这里只有这三个。`tests/selftests/cli/arg_types.py` 会检查：这个集合里的
-#: 每个键都真的存在于某个 CommandSpec 里（键被改名/删除时会红）。
+#: 自动推断，所以这里只有这三个。
 _NUMERIC_KEYS_WITH_NONE_DEFAULT = frozenset(
     {"start", "end", "page_number_end_page"}
 )
@@ -192,11 +187,10 @@ _NUMERIC_KEYS_WITH_NONE_DEFAULT = frozenset(
 def _coerce_scalar(key: str, value: Any, default: Any) -> Any:
     """把配置里**写成字符串**的标量转回本来的类型，转不了就给一句人话。
 
-    起因（2026-09-26 审计实测）：`guji.yaml` 里给数字加引号（`zoom: "2"`）是很自然
+    起因（2026-09-26 审计实测）：参数配置里给数字加引号（`zoom: "2"`）是很自然
     的写法，而 `CommandArgs` 原样保留字符串，于是校验器 `"2" < 1` 抛
-    `TypeError: '<' not supported between instances of 'str' and 'int'`；而
-    `cli/__main__.py` 只捕获 `ValueError/FileNotFoundError` → 用户拿到的是
-    Python traceback，而不是「参数错误：zoom 需要整数」。
+    `TypeError: '<' not supported between instances of 'str' and 'int'`；
+    现在统一在容器里转换并给出「参数错误：zoom 需要整数」的清晰报错。
 
     **布尔键更要命**：`clean: "false"`（加了引号）在 Python 里是**真值**，
     会让本来"只清输出目录"的开关变成真的去删目录。所以字符串的 true/false
@@ -416,60 +410,3 @@ class CommandArgs:
             raise ValueError(f"不支持的命令 {cmd}")
         for check in spec.validators:
             check(self)
-
-
-class InitArgs(ArgsProvider):
-    """`init` 命令专用参数容器：保留用户显式传入的原始参数。
-
-    与 `CommandArgs` 不同，本容器**不添加任何默认值**、不标准化路径——
-    因为 init 需要区分「用户显式给了 -i/-o」与「用了默认值」。
-    实现 ArgsProvider 协议，故可直接传入 FunctionBase。
-    """
-
-    def __init__(self, raw: Optional[Dict[str, Any]] = None):
-        """
-        参数:
-            raw: 原始参数字典。若为 None 则回退读取 sys.argv
-                 （直接构造 InitArgs() 时的便利行为）。
-        """
-        if raw is None:
-            raw = self._from_argv()
-        self.raw: Dict[str, Any] = dict(raw)
-
-    @staticmethod
-    def _from_argv() -> Dict[str, Any]:
-        """从命令行提取 key=value / -k v 形式的原始参数（不经过 argparse）。"""
-        import sys
-
-        result: Dict[str, Any] = {}
-        argv = sys.argv[1:]
-        # 跳过 "init" 本身
-        if argv and argv[0] == "init":
-            argv = argv[1:]
-        index = 0
-        while index < len(argv):
-            token = argv[index]
-            if token.startswith("--"):
-                key = token[2:]
-                if index + 1 < len(argv) and not argv[index + 1].startswith("-"):
-                    result[key] = argv[index + 1]
-                    index += 2
-                    continue
-                result[key] = True
-            index += 1
-        return result
-
-    def get(self, key: str, default: Any = None) -> Any:
-        """仅在用户显式提供时返回其值，否则返回 default（不注入任何默认值）。"""
-        value = self.raw.get(key)
-        return default if value is None else value
-
-    def as_dict(self) -> Dict[str, Any]:
-        return dict(self.raw)
-
-    def is_defaulted(self, key: str) -> bool:
-        """init 不注入任何默认值：一切以用户显式传入为准，故恒为 False。
-
-        （实现 ArgsProvider 协议的该成员，避免类型检查器把本类判为抽象。）
-        """
-        return False

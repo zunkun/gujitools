@@ -17,7 +17,7 @@
 | StageRun / 运行记录 | 某阶段的一次执行（状态、进度、参数），存于任务目录 `runs.json` |
 | 独立任务页 / singletask | 左侧导航里**不用建任务**的独立功能页（`desktop/modules/`），把流程中的一步拆出来单独用；与任务流程**只共用组件与步骤元数据，数据不相通** |
 | 独立任务缓存区 | `~/Documents/guji/singletask/<key>/`，独立页的缩略图等缓存；与 `tasks/<id>/thumbnails/` 各归各，**禁止借道** |
-| 检测框 | YOLO（`functions.detect.detect_page_content`，与 CLI 同源）识别的内容框（半幅左右 / 整幅），存于 `boxes.json` |
+| 检测框 | YOLO（`functions.detect.detect_page_content`）识别的内容框（半幅左右 / 整幅），存于 `boxes.json` |
 
 ## 文档
 
@@ -92,10 +92,10 @@ QT_QPA_PLATFORM=offscreen python tests/gui_selftest.py
   `collect_result_images()` 兜底（同名只收一份、顶层优先，不删产物）。
   造 job 一律走 `kernel.job_for(spec)`，别自己拼 `command_job`。
 - **阶段**：`extract`（PDF → 图片，直接输出 `stages/extract`）、`detect`（只检测
-  版框坐标，**不生成文件**——坐标经事件通道交给界面画框，与命令行
-  `detect --save` 的落盘语义不同）、`rembg`（整页去底色）、`print`（合成 PDF）。
-- **area/border**：属于第三步 rembg，决定预览与裁剪区域；规则与 CLI
-  `crop`/`cropremove` 完全一致（见 technical-spec）。
+  版框坐标，**不生成文件**——坐标经事件通道交给界面画框）、`rembg`（整页去底色）、
+  `print`（合成 PDF）。
+- **area/border**：属于第三步 rembg，决定预览与裁剪区域；规则由
+  `utils/box_geometry.py` 与 `functions` 的裁剪逻辑统一提供（见 technical-spec）。
 - **检测框**：持久化到 `boxes.json`，预览可拖拽/缩放/删除/手绘，手动结果不被
   自动结果覆盖。
 

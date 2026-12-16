@@ -1,26 +1,22 @@
 # -*- coding: utf-8 -*-
-"""构建 / 安装的职责边界 + PATH 注册位置守卫。
+"""构建 / 安装的职责边界 + 安装目录与 PATH 清理守卫。
 
 背景（用户明确要求，2026-09-19）：`build.py` 曾经在打包后把 `dist/guji`
 复制到 `C:\\Software\\guji` 当作"部署"，安装包的默认目录也一度是
-`{sd}\\Software\\guji`（= `C:\\Software\\guji`），用户 PATH 里注册的就是那个
-`{app}`。后果：本机同时躺着 dist / 部署副本 / 安装目录好几份 650MB 的东西，
-排障时"跑的是哪一份"说不清；而 `C:\\Software` 还是个装着别家工具的公共目录。
-
-定下来的分工：
+`{sd}\\Software\\guji`（= `C:\\Software\\guji`）。定下来的分工：
 
 | 环节             | 职责                                              |
 | ---------------- | ------------------------------------------------- |
 | `build.py`       | **只产出** `dist/`（可执行目录 + 安装包），不部署  |
-| `guji_setup.iss` | 装到哪 + 把**实际安装目录**注册进用户 PATH         |
+| `guji_setup.iss` | 装到哪、清历史目录与旧 PATH 条目、删旧 CLI exe     |
 
-本模块把这些钉死：谁把"复制到 C:\\Software"加回 build.py、谁把安装目录写死、
-谁让 PATH 不跟着安装目录走、谁忘了清历史旧条目，这里就红。
+CLI 入口已移除：安装脚本**不再**把安装目录加进 PATH，并在升级/卸载时清掉
+旧版写入的 PATH 条目与旧 `guji.exe`。本模块把这些钉死。
 """
 
 NAME = "installer_paths"
 DEPENDS: list[str] = []
-TITLE = "构建只出安装包 + 安装目录与 PATH 注册同源"
+TITLE = "构建只出安装包 + 安装目录 / 旧 PATH 清理"
 
 #: 安装包应当使用的安装目录（= %LOCALAPPDATA%\Programs\guji）
 EXPECTED_DIR = r"{localappdata}\Programs\guji"
@@ -53,7 +49,6 @@ def run(ctx) -> None:
     root = Path(__file__).resolve().parents[3]
     build_src = (root / "build.py").read_text(encoding="utf-8")
     iss = (root / "guji_setup.iss").read_text(encoding="utf-8")
-    readme = (root / "README.md").read_text(encoding="utf-8")
 
     # ---- 1. 构建脚本不再负责部署（只出 dist/ 与安装包）----
     ok("build.py：部署函数 copy_to_software / clean_old_backups 已删除",
@@ -92,19 +87,24 @@ def run(ctx) -> None:
        any(line.strip() == "UsePreviousAppDir=no" for line in iss.splitlines()),
        "升级会沿用上次的安装目录，迁不出旧的 Software\\guji")
 
-    # ---- 3. PATH 注册必须跟着安装目录走 ----
+    # ---- 3. CLI 已移除：不再注册 PATH，并清理旧版写入的条目 ----
     app_hits = iss.count("ExpandConstant('{app}')")
-    ok("guji_setup.iss：PATH 注册用的是 {app}（实际安装目录）",
-       app_hits >= 3, f"只出现 {app_hits} 处")
+    ok("guji_setup.iss：清理旧 PATH 条目用 {app}（实际安装目录）",
+       app_hits >= 1, f"只出现 {app_hits} 处")
     ok("guji_setup.iss：没有把绝对路径写进 PATH（不允许出现 'C:\\ 字面量）",
        "'C:\\" not in iss, "安装脚本里写死了绝对路径")
+    ok("guji_setup.iss：不再把安装目录加入 PATH（CLI 已移除）",
+       "AddToUserPath" not in iss,
+       "仍保留 AddToUserPath")
+    ok("guji_setup.iss：升级时删掉旧 CLI 可执行文件",
+       'Type: files; Name: "{app}\\guji.exe"' in iss,
+       "InstallDelete 未清理旧 guji.exe")
 
     step_block = re.search(r"procedure CurStepChanged.*?end;", iss, re.S)
     step_body = step_block.group(0) if step_block else ""
-    ok("guji_setup.iss：安装时先清历史条目、再加 {app}（顺序不能反）",
+    ok("guji_setup.iss：安装时清理历史 PATH 条目与旧安装目录条目",
        "RemoveLegacyPathEntries;" in step_body
-       and "AddToUserPath;" in step_body
-       and step_body.index("RemoveLegacyPathEntries;") < step_body.index("AddToUserPath;"),
+       and "RemoveFromUserPath;" in step_body,
        step_body.strip())
 
     # ---- 4. 历史遗留的旧目录条目确实被清 ----
@@ -159,6 +159,8 @@ def run(ctx) -> None:
     prose = re.sub(r"\{[^{}]*\}", "", prose)
     ok("guji_setup.iss：完成提示不写安装目录（用户不关心装在哪）",
        "安装目录" not in prose, prose[:120])
+    ok("guji_setup.iss：完成提示不再提命令行/PATH",
+       "命令行" not in prose and "PATH" not in prose, prose[:120])
 
     # 路径变量必须独占一行：路径又长又断不开，混进句子里就是"一行太长"的根源
     path_uses = len(re.findall(r"\b(?:AppDir|OldDir)\b\s*\+\s*(?:#13#10\s*\+)?", prose))
@@ -188,7 +190,8 @@ def run(ctx) -> None:
        not too_long, "; ".join(f"「{t}」={w} 列" for t, w in too_long))
 
     # ---- 7. 用户文档与实现同源 ----
-    ok("README：写清了安装目录（用户级 Programs，不装 Software）",
-       EXPECTED_DIR in readme)
-    ok("README：写明构建只产出安装包、不做部署",
-       "构建只产出" in readme, "README 没写清构建只出安装包")
+    build_doc = (root / "docs" / "dev" / "build.md").read_text(encoding="utf-8")
+    ok("docs/dev/build.md：写清了安装目录（用户级 Programs，不装 Software）",
+       EXPECTED_DIR in build_doc)
+    ok("docs/dev/build.md：写明构建只产出安装包、不做部署",
+       "构建只产出" in build_doc, "build.md 没写清构建只出安装包")

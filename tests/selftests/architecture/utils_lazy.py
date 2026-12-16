@@ -35,8 +35,8 @@ DEPENDS: list[str] = []
 TITLE = "utils 惰性表与子模块属性访问"
 
 #: 参与扫描的目录与顶层入口文件
-_SCAN_DIRS = ("functions", "desktop", "core", "cli", "utils")
-_SCAN_FILES = ("cli.py", "desktop.py", "config.py")
+_SCAN_DIRS = ("functions", "desktop", "core", "utils")
+_SCAN_FILES = ("desktop.py", "config.py")
 
 
 def _dotted(node) -> str:

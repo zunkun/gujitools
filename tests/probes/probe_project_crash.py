@@ -26,7 +26,7 @@ from pathlib import Path
 
 
 PROJECT_ROOT: Path = Path(__file__).resolve().parents[2]
-LOG_DIR: Path = Path.home() / "Documents" / "guji" / "logs"
+LOG_DIR: Path = Path.home() / "Documents" / "gujitools" / "logs"
 PYTHON: Path = Path(sys.executable)
 
 
@@ -130,8 +130,8 @@ def source_gui_command() -> list[str]:
 
 def installed_candidates() -> list[tuple[str, Path]]:
     candidates = []
-    dist = PROJECT_ROOT / "dist" / "guji" / "guji-desktop.exe"
-    installed = Path.home() / "AppData" / "Local" / "Programs" / "guji" / "guji-desktop.exe"
+    dist = PROJECT_ROOT / "dist" / "guji" / "gujitools.exe"
+    installed = Path.home() / "AppData" / "Local" / "Programs" / "guji" / "gujitools.exe"
     if dist.is_file():
         candidates.append(("dist 产物", dist))
     if installed.is_file():

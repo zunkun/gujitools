@@ -16,8 +16,8 @@ AppVerName=古籍重製 {#VERSION}
 ; Windows 的惯例就是装到 Programs（Chrome / VS Code 的用户级安装同款）；
 ; 不要往系统盘根的公共 C:\Software 里塞，那是"谁装的都说不清"的位置。
 ;
-; ⚠️ 安装目录一旦改动，PATH 注册必须跟着动 —— [Code] 里一律用 {app}
-; （= 用户实际选定的安装目录）拼路径，**不写死任何绝对路径**。
+; ⚠️ 安装目录一旦改动，升级/卸载时清理旧 PATH 条目必须跟着动 —— [Code]
+; 里一律用 {app}（= 用户实际选定的安装目录），**不写死任何绝对路径**。
 DefaultDirName={localappdata}\Programs\guji
 ; ⚠️ 必须 no：旧版默认目录是 {localappdata}\Software\guji，而 Inno 默认
 ; (UsePreviousAppDir=yes) 会记住上次的目录 —— 老用户升级时会被"粘"在
@@ -44,9 +44,9 @@ SetupIconFile={#ICON_FILE}
 WizardSmallImageFile={#WIZARD_SMALL_IMAGE}
 #endif
 UninstallDisplayName=古籍重製 {#VERSION}
-UninstallDisplayIcon={app}\guji-desktop.exe
-; 覆盖安装时若 guji-desktop.exe 正在运行（GUI 主进程 + yolo-service + worker 子进程，
-; 进程名都叫 guji-desktop.exe），自动关掉它们再覆盖，别再弹「文件被占用」的拦截框。
+UninstallDisplayIcon={app}\gujitools.exe
+; 覆盖安装时若 gujitools.exe 正在运行（GUI 主进程 + yolo-service + worker 子进程，
+; 进程名都叫 gujitools.exe），自动关掉它们再覆盖，别再弹「文件被占用」的拦截框。
 CloseApplications=yes
 RestartApplications=no
 
@@ -58,10 +58,10 @@ Source: "dist\guji\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 
 [Icons]
 ; 开始菜单：GUI 主程序 + 卸载入口
-Name: "{autoprograms}\古籍重製"; Filename: "{app}\guji-desktop.exe"; IconFilename: "{app}\guji-desktop.exe"
+Name: "{autoprograms}\古籍重製"; Filename: "{app}\gujitools.exe"; IconFilename: "{app}\gujitools.exe"
 Name: "{autoprograms}\卸载 古籍重製"; Filename: "{uninstallexe}"
 ; 桌面快捷方式（可选安装，默认不勾选）
-Name: "{autodesktop}\古籍重製"; Filename: "{app}\guji-desktop.exe"; IconFilename: "{app}\guji-desktop.exe"; Tasks: desktopicon
+Name: "{autodesktop}\古籍重製"; Filename: "{app}\gujitools.exe"; IconFilename: "{app}\gujitools.exe"; Tasks: desktopicon
 
 [Tasks]
 Name: desktopicon; Description: "创建桌面快捷方式"; GroupDescription: "附加图标:"; Flags: unchecked
@@ -72,10 +72,13 @@ Name: desktopicon; Description: "创建桌面快捷方式"; GroupDescription: "�
 Type: files; Name: "{autoprograms}\guji古籍工具.lnk"
 Type: files; Name: "{autoprograms}\卸载 guji古籍工具.lnk"
 Type: files; Name: "{autodesktop}\guji古籍工具.lnk"
-; GUI 可执行文件改名过：guji-gui.exe → guji-desktop.exe。
-; 它已经不在 [Files] 的载荷里，Inno 不会替你删，于是旧版升级后
-; {app} 里会永久留着一个旧 EXE，旧快捷方式还照样能启动它（跑的是老版本）。
+; GUI 可执行文件改名过：guji-gui.exe → guji-desktop.exe → gujitools.exe。
+; 它们已经不在 [Files] 的载荷里，Inno 不会替你删，于是旧版升级后
+; {app} 里会永久留着旧 EXE，旧快捷方式还照样能启动它（跑的是老版本）。
 Type: files; Name: "{app}\guji-gui.exe"
+Type: files; Name: "{app}\guji-desktop.exe"
+; 命令行版已移除：旧版安装留下 guji.exe，升级时一并清掉，避免残留旧入口。
+Type: files; Name: "{app}\guji.exe"
 ; ⚠️ 覆盖安装/同版本重装必须先清空 _internal：新旧两版的 PySide6 布局不同
 ; （旧版 Qt6*.dll 在 _internal\PySide6，新版统一在 _internal 根），Inno 只覆盖
 ; 同名文件、不删新载荷里没有的旧文件。残留的旧 Qt 运行库会被优先加载，与新
@@ -96,34 +99,6 @@ const
 
 function SendMessageTimeout(hWnd, Msg, wParam: Integer; lParam: string; fuFlags, uTimeout: Integer; var lpdwResult: Integer): Integer;
   external 'SendMessageTimeoutW@user32.dll stdcall';
-
-function PathContains(const PathValue, Entry: string): Boolean;
-var
-  Remaining, CurrentEntry: string;
-  SeparatorPosition: Integer;
-begin
-  Result := False;
-  Remaining := PathValue;
-  while Remaining <> '' do
-  begin
-    SeparatorPosition := Pos(';', Remaining);
-    if SeparatorPosition = 0 then
-    begin
-      CurrentEntry := Remaining;
-      Remaining := '';
-    end
-    else
-    begin
-      CurrentEntry := Copy(Remaining, 1, SeparatorPosition - 1);
-      Delete(Remaining, 1, SeparatorPosition);
-    end;
-    if CompareText(Trim(CurrentEntry), Entry) = 0 then
-    begin
-      Result := True;
-      Exit;
-    end;
-  end;
-end;
 
 function RemovePathEntry(const PathValue, Entry: string): string;
 var
@@ -208,24 +183,8 @@ begin
   end;
 end;
 
-// 把「实际安装目录」（{app}）加进用户 PATH：命令行的 guji.exe 就在 {app}
-// 里，所以 PATH 条目必须跟着安装目录走，不能写死某个绝对路径。
-procedure AddToUserPath;
-var
-  PathValue: string;
-begin
-  if not RegQueryStringValue(HKCU, UserEnvironmentKey, 'Path', PathValue) then
-    PathValue := '';
-  if not PathContains(PathValue, ExpandConstant('{app}')) then
-  begin
-    if PathValue <> '' then
-      PathValue := PathValue + ';';
-    RegWriteExpandStringValue(HKCU, UserEnvironmentKey, 'Path',
-      PathValue + ExpandConstant('{app}'));
-    NotifyEnvironmentChanged;
-  end;
-end;
-
+// 旧版本曾把安装目录 {app} 注册进用户 PATH（命令行的 guji.exe 曾放在这里）。
+// 命令行版已移除，升级/卸载时把这条也清掉，避免 PATH 指向不存在的目录。
 procedure RemoveFromUserPath;
 var
   PathValue, UpdatedPathValue: string;
@@ -250,8 +209,6 @@ begin
   { 提示要短句多行：MsgBox 不给中文断行，一行太长会横向溢出被截。 }
   { 安装目录不写出来——用户不关心装在哪，只关心怎么用。 }
   Msg := '古籍重製 安装完成！' + #13#10 + #13#10 +
-         '• 命令行：guji 命令已加入当前用户 PATH。' + #13#10 +
-         '  关闭所有终端窗口重新打开后，即可直接运行 guji。' + #13#10 +
          '• 图形界面：已创建「古籍重製」开始菜单项，可直接启动。';
   { 旧目录若还在（没被旧卸载程序带走），提示一句——不代删，避免误删。 }
   { ⚠️ #13#10 不可写成行首：ISPP 会把行首的 # 当成预处理指令报
@@ -270,7 +227,7 @@ begin
   if CurStep = ssPostInstall then
   begin
     RemoveLegacyPathEntries;
-    AddToUserPath;
+    RemoveFromUserPath;
     RefreshEnvironment;
   end;
 end;

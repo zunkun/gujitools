@@ -8,7 +8,7 @@
 3. **补字字体只补字**：宋体-ExtB 这类只有扩展区生僻字的字体**不出现在
    可选列表**，也不能当主字体（它连常用字都没有）；
 4. **生僻字不空白**：主字体缺字形时逐字顺位降级，常用字仍是仿宋；
-5. **参数三层一致**：CLI / 桌面 / guji.yaml 都有 title_font 与
+5. **参数一致**：命令规格与桌面表单都有 title_font 与
    page_number_font（标题与页码各一个），且默认都是"自动"。
 """
 
@@ -127,13 +127,13 @@ def run(ctx) -> None:
        f"常用={chain_rare.name_for(_COMMON_CHAR)} "
        f"生僻={chain_rare.name_for(_RARE_CHAR)}")
 
-    # ---- 6. 参数三层一致：CLI / 桌面 / 模板 ----
+    # ---- 6. 参数一致：命令规格 / 桌面 ----
     from core.command_spec import PRINT_DEFAULTS
 
-    ok("CLI 默认有 title_font 且默认为自动",
+    ok("命令规格默认有 title_font 且默认为自动",
        "title_font" in PRINT_DEFAULTS and PRINT_DEFAULTS["title_font"] is None,
        str(PRINT_DEFAULTS.get("title_font")))
-    ok("CLI 默认有 page_number_font 且默认为自动",
+    ok("命令规格默认有 page_number_font 且默认为自动",
        "page_number_font" in PRINT_DEFAULTS
        and PRINT_DEFAULTS["page_number_font"] is None,
        str(PRINT_DEFAULTS.get("page_number_font")))
@@ -143,27 +143,9 @@ def run(ctx) -> None:
     ok("桌面表单默认含两个字体键",
        {"title_font", "page_number_font"} <= set(DEFAULT_PARAMS),
        f"{sorted(DEFAULT_PARAMS)[:4]}…")
-
-    import yaml
-
-    root = ctx.project_root if hasattr(ctx, "project_root") else None
-    if root is None:
-        root = os.path.dirname(os.path.dirname(os.path.dirname(
-            os.path.abspath(__file__))))
-    template = yaml.safe_load(
-        open(os.path.join(str(root), "static", "guji.yaml"),
-             encoding="utf-8")
-    )
-    print_block = template.get("print", {})
-    ok("模板 print 段显式给出 title_font",
-       "title_font" in print_block, f"{sorted(print_block)[:5]}")
-    ok("模板 print 段显式给出 page_number_font",
-       "page_number_font" in print_block)
-    ok("模板里两个字体默认为空（= 自动）",
-       print_block.get("title_font") is None
-       and print_block.get("page_number_font") is None,
-       f"{print_block.get('title_font')} / "
-       f"{print_block.get('page_number_font')}")
+    ok("桌面字体默认值与命令规格一致（都是自动）",
+       DEFAULT_PARAMS.get("title_font") is None
+       and DEFAULT_PARAMS.get("page_number_font") is None)
 
     # ---- 7. 面板：下拉可选、值可保存、回填不丢 ----
     from desktop.components.panels.print_panel import PrintPanel
@@ -243,7 +225,9 @@ def run(ctx) -> None:
     # 替身命令：只睡 0.3s，证明"起进程→等结束→回填"这条链真的通
     font_scan.scan_command = lambda: (
         [_sys.executable, "-c", "import time; time.sleep(0.3)"], None)
-    fc._load_cached = lambda: ()
+    # ⚠️ 必须返回 None（= 未命中）：返回 () 会被 start_scan 判成"缓存命中"，
+    #    子进程路径根本走不到（is_scanning 恒 False）。
+    fc._load_cached = lambda: None
     try:
         cat = fc.FontCatalog()
         marks: list = []

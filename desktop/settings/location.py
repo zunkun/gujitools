@@ -45,14 +45,15 @@ class MigrationPlan:
 def resolve_data_root(selected) -> Path:
     """把「用户在文件对话框选的目录」换算成**真正的数据根**。
 
-    数据根始终由 ``guji`` 文件夹包裹：选 ``D:\\备份`` ⇒ ``D:\\备份\\guji``；
-    但如果选的目录本身就叫 ``guji``（用户直接选中了那个文件夹），就沿用它，
-    不再套一层 ``guji\\guji``。
+    数据根始终由 ``gujitools`` 文件夹包裹：选 ``D:\\备份`` ⇒
+    ``D:\\备份\\gujitools``；但如果选的目录本身就叫 ``gujitools``（用户直接
+    选中了那个文件夹），就沿用它，不再套一层 ``gujitools\\gujitools``。
+    旧目录名 ``guji`` 也视为数据根本身（兼容老数据，不再套一层）。
     """
     chosen = Path(selected).expanduser().resolve()
-    if chosen.name.lower() == "guji":
+    if chosen.name.lower() in ("gujitools", "guji"):
         return chosen
-    return chosen / "guji"
+    return chosen / "gujitools"
 
 
 def _is_within(path: Path, parent: Path) -> bool:

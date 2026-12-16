@@ -35,7 +35,8 @@ class ImpositionComposeWorker(QObject):
     #: 数数：一页写盘失败就永远数不到，进度会停在中间让人以为卡住。
     page_progress = Signal(int, int)
 
-    def __init__(self, doc: dict, out_dir, suffix_for=None, only=None):
+    def __init__(self, doc: dict, out_dir, suffix_for=None, only=None,
+                 background=None):
         """doc 为拼版文档；out_dir 为目标目录（stages/imposition）。
 
         ``suffix_for``：可选 ``(page) -> ".png" | ".jpg"``——**成品后缀随该页源图
@@ -46,12 +47,16 @@ class ImpositionComposeWorker(QObject):
         2026-10-18：「只存储当前拼版的图片页」——版面只动了一页时不该把整本
         重写一遍（一页要开两张原图 + 缩放 + 旋转 + alpha + 编码，几十页就是
         好几秒，而用户盯着的是刚改的那一页）。
+
+        ``background``：成品画布底色；``None`` = 白底（2026-12-16 用户：拼版
+        成品不再透明，写盘用白底；页面操作仍看得到底下那张图的透明叠加效果）。
         """
         super().__init__()
         self.doc = doc
         self.out_dir = out_dir
         self.suffix_for = suffix_for
         self.only = None if only is None else list(only)
+        self.background = background
         self._cancelled = False
 
     def cancel(self) -> None:
@@ -81,10 +86,14 @@ class ImpositionComposeWorker(QObject):
     def run(self) -> None:
         """合成给定的拼版页；失败只报 failed，由宿主提示并落日志。"""
         try:
-            from desktop.services.imposition import compose_doc
+            from desktop.services.imposition import WHITE_BACKGROUND, compose_doc
 
             written = compose_doc(
                 self.doc, self.out_dir, suffix_for=self.suffix_for,
+                background=(
+                    WHITE_BACKGROUND if self.background is None
+                    else self.background
+                ),
                 only=self.only, should_stop=lambda: self._cancelled,
                 on_written=self._on_page_written,
                 report=self._on_progress,
@@ -111,9 +120,9 @@ class ImpositionPagePreviewWorker(QObject):
         右键空白处「编辑图片」用：编辑器要的是与落盘成品同一分辨率的图）。
 
         ``background``：合成画布底色（RGBA 四元组），语义与
-        ``services.imposition.compose_page`` 一致；**None = 透明底**（任务
-        流程默认）。独立拼图页传白底（``WHITE_BACKGROUND``）——它的成品
-        导出是白底 PNG，预览/编辑基底必须与导出口径一致（所见即所得）。
+        ``services.imposition.compose_page`` 一致；**None = 白底**（2026-12-16
+        起任务流程默认，成品不透明）。独立拼图页/任务流程预览也传白底——
+        与落盘成品口径一致（所见即所得）；透明底仅保留给低层兼容。
         """
         super().__init__()
         self.page = page

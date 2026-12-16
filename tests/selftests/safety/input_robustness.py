@@ -161,26 +161,10 @@ def run(ctx) -> None:
     ok("cropremove 显式要 jpg 时才写 JPEG（默认仍是 PNG）",
        'format="JPEG"' in remove_code and 'format="PNG"' in remove_code)
 
-    # ---- G13：--no-quick 能关掉配置里的 quick ----
-    main_code = code_of("cli/__main__.py")
-    ok("布尔过滤给 store_false 开关留了例外", "_EXPLICIT_FALSE_KEYS" in main_code)
-    ok("该例外登记了 quick", re.search(r'_EXPLICIT_FALSE_KEYS\s*=\s*\{\s*"quick"', main_code) is not None)
-    # 护栏盯着"新增 store_false 开关必须登记"
-    store_false_dests = set(
-        re.findall(r'action="store_false"[^)]*?dest="(\w+)"', (repo / "cli" / "cli_args.py").read_text(encoding="utf-8"), re.S)
-    )
-    _false_keys = re.search(r"_EXPLICIT_FALSE_KEYS\s*=\s*\{([^}]*)\}", main_code)
-    assert _false_keys is not None
-    registered = set(re.findall(r'"(\w+)"', _false_keys.group(1)))
-    ok("每个 store_false 开关都登记在例外集合里（不会悄悄失效）",
-       store_false_dests <= registered,
-       f"未登记={sorted(store_false_dests - registered)}")
-
-    # ---- G14：拼错的参数要报错（不是警告后继续）----
-    args_code = code_of("cli/cli_args.py")
-    ok("未知参数不再'警告后继续'",
-       "警告：忽略未定义参数" not in args_code and "无法识别的参数" in args_code)
-    ok("未知参数会给出拼写候选", "_closest_flag" in args_code)
+    # ---- G13 / G14：CLI 参数解析相关守卫已随 CLI 入口移除 ----
+    ok("CLI 入口已移除（cli.py / cli/ 不存在）",
+       not (repo / "cli.py").exists() and not (repo / "cli").exists(),
+       "CLI 入口仍存在")
 
     # ---- G15 / parse_pages ----
     from utils.pdf_extract import calculate_zoom, parse_pages

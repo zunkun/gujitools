@@ -7,8 +7,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from desktop.services.imposition import (
-    apply_editor_layout, page_label, page_source_stems, product_path,
-    refresh_rects_for_edited_source,
+    WHITE_BACKGROUND, apply_editor_layout, page_label, page_source_stems,
+    product_path, refresh_rects_for_edited_source,
 )
 
 if TYPE_CHECKING:
@@ -125,7 +125,9 @@ class PreviewMixin(ImpositionLayoutHost):
                 locate_path = first.parent
         return ZoomTarget(
             render=lambda edge,
-            page={"items": items}: ImpositionPagePreviewWorker(page, edge),
+            page={"items": items}: ImpositionPagePreviewWorker(
+                page, edge, background=WHITE_BACKGROUND
+            ),
             note=f"{page_label(page_index)} 左右组合（左「{left}」+ 右「{right}」）",
             stem=f"imposition-{page_index + 1:02d}",
             count=1,

@@ -85,6 +85,16 @@ def _load_image(idx, path, max_w_px=0, max_h_px=0):
         #    侥幸没炸，但不能靠运气。
         if img.mode in ("P", "PA") and "transparency" in img.info:
             img = img.convert("RGBA")
+        elif img.mode == "P":
+            # 白底拼版成品（2026-12-16 起）是 P 无 tRNS 调色板（黑白两色 1 位）。
+            # fpdf 把 P 当 8bit Indexed 压，且下面灰度/二值/降采样都只认 L/RGB；
+            # 按调色板先转 L（灰度调色板）或 RGB，既走二值降采样又不丢色。
+            palette = img.getpalette() or []
+            is_gray_palette = bool(palette) and all(
+                palette[i] == palette[i + 1] == palette[i + 2]
+                for i in range(0, len(palette) - 2, 3)
+            )
+            img = img.convert("L" if is_gray_palette else "RGB")
         img = _flatten_alpha(img)
         # ⚠️ 灰度转 L（2026-10-24，用户报「生成 PDF 慢」实测）：
         #    fpdf 对每页做 FlateDecode 时是**串行** zlib 压缩，耗时与像素

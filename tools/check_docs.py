@@ -18,7 +18,6 @@ from __future__ import annotations
 import re
 import sys
 
-print(1234)
 from pathlib import Path
 
 #: 项目根目录（本文件位于 <root>/tools/）。

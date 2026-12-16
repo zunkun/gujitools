@@ -115,9 +115,9 @@ def run(ctx) -> None:
     ok("docs/guide/user-guide.md 存在",
        (guide_dir / "user-guide.md").exists(),
        "用户操作手册缺失")
-    ok("docs/guide/cli.md 存在",
-       (guide_dir / "cli.md").exists(),
-       "命令行说明缺失")
+    ok("docs/guide/cli.md 已移除（CLI 不再提供）",
+       not (guide_dir / "cli.md").exists(),
+       "命令行说明 cli.md 仍存在")
     # ⚠️ 期望数**按源文档推导**，不写死张数、也不假定存在 ``screenshots/guide/``
     #    子目录（此前两条都写死/写错，截图一增、目录一挪，护栏就假红——Pages
     #    发布产物也按同一个口径检查，见 tools/build_manual_site.py）。
@@ -158,7 +158,7 @@ def run(ctx) -> None:
                 third_party.add(alias.name.split(".")[0])
         elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
             third_party.add(node.module.split(".")[0])
-    local_roots = {"desktop", "utils", "core", "cli", "functions", "config", "tests"}
+    local_roots = {"desktop", "utils", "core", "functions", "config", "tests"}
     third_party -= local_roots
     third_party -= set(sys.stdlib_module_names)
     # 编辑器/类型检查用的条件导入不算运行时依赖
@@ -188,10 +188,10 @@ def run(ctx) -> None:
     spec = root / "guji.spec"
     spec_src = spec.read_text(encoding="utf-8") if spec.exists() else ""
     ok("guji.spec 存在", spec.exists(), str(spec))
-    ok("gui_datas 不再打包 docs/guide（手册改由 Pages 发布）",
+    ok("datas 不再打包 docs/guide（手册改由 Pages 发布）",
        "('docs/guide', 'docs/guide')" not in spec_src,
        "spec 仍在打包 docs/guide —— 安装包会白带截图")
-    ok("gui_datas 收 desktop/static（图标等静态资源）",
+    ok("datas 收 desktop/static（图标等静态资源）",
        "('desktop/static', 'desktop/static')" in spec_src)
     # 只看代码行：注释里会解释"为什么不再收集 markdown"，别把注释当代码
     spec_code = "\n".join(
@@ -202,15 +202,10 @@ def run(ctx) -> None:
        and "collect_submodules('markdown')" not in spec_code,
        "spec 仍在收集 markdown")
 
-    pre_gui_datas = spec_src.split("gui_datas =")[0]
-    # 只数元组条目（以 ( 开头且含 'docs/guide'），不要把注释也统计进来
-    cli_docs_guide = sum(
-        1 for ln in pre_gui_datas.splitlines()
-        if ln.lstrip().startswith("(") and "'docs/guide'" in ln
-    )
-    ok("CLI datas 从来没有 docs/guide（避免给 CLI 重复打资源）",
-       cli_docs_guide == 0,
-       f"CLI datas 多带了 {cli_docs_guide} 条 docs/guide")
+    ok("spec 不再产出 CLI 可执行文件（仅 GUI）",
+       "a_cli" not in spec_src and "exe_cli" not in spec_src
+       and "cli.py" not in spec_src,
+       "spec 仍包含 CLI Analysis/EXE")
 
     build_src = (root / "build.py").read_text(encoding="utf-8")
     ok("build.py 不再预生成/打包 manual.html",
@@ -263,8 +258,8 @@ def run(ctx) -> None:
         return
 
     ok("help_dialog 可导入", True, "")
-    ok("MANUAL_ENTRIES 至少包含 gui + cli",
-       len(MANUAL_ENTRIES) >= 2,
+    ok("MANUAL_ENTRIES 仅含桌面端手册（CLI 手册已移除）",
+       [key for key, _label, _file in MANUAL_ENTRIES] == ["gui"],
        f"entries={MANUAL_ENTRIES}")
     ok("默认条目为 gui（桌面端操作）",
        MANUAL_ENTRIES[0][0] == "gui",
@@ -292,8 +287,8 @@ def run(ctx) -> None:
     # 原始 markdown 文本（用户两轮反馈的核心症状），护栏却一路绿灯。
     ok("产物含 user-guide.md 的标题「用户操作手册」",
        "用户操作手册" in html, "")
-    ok("产物含 cli.md 的标题「CLI 使用说明」",
-       "CLI 使用说明" in html, "")
+    ok("产物不再含 CLI 使用说明",
+       "CLI 使用说明" not in html and 'id="tab-cli"' not in html, "")
 
     # ⚠️ 这条是上一轮漏掉的硬断言：markdown 真的转了，原始符号必须消失
     # 注意：必须**剥掉代码块**再查，否则 ``# 操作指南配图`` 之类的 shell 注释
@@ -303,11 +298,6 @@ def run(ctx) -> None:
     )
     assert _gui_match is not None
     gui_section = _gui_match.group(1)
-    _cli_match = re.search(
-        r'id="tab-cli"[^>]*>(.*?)</section>', html, re.S
-    )
-    assert _cli_match is not None
-    cli_section = _cli_match.group(1)
 
     def _strip_code_blocks(s: str) -> str:
         # 围栏代码块 ```...```（可能是 <pre><code>...</code></pre> 或裸转义）
@@ -315,7 +305,6 @@ def run(ctx) -> None:
         return s
 
     gui_visible = _strip_code_blocks(gui_section)
-    cli_visible = _strip_code_blocks(cli_section)
 
     ok("gui 段落不含原始 '# ' 标题符号（markdown 真的转了）",
        not re.search(r'(?<!sub)# [^\s#]', gui_visible),
@@ -332,23 +321,16 @@ def run(ctx) -> None:
     ok("gui 段落含真实 <h1>",
        re.search(r'<h1[^>]*>[^<]*用户操作手册', gui_section) is not None,
        "<h1> 缺失")
-    # cli 段落同样不能被兜底（两份手册共用同一条转换路径，但历史上
-    # 出现过「只有一份用了真解析」的偏差，所以两边都查）
-    ok("cli 段落不含 '**...**' 加粗原文（markdown 真的转了）",
-       "**" not in cli_visible,
-       "fallback 兜底被触发")
-    ok("cli 段落不含 <pre>{escaped}</pre> 兜底模板字面量",
-       "{escaped}" not in cli_section,
-       "fallback 模板未替换")
-    ok("cli 段落含真实 <h1>",
-       re.search(r'<h1[^>]*>[^<]*CLI 使用', cli_section) is not None,
-       "<h1> 缺失")
 
     # ---- 6. GFM 能力：表格与围栏代码块 ----
     ok("表格已渲染（含 <table>）", "<table" in html, "")
-    ok("围栏代码块已渲染（含 <pre>）", "<pre" in html, "")
+    # 用户手册正文不再含 shell 代码块（CLI 章节已移除）；用合成 markdown 验机制
+    from desktop.ui.help_dialog import _md_to_fragment as _mdf_block
 
-    # ---- 7. 源文档引用的截图必须都被引用（张数按 md 推导：cli.md 没有图）----
+    ok("围栏代码块扩展生效（机制断言，含 <pre>）",
+       "<pre" in _mdf_block("```\ncode\n```"), "")
+
+    # ---- 7. 源文档引用的截图必须都被引用（张数按 md 推导）----
     img_count = len(re.findall(r"<img ", html))
     ok("源文档引用的截图都被引用（张数按 md 推导，不写死）",
        img_count == len(shot_paths),
@@ -401,25 +383,21 @@ def run(ctx) -> None:
 
     # ---- 9. 分段开关与互链改写 ----
     ok("分段开关含 gui 标签", 'data-tab="gui"' in html, "")
-    ok("分段开关含 cli 标签", 'data-tab="cli"' in html, "")
+    ok("分段开关不含已移除的 cli 标签", 'data-tab="cli"' not in html, "")
     ok("默认激活 gui 标签页",
        'class="tab active" data-tab="gui"' in html, "")
     # ⚠️ 互链改写要**测机制**，不能测「当前文档里恰好有这个链接」：
-    # user-guide.md 曾被整篇重写、[cli.md](cli.md) 那行被顺手删掉，护栏立刻红了
-    # 但代码一点没坏——那是内容变动，不是回归。改成拿一段合成 markdown 喂
-    # _md_to_fragment，直接断言改写规则生效。
+    # 改成拿一段合成 markdown 喂 _md_to_fragment，直接断言改写规则生效。
     from desktop.ui.help_dialog import _md_to_fragment
 
-    probe = _md_to_fragment("[命令行说明](cli.md)")
-    ok("_md_to_fragment 把 cli.md 改写成 #tab-cli（机制断言）",
-       'href="#tab-cli"' in probe,
+    probe = _md_to_fragment("[用户操作手册](user-guide.md)")
+    ok("_md_to_fragment 把手册内文件链接改写为 #tab-<key>（机制断言）",
+       'href="#tab-gui"' in probe,
        f"实际={probe!r}")
     ok("_md_to_fragment 不再输出指向 .md 的链接（浏览器会当纯文本）",
-       'href="cli.md"' not in probe,
+       'href="user-guide.md"' not in probe,
        f"实际={probe!r}")
     # 产物层面只做负向兜底：手册**彼此之间**的互链不许留 .md 形式
-    # （指向 ../functions/*.md 的跨目录链接不在本手册体系内，不算违规——
-    # 它是给 `guji help` 用的另一套文档，不在 MANUAL_ENTRIES 里）
     manual_md = {filename for _k, _l, filename in MANUAL_ENTRIES}
     stray = [
         h for h in re.findall(r'href="([^"]*\.md)"', html)
@@ -445,10 +423,10 @@ def run(ctx) -> None:
        path_a != path_b and path_a.exists() and path_b.exists(),
        f"{path_a.name} vs {path_b.name}")
 
-    # ---- 12. 指定 entry 时激活对应标签页 ----
-    html_cli = generate_manual_html("cli").read_text(encoding="utf-8")
-    ok("entry='cli' 时激活 cli 标签页",
-       'class="tab active" data-tab="cli"' in html_cli,
+    # ---- 12. 显式指定 entry 时激活对应标签页 ----
+    html_gui = generate_manual_html("gui").read_text(encoding="utf-8")
+    ok("entry='gui' 时激活 gui 标签页",
+       'class="tab active" data-tab="gui"' in html_gui,
        "默认标签页没跟着 entry 走")
 
     # ---- 13. ⚠️ 打开方式：交给系统的必须是**原生路径**，不是 file:// URI ----
@@ -544,8 +522,8 @@ def run(ctx) -> None:
     ok("Pages 手册没有任何外部图片引用",
        'src="file:' not in static_html and "src=\"screenshots/" not in static_html)
     ok("Pages 手册没有引用 md 文档（线上只有单页 HTML）",
-       'href="cli.md"' not in static_html
-       and 'href="user-guide.md"' not in static_html)
+       'href="user-guide.md"' not in static_html
+       and 'href="cli.md"' not in static_html)
     ok("内联图片是真 PNG（base64 解码后校验文件头）",
        all(base64.b64decode(s.split(",", 1)[1]).startswith(b"\x89PNG")
            for s in static_srcs),
@@ -616,14 +594,14 @@ def run(ctx) -> None:
 
     # 外链必须新标签打开（浏览器里把手册页顶掉会很烦）；手册之间的互链走页内跳转
     fragment = hd._md_to_fragment(
-        "[外部站点](https://example.com/doc)\n\n[命令行手册](cli.md)\n"
+        "[外部站点](https://example.com/doc)\n\n[用户手册](user-guide.md)\n"
     )
     ok("外链带上 target=_blank（不在当前页打开）",
        'href="https://example.com/doc"' in fragment
        and 'target="_blank"' in fragment,
        fragment[:160])
     ok("手册互链改写成页内 tab 跳转（浏览器打开 .md 只会显示纯文本）",
-       'href="#tab-cli"' in fragment, fragment[:160])
+       'href="#tab-gui"' in fragment, fragment[:160])
 
     # ---- 17. 右栏版式：宽度、引导线、二级标记（都因"太窄/层级弱"返工过）----
     css = hd._css()

@@ -423,7 +423,7 @@ def _file_version(path: Path) -> str:
 def locate_qt6gui_dll() -> Path | None:
     """找**本进程将会加载**的 Qt6Gui.dll（不导入 PySide6）。
 
-    打包环境（PyInstaller ``sys._MEIPASS`` / Nuitka）优先查产物目录；
+    打包环境（PyInstaller ``sys._MEIPASS``）优先查产物目录；
     源码运行按 ``PySide6`` 包位置查 ``site-packages``。
     """
     base = getattr(sys, "_MEIPASS", None)

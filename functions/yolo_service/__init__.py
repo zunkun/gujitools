@@ -1,19 +1,14 @@
 # -*- coding: utf-8 -*-
 """常驻 YOLO 服务：**desktop 侧**多次检测共用同一份已加载的模型。
 
-## 归属：只属于 desktop，CLI 不用
-
-原则（用户定）：**cli 与 desktop 是两套系统，内存不互通**。
+## 归属：桌面端共用
 
 - **desktop**：GUI 每点一次「检测」都是新的 worker 子进程，进程一退模型就没了，
   下一次又从头付一遍——所以模型放进这里这个常驻进程，desktop 的多次执行共用。
   **常驻不退出**（用户 2026-10-13 口径："yolo 加载到内存全局，会只加载一次，
   不要释放"——约 350MB 换每一轮会话都零加载等待，且跨 app 重启仍命中）。
   `desktop.py` 会把 ``GUJI_YOLO_SERVICE`` 置 ``1`` 并传给它派生的全部 worker。
-- **CLI**：一次性任务，模型在本进程内加载、进程退出即释放，**不占常驻内存**。
-  `cli.py` 显式把 ``GUJI_YOLO_SERVICE`` 置 ``0``，因此 CLI 的 crop/detect/cropremove
-  完全不经过本模块（直接走 `functions.detect.detect_page_boxes` 的进程内路径），
-  行为与本模块引入之前完全一致。
+  独立任务页 / 脚本路径仍可在未启用服务时走本进程内单例回落。
 
 ## 为什么需要它
 
@@ -184,7 +179,7 @@ def _try_connect(port: int, fp: str):
 def _service_command():
     """拉起服务的命令行。
 
-    frozen 走 `--yolo-service` 开关（两个入口都认，见 cli.py / desktop.py）；
+    frozen 走 `--yolo-service` 开关（见 desktop.py / desktop/entry.py）；
     源码模式走 `-m`，工作目录设成项目根以保证 `functions` 能导入。
     """
     if getattr(sys, "frozen", False):

@@ -22,9 +22,9 @@ def page_product_suffix(page: dict) -> str:
     用户 2026-10-17：「图片拼版，输入图片是 png，就输出 png，输入是 jpg，
     输出也是 jpg」。
 
-    ⚠️ 一页可能混着两种源图 ⇒ **任一张不是 jpg/jpeg 就出 png**：只有 png 带
-    alpha，而 jpg 成品必须白底压平（见 :func:`_save_page_atomic`），会把上游
-    「去底色」产物的透明底**抹掉**。宁可体积大一点，也不悄悄丢透明。
+    ⚠️ 一页可能混着两种源图 ⇒ **任一张不是 jpg/jpeg 就出 png**：2026-12-16 起
+    成品统一写白底不透明，但后缀仍按用户口径随源图（jpg 源图才出 jpg；png 无损
+    且能保住后续手工编辑的透明底形态）。
     """
     for item in page.get("items") or []:
         if not isinstance(item, dict):

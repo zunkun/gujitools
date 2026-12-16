@@ -14,7 +14,7 @@ from .paths import MANUAL_ENTRIES
 def _md_extensions() -> list:
     """构造 GFM 扩展实例列表。
 
-    - ``tables``      表格（cli.md 有 93 行表格，缺这条会退化成纯文本管道符）
+    - ``tables``      表格（用户手册有大量参数表，缺这条会退化成纯文本管道符）
     - ``fenced_code`` ``` 围栏代码块
     - ``sane_lists``  修掉原生 markdown 对「有序/无序列表相邻」的误判
 
@@ -37,7 +37,7 @@ def _md_to_fragment(md_text: str) -> str:
 
     改写规则：
 
-    - ``href="cli.md"`` 之类指向另一份手册的链接 → ``#tab-<key>``，
+    - 指向另一份手册（``MANUAL_ENTRIES`` 里的文件）的链接 → ``#tab-<key>``，
       交给页面 JS 切成对应标签页（浏览器直接打开 .md 只会显示纯文本）；
     - ``http(s)`` 外链补 ``target="_blank"``，别把手册页顶掉。
 

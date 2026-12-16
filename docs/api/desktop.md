@@ -4,7 +4,7 @@
 
 桌面端：GUI 主进程、worker 子进程、存储、界面系统
 
-覆盖 377 个模块、327 个公开类、1664 个公开函数/方法（生成于 2026-12-16）。
+覆盖 377 个模块、327 个公开类、1666 个公开函数/方法（生成于 2026-12-16）。
 
 > 生成命令：`python tools/gen_api_docs.py`。签名与说明均直接取自源码，表格中标注 _—_ 表示该符号尚未编写 docstring。
 
@@ -359,7 +359,7 @@
 | [`desktop.ui.widgets.indicators`](#desktopuiwidgetsindicators) | 4 | 27 |
 | [`desktop.ui.widgets.text`](#desktopuiwidgetstext) | 1 | 6 |
 | [`desktop.ui.window_size`](#desktopuiwindow_size) | 0 | 3 |
-| [`desktop.utils.files`](#desktoputilsfiles) | 0 | 33 |
+| [`desktop.utils.files`](#desktoputilsfiles) | 0 | 35 |
 | [`desktop.utils.icon`](#desktoputilsicon) | 0 | 3 |
 | [`desktop.utils.image_rotate`](#desktoputilsimage_rotate) | 0 | 1 |
 | [`desktop.utils.image_scaling`](#desktoputilsimage_scaling) | 0 | 1 |
@@ -3394,10 +3394,10 @@ print 专用的解析/序列化纯函数，并把 ``DEFAULT_PARAMS`` 重新导�
 
 解析边距简写：1/2/3/4 值（CSS 简写）→ [上,右,下,左]；空→None。
 
-⚠️ 必须与 CLI 的 ``normalize_margin``（utils.margin_utils）同口径
+⚠️ 必须与 ``utils.margin_utils.normalize_margin`` 同口径
 （2026-09-26 审计 #13）：三值「上,左右,下」是合法写法（spec 的
 title_margins 报错文案也明说 1/2/3/4），原先这里拒绝三值、同样的值
-写进 guji.yaml 却能跑——GUI 比命令行更严，没有道理。
+走参数容器却能跑——表单比校验器更严，没有道理。
 
 ⚠️ **允许负值**（用户 2026-11-21：「设 0 还不合适，可以继续往负值设」）：
 负边距 = 图片顶出纸边、超出部分被裁掉。区间与校验器同一份常量
@@ -6557,7 +6557,7 @@ worker 迟到时会被丢弃，否则**旧书的页会画进新书的缩略图�
 清单是真实图片，但左侧缩略图走 ``cache_dir`` 下的**缓存小图**。
 
 用户 2026-10-03：所有独立任务左侧都显示缩略图，且统一缓存在
-``~/Documents/guji/singletask``。清单本身**仍然是真实图片路径**——
+``~/Documents/gujitools/singletask``。清单本身**仍然是真实图片路径**——
 右侧大图、检测框按 ``Path(path).stem`` 取键、放大弹窗的编辑回写，
 全都指着真实文件；缓存只喂缩略图条。
 
@@ -7453,7 +7453,7 @@ thumb_provider: (path_text) -> Path | dict | None，可选的小图来源。
 告诉本控件哪些图已有缓存小图（``真实图路径 → 缓存路径``）。
 
 用户 2026-10-03：所有独立任务左栏都显示缩略图，且统一缓存在
-``~/Documents/guji/singletask``。这里**只换缩略图来源**、不动条目与
+``~/Documents/gujitools/singletask``。这里**只换缩略图来源**、不动条目与
 大图——所以宿主渲好一张就能立刻刷那一条（``refresh_page``），
 不必重建整个缩略图条。
 
@@ -7786,8 +7786,7 @@ gujitools 桌面端入口的路由实现体（GUI / worker / 扫描子进程）�
 
 ⚠️ 从顶层 ``desktop.py`` 迁入：``desktop.py`` 与 ``desktop/`` 包同名，Python 解析
 ``import desktop`` 永远得到**常规包**，所以 desktop.py 的 main() 在打包后无法被
-其它编译模块按名导入。Nuitka 打包的统一入口（``nuitka_entry.py``）因此改从
-``desktop.entry`` 导入；``desktop.py`` 保留为薄壳，源码运行（``python desktop.py``
+其它编译模块按名导入。``desktop.py`` 保留为薄壳，源码运行（``python desktop.py``
 或 ``hupper -m desktop``）行为不变。
 
 ### 模块函数
@@ -8336,7 +8335,7 @@ qfluentwidgets 的 ``TextEdit``（与详情页同款），只有 ``append``。
 **左栏是「缩略图条 + 右侧大图」一种形态走到底**（用户 2026-10-03）：
 
 - **未提取**：选完 PDF 立刻把每页渲成缩略图（缓存在
-  ``~/Documents/guji/singletask/图片提取/thumbnails/<书>/``），左栏按「第 N 页」
+  ``~/Documents/gujitools/singletask/extract/thumbnails/<书>/``），左栏按「第 N 页」
   列出，点哪页右侧就按需渲那一页的**高清**大图；
 - **提取完成**：清单换成输出目录里的**提取出的图片**，直接看结果。
 
@@ -8438,7 +8437,7 @@ qfluentwidgets 的 ``TextEdit``（与详情页同款），只有 ``append``。
 **独立**：不依赖任务目录、不依赖 ``TaskDetailPage`` 的拼版控制器。用户选了
 一批图片作为「源清单」，模块自己维护一份 ``doc``（内存 + 可导出），
 点「导出成品」把每页合成为**白底** PNG（2026-10-13 用户：singletask 导出的
-就是交付物，不要透明底；任务流程的 ``stages/imposition`` 仍默认透明底）。
+就是交付物；2026-12-16 起任务流程的 ``stages/imposition`` 也统一写白底）。
 
 **与去底色独立页的衔接**（2026-10-13 用户）：源图来自带
 ``guji_singletask_rembg`` 标记的导出目录时（``services.rembg_export``），
@@ -11830,14 +11829,15 @@ PDF 侧 ``functions/print._load_image`` 压平到白纸；编辑器/预览按 RG
 二值阈值化（源图 alpha 本来就只有 0/255），没有透明通道的源图不裁透明边、
 也不走 alpha 合成（直接 ``paste``）。输出与逐步全做**逐像素一致**。
 
-⚠️ 去底色源图（P + tRNS 的纯黑二值墨）走**单通道 alpha** 快速路径
-（:func:`_compose_alpha_canvas`，2026-12-16 提速）：输出与旧 RGBA 路径
-逐像素一致，只是不再让 4 通道整幅缩放/旋转/合成。
+⚠️ 去底色源图（P + tRNS 的纯黑二值墨）走**单通道墨蒙版**快速路径
+（:func:`_compose_alpha_canvas`，2026-12-16 提速）：透明底/白底都与旧 RGBA
+路径逐像素一致，只是不再让 4 通道整幅缩放/旋转/合成。
 
 参数:
     page: 版面页字典（``normalize_page`` 过的口径）。
     background: 画布底色 RGBA 四元组；透明底 :data:`TRANSPARENT_BACKGROUND`
-        （默认）或白底 :data:`WHITE_BACKGROUND`。
+        （默认，低层兼容）或白底 :data:`WHITE_BACKGROUND`（任务流程/独立
+        导出成品现在都用它，2026-12-16 用户：写盘白底）。
 
 #### `flatten_onto_background(source, target, background=WHITE_BACKGROUND) -> None`
 
@@ -11898,9 +11898,9 @@ PDF 侧 ``functions/print._load_image`` 压平到白纸；编辑器/预览按 RG
 可能重入本模块的事（例如再调一次 ``compose_doc`` 会死锁）。
 
 ``background``：成品页画布底色，语义与 :func:`compose_page` 一致——
-默认透明底（任务流程：PDF 侧压平白纸、编辑器要透明）；独立拼图页
-「导出成品」显式传 :data:`WHITE_BACKGROUND`（2026-10-13 用户：singletask
-导出的 PNG 就是交付物，不要透明底）。
+默认透明底（低层兼容：PDF 侧压平白纸）；独立拼图页「导出成品」显式传
+:data:`WHITE_BACKGROUND`，2026-12-16 起任务流程 `ImpositionComposeWorker`
+也显式传白底（成品不再透明）。
 
 ``on_written``（可选）：``(index, page) -> None``，**每成功写出一页就调一次**。
 任务流程拿它把该页的内容签名立刻记进侧车文件：整轮若被关程序/崩溃打断，
@@ -11975,9 +11975,9 @@ PDF 侧 ``functions/print._load_image`` 压平到白纸；编辑器/预览按 RG
 用户 2026-10-17：「图片拼版，输入图片是 png，就输出 png，输入是 jpg，
 输出也是 jpg」。
 
-⚠️ 一页可能混着两种源图 ⇒ **任一张不是 jpg/jpeg 就出 png**：只有 png 带
-alpha，而 jpg 成品必须白底压平（见 :func:`_save_page_atomic`），会把上游
-「去底色」产物的透明底**抹掉**。宁可体积大一点，也不悄悄丢透明。
+⚠️ 一页可能混着两种源图 ⇒ **任一张不是 jpg/jpeg 就出 png**：2026-12-16 起
+成品统一写白底不透明，但后缀仍按用户口径随源图（jpg 源图才出 jpg；png 无损
+且能保住后续手工编辑的透明底形态）。
 
 #### `is_product_file(candidate: Path | str) -> bool`
 
@@ -12952,7 +12952,7 @@ done/total 为 0、completed 为 False）。执行过哪怕失败/中断都算�
 ``config/config.json``——那是**相对当前工作目录**的路径，开发期会把文件写进
 仓库根、打包后可能落到安装目录（只读）。所以这里用 ``qconfig.load(file, cfg)``
 把它指到数据根目录（``<数据根>/config.json``，与 ``tasks/`` 同级；默认根是
-``~/Documents/guji``，可在设置页改），
+``~/Documents/gujitools``，可在设置页改），
 与其它状态文件放在一起。
 
 ⚠️ **``qconfig.load`` 全程序只调一次**：它把全局 ``qconfig`` 的存取/落盘
@@ -13043,9 +13043,10 @@ done/total 为 0、completed 为 False）。执行过哪怕失败/中断都算�
 
 把「用户在文件对话框选的目录」换算成**真正的数据根**。
 
-数据根始终由 ``guji`` 文件夹包裹：选 ``D:\备份`` ⇒ ``D:\备份\guji``；
-但如果选的目录本身就叫 ``guji``（用户直接选中了那个文件夹），就沿用它，
-不再套一层 ``guji\guji``。
+数据根始终由 ``gujitools`` 文件夹包裹：选 ``D:\备份`` ⇒
+``D:\备份\gujitools``；但如果选的目录本身就叫 ``gujitools``（用户直接
+选中了那个文件夹），就沿用它，不再套一层 ``gujitools\gujitools``。
+旧目录名 ``guji`` 也视为数据根本身（兼容老数据，不再套一层）。
 
 #### `plan_migration(source, destination) -> MigrationPlan`
 
@@ -13101,16 +13102,16 @@ done/total 为 0、completed 为 False）。执行过哪怕失败/中断都算�
 | 方法 | 说明 |
 | --- | --- |
 | `__init__(parent=None)` | 建页头 + 设置卡片组（配置项绑在卡片上，本页不另存值）。 |
-| `change_storage_location() -> None` | 选上级目录（自动补 ``guji``）→ 问是否迁移 → 切换 → 重启。 |
+| `change_storage_location() -> None` | 选上级目录（自动补 ``gujitools``）→ 问是否迁移 → 切换 → 重启。 |
 
 ##### `change_storage_location() -> None`
 
-选上级目录（自动补 ``guji``）→ 问是否迁移 → 切换 → 重启。
+选上级目录（自动补 ``gujitools``）→ 问是否迁移 → 切换 → 重启。
 
-用户 2026-11-03：「设置增加存储位置选项，默认 ~/Documents/guji，
+用户 2026-11-03：「设置增加存储位置选项，默认 ~/Documents/gujitools，
 可以更改；选择新目录询问是否将旧数据迁移到新目录，并告知不迁移会
 丢失数据，同意迁移则迁移数据」；同日追加「迁移到某个位置后，还是
-需要 guji 目录包裹」。
+需要 gujitools 目录包裹」。
 
 ---
 
@@ -13436,11 +13437,11 @@ PDF 已经建过任务时再建第二个，多半是误操作，不该因为"快
 
 desktop 单例守卫：**同一个构建**同时只允许一个 GUI 实例。
 
-用户原则：开发版（源码 / hupper 启动）与正式版（安装的 guji-desktop.exe）是
+用户原则：开发版（源码 / hupper 启动）与正式版（安装的 gujitools.exe）是
 两个不同的程序，**可以同时存在**——所以守卫按「构建身份」区分：
 
 - 同一个构建第二次启动 → 检测到已有实例，把**那个**窗口带到前台、自己退出；
-- 两个构建各跑各的，互不阻拦（即便它们共用 `~/Documents/guji` 数据区）。
+- 两个构建各跑各的，互不阻拦（即便它们共用同一个数据区）。
 
 实现分两层：
 
@@ -16618,7 +16619,7 @@ drafts/imposition.json（图片拼版的选择态 + 逐页版面）与 ui.json
 
 初始化数据根。
 
-root 省略时默认用 guji_data_dir()（默认 ~/Documents/guji，可在设置页
+root 省略时默认用 guji_data_dir()（默认 ~/Documents/gujitools，可在设置页
 改）；传入自定义 root 主要用于测试隔离。构造时只确保 tasks/ 存在——
 存储一直是纯 JSON 文件，没有旧数据（SQLite）需要迁移。
 
@@ -19981,6 +19982,8 @@ qfluent 的 ``enableTransparentBackground()`` 帮不上忙——它必须在
 | PRODUCING_MARKER | `".producing"` |
 | DATA_LOCATION_FILENAME | `"location.json"` |
 | DATA_LOCATION_FILE_ENV | `"GUJI_LOCATION_FILE"` |
+| DEFAULT_DATA_DIR_NAME | `"gujitools"` |
+| LEGACY_DATA_DIR_NAME | `"guji"` |
 | SINGLETASK_DIRNAME | `"singletask"` |
 | _SAFE_CHARS | `"<>:"/\\\|?*"` |
 | SINGLETASK_YOLO_EXPORT_NAME | `"yolo_export.json"` |
@@ -19996,9 +19999,11 @@ qfluent 的 ``enableTransparentBackground()`` 帮不上忙——它必须在
 | `task_extract_pages_dir(pdf_path) -> Path \| None` | 任务目录里**已提取的整页图**目录；不是任务目录里的源文件就返回 None。 |
 | `user_config_dir() -> Path` | 本程序的**固定**配置目录（与数据根无关）。 |
 | `data_location_file() -> Path` | 存储位置指针文件：``<用户配置目录>/location.json``（可用环境变量覆盖）。 |
-| `default_guji_data_dir() -> Path` | 默认数据根：用户文档目录下的 ``guji``（历史口径，一直没变）。 |
+| `default_guji_data_dir() -> Path` | 默认数据根：用户文档目录下的 ``gujitools``。 |
+| `legacy_guji_data_dir() -> Path` | 旧版默认数据根：用户文档目录下的 ``guji``（仅升级迁移用）。 |
+| `migrate_legacy_default_data_dir(new_dir=None, old_dir=None) -> Path` | 把旧默认目录 ``~/Documents/guji`` 改名为 ``~/Documents/gujitools``。 |
 | `reload_guji_data_dir() -> Path` | 丢掉缓存、重新读一次指针文件（设置页改完位置/自测隔离时用）。 |
-| `guji_data_dir() -> Path` | GUI 数据根目录：默认 ``~/Documents/guji``，可在设置页改成任意目录。 |
+| `guji_data_dir() -> Path` | GUI 数据根目录：默认 ``~/Documents/gujitools``，可在设置页改成任意目录。 |
 | `set_guji_data_dir(path) -> Path` | 把数据根改到 ``path``（原子写指针文件，并刷新进程内缓存）。 |
 | `safe_dirname(name: str) -> str` | 把任意标题洗成能当目录名的一串（去掉非法字符、收敛空白）。 |
 | `singletask_dir(func_key: str) -> Path` | 独立任务区下某个**独立功能**的目录：``<数据根>/singletask/<独立功能>``。 |
@@ -20080,12 +20085,35 @@ Linux 先走 dbus ``FileManager1.ShowItems``（能选中），不行退 ``xdg-op
 Windows 用 ``%LOCALAPPDATA%\guji``；其它平台回落到 ``~/.guji``。
 这里只放"数据根在哪"这类引导信息，不放任务数据。
 
+⚠️ 目录名**刻意不改**成 ``gujitools``（2026-12-16 数据根改名时）：改了的话
+老用户写在里面的存储位置指针（``location.json``）会找不到，自定义过
+存储位置的用户升级后会莫名"丢"数据位置。保持原名零风险。
+
+#### `migrate_legacy_default_data_dir(new_dir=None, old_dir=None) -> Path`
+
+把旧默认目录 ``~/Documents/guji`` 改名为 ``~/Documents/gujitools``。
+
+升级兼容口径（用户 2026-12-16）：
+
+- 新目录已存在：直接使用新目录，旧目录原样保留（不合并、不删除）；
+- 旧目录不存在：返回新目录（首次使用时由调用方创建）；
+- 旧目录存在且改名成功：返回新目录；
+- 改名失败（权限不足、目录被占用、跨卷等 ``OSError``）：
+  **继续使用旧目录** ``guji``，保证旧数据仍可访问；
+- 不抛异常（迁移失败不应阻止程序启动）。
+
+参数可显式传入（自测用隔离目录）；省略时取当前用户的默认路径。
+
 #### `guji_data_dir() -> Path`
 
-GUI 数据根目录：默认 ``~/Documents/guji``，可在设置页改成任意目录。
+GUI 数据根目录：默认 ``~/Documents/gujitools``，可在设置页改成任意目录。
 
 位置指针见 :func:`data_location_file`；读一次后缓存，避免每个文件操作
 都去碰磁盘（这个函数在 GUI 里调用非常频繁）。
+
+⚠️ 升级迁移（用户 2026-12-16）：旧版默认目录 ``~/Documents/guji`` 存在时
+先尝试改名为 ``gujitools``；改名失败（权限/占用）则继续使用旧目录 ``guji``，
+数据照常可读可写。指针里若记的是旧默认目录，也按同一规则迁移并改写指针。
 
 ⚠️ 记录的目录**已经不存在**（比如移到移动硬盘后盘没插）时：
 ① 本次回落默认目录，不抛异常；② **把设置也改回默认目录**——否则每次启动
@@ -20164,7 +20192,7 @@ GUI 数据根目录：默认 ``~/Documents/guji``，可在设置页改成任意�
 ``singletask/<独立功能>/thumbs/<边缘边长>/<book_key>.jpg``
 
 用户 2026-10-03 定的口径：**所有独立任务的左侧都显示缩略图**，且缩略图
-统一缓存在 ``~/Documents/guji/singletask`` 下（PDF 用
+统一缓存在 ``~/Documents/gujitools/singletask`` 下（PDF 用
 :func:`singletask_thumbnails_dir` 的按页编号那套，这里是按图文件本身）。
 
 - **按图分文件**（不是按页号）：图片源的条目名五花八门（``1.jpg`` /
@@ -20248,8 +20276,7 @@ QFileDialog 传空串会回退到进程工作目录（打包后就是程序所�
 - PyInstaller：`desktop` 作为 PYZ 字节码存档存在，磁盘上没有真正的
   ``desktop/static/icon.png``；数据文件由 spec 的 ``datas`` 落到
   ``_internal/desktop/``，用 ``sys._MEIPASS`` 定位。
-- Nuitka standalone：`desktop` 包以编译产物形式保留目录结构
-  （``<dist>/desktop/``），``__file__`` 就在里面，与源码模式同一算法。
+- 源码模式：``__file__`` 就在包内，直接取上一级。
 
 #### `copy_file_atomic(source: Path, target: Path) -> Path`
 
@@ -20798,11 +20825,11 @@ paths 为目标图片；edge 为缩略图最长边（默认 96）。effects/crop
 
 | 方法 | 说明 |
 | --- | --- |
-| `__init__(doc: dict, out_dir, suffix_for=None, only=None)` | doc 为拼版文档；out_dir 为目标目录（stages/imposition）。 |
+| `__init__(doc: dict, out_dir, suffix_for=None, only=None, background=None)` | doc 为拼版文档；out_dir 为目标目录（stages/imposition）。 |
 | `cancel() -> None` | 请求中止：**当前这页**做完就收手（关窗/退出时由宿主调用）。 |
 | `run() -> None` | 合成给定的拼版页；失败只报 failed，由宿主提示并落日志。 |
 
-##### `__init__(doc: dict, out_dir, suffix_for=None, only=None)`
+##### `__init__(doc: dict, out_dir, suffix_for=None, only=None, background=None)`
 
 doc 为拼版文档；out_dir 为目标目录（stages/imposition）。
 
@@ -20814,6 +20841,9 @@ doc 为拼版文档；out_dir 为目标目录（stages/imposition）。
 2026-10-18：「只存储当前拼版的图片页」——版面只动了一页时不该把整本
 重写一遍（一页要开两张原图 + 缩放 + 旋转 + alpha + 编码，几十页就是
 好几秒，而用户盯着的是刚改的那一页）。
+
+``background``：成品画布底色；``None`` = 白底（2026-12-16 用户：拼版
+成品不再透明，写盘用白底；页面操作仍看得到底下那张图的透明叠加效果）。
 
 ##### `cancel() -> None`
 
@@ -20845,9 +20875,9 @@ doc 为拼版文档；out_dir 为目标目录（stages/imposition）。
 右键空白处「编辑图片」用：编辑器要的是与落盘成品同一分辨率的图）。
 
 ``background``：合成画布底色（RGBA 四元组），语义与
-``services.imposition.compose_page`` 一致；**None = 透明底**（任务
-流程默认）。独立拼图页传白底（``WHITE_BACKGROUND``）——它的成品
-导出是白底 PNG，预览/编辑基底必须与导出口径一致（所见即所得）。
+``services.imposition.compose_page`` 一致；**None = 白底**（2026-12-16
+起任务流程默认，成品不透明）。独立拼图页/任务流程预览也传白底——
+与落盘成品口径一致（所见即所得）；透明底仅保留给低层兼容。
 
 ---
 
@@ -21534,7 +21564,7 @@ copy_to 给了就**另起一个线程**把它复制成任务目录里的源文�
 
 源码：[`desktop/workers/thumb_cache_worker.py`](../../desktop/workers/thumb_cache_worker.py)
 
-**独立任务左栏缩略图的统一缓存层**（``~/Documents/guji/singletask/<独立功能>/``）。
+**独立任务左栏缩略图的统一缓存层**（``~/Documents/gujitools/singletask/<独立功能>/``）。
 
 用户 2026-10-03 的要求之一是「**所有独立任务左侧显示的都是缩略图**」。此前
 只有图片提取页有 PDF 页缩略图（走 ``PdfViewerWidget`` 自己的缩略图通道），

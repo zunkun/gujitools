@@ -73,8 +73,8 @@
 
 - YOLO（`functions.detect.detect_page_content`，底层 `utils.yolo_utils.detect_content_boxes`）
   识别每页内容框坐标（半幅 harfcontent 左右两栏 / 整幅 fullcontent 单区）；**只检测，不生成文件**。
-- 检测算法与 CLI 的 `detect` / `crop` / `cropremove` **同源**，因此两个入口
-  看到的框完全一致（没有第二份实现）。
+- 检测算法由 `functions.detect` 统一实现（与 `crop` / `cropremove` 函数同源），
+  因此桌面端各处看到的框完全一致（没有第二份实现）。
 - 检测结果实时写入 `boxes.json`（半幅恒 2 槽 `[左, 右]`、整幅 1 槽 `[整幅]`）；
   预览叠加显示，可编辑。
 - **人工干预**：框的类型是框自己的属性——半幅的左/右按**中心位置**判定（拖动跨过
@@ -157,10 +157,10 @@
 ### FR-05 rembg（图片去底色）
 
 - 整页 Otsu 去底（二值/1bit/灰度），可保留印章（seal/sealcolor）。
-- **area/border 参数在本阶段**：决定预览与裁剪区域（规则同 CLI crop/cropremove，
+- **area/border 参数在本阶段**：决定预览与裁剪区域（规则同 `functions` 的裁剪逻辑，
   见 technical-spec）。
 - 预览：单视图；有去底色结果默认显示结果，顶部可切换原图；无结果时显示原图。
-- area=1 时左侧条目按输出拆分（`N-r`、`N-l`），排序遵循 CLI natural sort
+- area=1 时左侧条目按输出拆分（`N-r`、`N-l`），排序遵循 `natural_sort_key`
   （同页 r 在 l 前），条目标题为排序后序号 1,2,3…；条目缩略图只显示所属框区域。
 
 ### FR-06 print（PDF排版）
@@ -262,5 +262,5 @@
 - **健壮性**：worker 崩溃/中断可见（日志 + 失败原因）；中断可续跑；
   缩略图缺失自愈（完成后核对补齐）。
 - **可移植**：数据目录 `~/Documents/guji`；纯 JSON 文件存储，无数据库依赖。
-- **一致**：检测框/区域规则与 CLI 单一实现（`utils/box_geometry.py`），
-  GUI 与 CLI 行为不漂移。
+- **一致**：检测框/区域规则由 `utils/box_geometry.py` 等共享实现单一提供，
+  界面预览与 worker 产物不漂移。

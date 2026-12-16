@@ -21,7 +21,7 @@ from desktop.pages.taskdetail.imposition_layout.constants import (
     THUMB_REFRESH_DEBOUNCE_MS,
 )
 from desktop.services.imposition import (
-    is_product_file, page_product_suffix, product_path,
+    WHITE_BACKGROUND, is_product_file, page_product_suffix, product_path,
 )
 
 if TYPE_CHECKING:
@@ -30,6 +30,41 @@ if TYPE_CHECKING:
     )
 else:
     ImpositionLayoutHost = object
+
+
+def _png_has_alpha(path: Path) -> bool:
+    """成品 PNG 是否带透明（Alpha 色彩类型或 tRNS 块）；非 PNG/读不到返回 False。
+
+    只读 PNG 块头到 IDAT 为止（不算像素），页级判据很便宜。用途：2026-12-16
+    起任务流程拼版成品**写白底**（不透明），旧版透明底成品即使页签名一致也要
+    重合成；而 jpg / 坏文件返回 False（保持既有新鲜度行为，不误判）。
+    """
+    import struct
+
+    try:
+        with open(path, "rb") as handle:
+            if handle.read(8) != b"\x89PNG\r\n\x1a\n":
+                return False
+            while True:
+                head = handle.read(8)
+                if len(head) < 8:
+                    return False
+                length, chunk = struct.unpack(">I4s", head)
+                if chunk == b"IHDR":
+                    ihdr = handle.read(length)
+                    handle.read(4)
+                    if len(ihdr) < 10:
+                        return False
+                    if ihdr[9] in (4, 6):       # LA / RGBA
+                        return True
+                    continue
+                if chunk == b"tRNS":
+                    return True
+                if chunk in (b"IDAT", b"IEND"):
+                    return False
+                handle.seek(length + 4, 1)
+    except (OSError, ValueError, struct.error):
+        return False
 
 
 class ComposeMixin(ImpositionLayoutHost):
@@ -203,12 +238,14 @@ class ComposeMixin(ImpositionLayoutHost):
             if (page_signature(page) or "") != recorded.get(index, ""):
                 stale.append(index)
                 continue
-            # 签名一致只说明"算过"，盘上成品得真在
+            # 签名一致只说明"算过"，盘上成品得真在，且是当前口径的**不透明
+            # 白底**（旧版透明底成品要重合成，2026-12-16 用户改白底写盘）。
             try:
-                exists = product_path(out_dir, index, page).is_file()
+                product = product_path(out_dir, index, page)
+                stale_product = not product.is_file() or _png_has_alpha(product)
             except (OSError, TypeError, ValueError):
-                exists = False
-            if not exists:
+                stale_product = True
+            if stale_product:
                 stale.append(index)
         return stale
 
@@ -253,7 +290,7 @@ class ComposeMixin(ImpositionLayoutHost):
                 product_mtime = product.stat().st_mtime_ns
             except (OSError, TypeError, ValueError):
                 continue
-            if product_mtime < doc_mtime:
+            if product_mtime < doc_mtime or _png_has_alpha(product):
                 continue
             fresh = True
             for item in page.get("items") or []:
@@ -404,6 +441,7 @@ class ComposeMixin(ImpositionLayoutHost):
             # 输入 jpg 出 jpg（同一目录里两种后缀可以并存）
             worker = ImpositionComposeWorker(
                 doc, out_dir, suffix_for=page_product_suffix, only=only,
+                background=WHITE_BACKGROUND,
             )
             # 记下本轮 worker：终止按钮据此调 ``cancel()``（跨线程只置一个
             # Python 标记，compose_doc 每页开始前查一次）

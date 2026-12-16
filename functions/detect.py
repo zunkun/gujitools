@@ -5,7 +5,7 @@ File: functions/detect.py
 这是「检测」这一步的唯一实现——`crop = detect + 裁剪`、`cropremove =
 detect + 裁剪 + 去底色`，两者都通过本模块拿框，而不是各自调用
 `utils.detect_content_boxes`。GUI 的 detect 阶段同样复用这里，因此
-「CLI 与 desktop 用同一套算法、只是参数不同」在检测这一步也成立。
+桌面端任务流程、独立检测页与库调用都用同一套算法、只是参数不同。
 
 **两类内容框**（模型 `static/weights/` 下当前生效的 `bookcontent*.onnx`，两类对一页互斥）：
 - `harfcontent`（半幅，原 `bookcontent` 改名）：双栏排版中的一栏，一页最多
@@ -22,16 +22,12 @@ detect + 裁剪 + 去底色`，两者都通过本模块拿框，而不是各自�
 3. **单半幅比置信度**：半幅恰好 1 个 → 与置信度最高的整幅比，整幅严格更高
    才留整幅（平局留半幅）；没有半幅时整幅原样保留。
 
-消解结果由 `PageBoxes.notes` 带出（触发了哪条规则），CLI 与 GUI 都会打出来。
+消解结果由 `PageBoxes.notes` 带出（触发了哪条规则），界面与日志都会打出来。
 
 与其它功能类的区别：
 - **`save` 决定是否落盘**。不带 `--save` 时 `self.outpath = None`，不计算路径、
   不创建目录、不写任何文件，只上报坐标——此时它纯粹是 `crop` / `cropremove`
   的前置中间步骤，供代码调用或 GUI 的 detect 阶段使用。
-- **命令行下必须给 `--save`**：不落盘时命令行没有任何产出去处（坐标只打到
-  stdout，下游 `crop` / `cropremove` 各自会重新检测），属于白算一趟，因此
-  CLI 入口会直接拒绝（`cli.__main__._reject_dry_run`）。本模块**不**做这个限制——
-  它是可复用的库层，`DetectFunction` 作为中间步骤被代码调用时必须保持可用。
 - **落地时**输出标注图（框 + 坐标文字），输出目录规则与 `crop`
   **完全一致**（都调 `utils.path_utils.resolve_final_output_dir`）：
   `<输入父目录>/detect`，即与 crop 同级、落在输入目录旁边。
@@ -354,8 +350,8 @@ class DetectFunction(FunctionBase):
     GUI detect 阶段当中间步骤），开启时把标注图（框 + 坐标文字）落地，
     视觉与 GUI 的 detect 预览一致。
 
-    注意：命令行下「不带 `--save`」会被 CLI 入口拒绝，但那是入口层的
-    取舍，与本类无关——本类保持可复用，不在此处设限。
+    注意：是否落盘由调用方（GUI 阶段 / 代码调用）按需选择，本类作为可复用
+    库层不额外设限。
     """
 
     def __init__(self, command_args, reporter=None):
@@ -375,8 +371,7 @@ class DetectFunction(FunctionBase):
         # 标注图后缀，与 crop 的 ext 语义一致（png 无损，适合线框标注）
         self.output_suffix = "." + str(command_args.get("ext") or "png").lower().lstrip(".")
         # 落地时才计算输出目录：关闭时不产生目录、也不打印「输出目录」。
-        # 这是库层的中立行为（代码调用 / GUI 都需要），
-        # 命令行「不落盘就拒绝」由 cli.__main__._reject_dry_run 负责。
+        # 这是库层的中立行为（代码调用 / GUI 都需要）。
         self.outpath = self._resolve_outpath() if self.save else None
 
     def _resolve_outpath(self) -> Path:
@@ -466,7 +461,7 @@ class DetectFunction(FunctionBase):
             f"左={format_box(page.left)} 右={format_box(page.right)} "
             f"整幅={format_box(page.full)}{cost}"
         )
-        # 互斥消解真的剔了框时要让用户在命令行上看见（reporter.log 在 functions
+        # 互斥消解真的剔了框时要把说明写出来（reporter.log 在 functions
         # 层是空实现，所以这里直接 print）。
         note = resolution_note(page)
         if note:
@@ -521,7 +516,7 @@ class DetectFunction(FunctionBase):
         # ⚠️ 模型准备**单独一步、单独计时**：把它和"逐张检测"彻底分开，
         # 否则那几秒会落到第一张图上，看起来像那张图特别慢（用户提过这点）。
         # 用 print 而不是 reporter.log：`functions` 默认注入的是 CoreReporter，
-        # 它的 log() 是**空实现**，写进去用户在命令行上看不到任何东西。
+        # 它的 log() 是**空实现**，写进去用户在日志里看不到任何东西。
         load_line, load_seconds = warm_up_detect_model()
         print(load_line)
 

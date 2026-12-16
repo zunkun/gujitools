@@ -78,10 +78,10 @@ def parse_color(text: str) -> QColor:
 def parse_margin4(text: str):
     """解析边距简写：1/2/3/4 值（CSS 简写）→ [上,右,下,左]；空→None。
 
-    ⚠️ 必须与 CLI 的 ``normalize_margin``（utils.margin_utils）同口径
+    ⚠️ 必须与 ``utils.margin_utils.normalize_margin`` 同口径
     （2026-09-26 审计 #13）：三值「上,左右,下」是合法写法（spec 的
     title_margins 报错文案也明说 1/2/3/4），原先这里拒绝三值、同样的值
-    写进 guji.yaml 却能跑——GUI 比命令行更严，没有道理。
+    走参数容器却能跑——表单比校验器更严，没有道理。
 
     ⚠️ **允许负值**（用户 2026-11-21：「设 0 还不合适，可以继续往负值设」）：
     负边距 = 图片顶出纸边、超出部分被裁掉。区间与校验器同一份常量

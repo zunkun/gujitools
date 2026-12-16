@@ -2,9 +2,9 @@
 
 # functions API 参考
 
-图像处理功能模块：GUI 与 CLI 共用同一套算法
+图像处理功能模块：桌面端主进程与 worker 共用
 
-覆盖 15 个模块、12 个公开类、49 个公开函数/方法（生成于 2026-12-16）。
+覆盖 14 个模块、11 个公开类、46 个公开函数/方法（生成于 2026-12-16）。
 
 > 生成命令：`python tools/gen_api_docs.py`。签名与说明均直接取自源码，表格中标注 _—_ 表示该符号尚未编写 docstring。
 
@@ -18,7 +18,6 @@
 | [`functions.crop_remove`](#functionscrop_remove) | 1 | 1 |
 | [`functions.detect`](#functionsdetect) | 3 | 16 |
 | [`functions.extract`](#functionsextract) | 1 | 2 |
-| [`functions.init`](#functionsinit) | 1 | 3 |
 | [`functions.print.constants`](#functionsprintconstants) | 0 | 0 |
 | [`functions.print.execute`](#functionsprintexecute) | 1 | 2 |
 | [`functions.rembg`](#functionsrembg) | 1 | 3 |
@@ -50,7 +49,7 @@ File: functions/__init__.py
 
 加载策略:
 - 各功能类延迟加载，`get_function('extract')` 只导入 extract.py（仅需 pypdfium2/PIL），
-  不会触发 crop.py 的 cv2 依赖。这使得 `guji extract` 在未安装 cv2 的环境也能运行。
+  不会触发 crop.py 的 cv2 依赖。
 
 ### 模块函数
 
@@ -69,7 +68,6 @@ File: functions/__init__.py
     command_args: 已解析的命令参数对象。
     reporter: 结构化汇报通道（进度 / 检测框 / 尺寸）。None 时功能模块用空实现，
         输出与历史「只 print」行为一致；desktop 传入 JSON Lines 实现。
-
 返回:
     FunctionBase 子类实例，或 None（命令不存在）。
 
@@ -226,7 +224,7 @@ File: functions/detect.py
 这是「检测」这一步的唯一实现——`crop = detect + 裁剪`、`cropremove =
 detect + 裁剪 + 去底色`，两者都通过本模块拿框，而不是各自调用
 `utils.detect_content_boxes`。GUI 的 detect 阶段同样复用这里，因此
-「CLI 与 desktop 用同一套算法、只是参数不同」在检测这一步也成立。
+桌面端任务流程、独立检测页与库调用都用同一套算法、只是参数不同。
 
 **两类内容框**（模型 `static/weights/` 下当前生效的 `bookcontent*.onnx`，两类对一页互斥）：
 - `harfcontent`（半幅，原 `bookcontent` 改名）：双栏排版中的一栏，一页最多
@@ -243,16 +241,12 @@ detect + 裁剪 + 去底色`，两者都通过本模块拿框，而不是各自�
 3. **单半幅比置信度**：半幅恰好 1 个 → 与置信度最高的整幅比，整幅严格更高
    才留整幅（平局留半幅）；没有半幅时整幅原样保留。
 
-消解结果由 `PageBoxes.notes` 带出（触发了哪条规则），CLI 与 GUI 都会打出来。
+消解结果由 `PageBoxes.notes` 带出（触发了哪条规则），界面与日志都会打出来。
 
 与其它功能类的区别：
 - **`save` 决定是否落盘**。不带 `--save` 时 `self.outpath = None`，不计算路径、
   不创建目录、不写任何文件，只上报坐标——此时它纯粹是 `crop` / `cropremove`
   的前置中间步骤，供代码调用或 GUI 的 detect 阶段使用。
-- **命令行下必须给 `--save`**：不落盘时命令行没有任何产出去处（坐标只打到
-  stdout，下游 `crop` / `cropremove` 各自会重新检测），属于白算一趟，因此
-  CLI 入口会直接拒绝（`cli.__main__._reject_dry_run`）。本模块**不**做这个限制——
-  它是可复用的库层，`DetectFunction` 作为中间步骤被代码调用时必须保持可用。
 - **落地时**输出标注图（框 + 坐标文字），输出目录规则与 `crop`
   **完全一致**（都调 `utils.path_utils.resolve_final_output_dir`）：
   `<输入父目录>/detect`，即与 crop 同级、落在输入目录旁边。
@@ -316,8 +310,8 @@ detect + 裁剪 + 去底色`，两者都通过本模块拿框，而不是各自�
 GUI detect 阶段当中间步骤），开启时把标注图（框 + 坐标文字）落地，
 视觉与 GUI 的 detect 预览一致。
 
-注意：命令行下「不带 `--save`」会被 CLI 入口拒绝，但那是入口层的
-取舍，与本类无关——本类保持可复用，不在此处设限。
+注意：是否落盘由调用方（GUI 阶段 / 代码调用）按需选择，本类作为可复用
+库层不额外设限。
 
 #### 方法
 
@@ -524,66 +518,6 @@ PDF / DjVu 提取功能实现类。
 
 ---
 
-## `functions.init`
-
-源码：[`functions/init.py`](../../functions/init.py)
-
-File: functions/init.py
-`guji init` 命令的功能实现。
-
-该模块负责交互式生成 `guji.yaml` 配置文件，引导用户输入项目元数据
-（名称、描述、版本）和输入路径，并基于模板 `static/guji.yaml`
-生成最终的配置文件，同时保留模板中的所有注释和键顺序。
-
-关键行为：
-- 如果 `guji.yaml` 已存在且未使用 `--force`，会询问是否覆盖。
-- 可以交互式或通过命令行参数 `-i/--input` 提供输入路径。
-- **不再询问输出根目录**，`extract.output` 始终保持为空（null）。
-- 后续命令（crop/rembg/cropremove）的 `input` 根据输入类型自动计算：
-    - 若输入是 PDF/DjVu 文件 → `<父目录>/<源文件名>/<DEFAULT_EXTRACT_NAME>`（实际路径）
-    - 若输入是目录 → `<输入目录>/<pdf_file_name>/<DEFAULT_EXTRACT_NAME>`（占位符，用户可自行替换）
-- `print` 命令的 `input` 自动指向 `rembg` 的输出目录（`DEFAULT_REMBG_NAME`），
-  与其他命令共用相同的 `<pdf_stem>` 或 `<pdf_file_name>` 父目录，
-  以便用户直接生成最终的 PDF。
-- 依赖 `ruamel.yaml` 保留注释和格式，若未安装则报错提示。
-
-### `class InitFunction`
-
-交互式生成 guji.yaml 配置文件的命令实现。
-
-根据用户输入或命令行 -i/--input 计算各子命令的 input 路径，并写入由
-static/guji.yaml 模板派生的配置，保留原模板的注释与键顺序。
-
-#### 方法
-
-| 方法 | 说明 |
-| --- | --- |
-| `__init__(command_args)` | 读取 --force 与 -i/--input，供 execute 生成配置。 |
-| `execute()` | 在进程当前目录生成 guji.yaml。 |
-
-##### `execute()`
-
-在进程当前目录生成 guji.yaml。
-
-文件已存在且未加 --force 时交互确认；用户回答 n 则原样返回
-``{"status": "cancelled"}`` 不做任何写入。
-
-### 模块函数
-
-| 函数 | 说明 |
-| --- | --- |
-| `safe_input(prompt_text: str, use_path_completer: bool=False) -> str` | 统一输入封装，支持路径补全。 |
-
-#### `safe_input(prompt_text: str, use_path_completer: bool=False) -> str`
-
-统一输入封装，支持路径补全。
-
-⚠️ stdin 关闭时（在 GUI/测试进程里构造、或管道里跑）`input()` 会抛
-`EOFError`——以前它会一路穿透，调用方看到的是"莫名其妙的 EOFError"
-（2026-09-26 审计）。这里换成一句能照做的提示。
-
----
-
 ## `functions.print.constants`
 
 源码：[`functions/print/constants.py`](../../functions/print/constants.py)
@@ -765,19 +699,14 @@ ctx 通过参数传递（而非 self 实例变量），保证 ThreadPoolExecutor
 
 常驻 YOLO 服务：**desktop 侧**多次检测共用同一份已加载的模型。
 
-## 归属：只属于 desktop，CLI 不用
-
-原则（用户定）：**cli 与 desktop 是两套系统，内存不互通**。
+## 归属：桌面端共用
 
 - **desktop**：GUI 每点一次「检测」都是新的 worker 子进程，进程一退模型就没了，
   下一次又从头付一遍——所以模型放进这里这个常驻进程，desktop 的多次执行共用。
   **常驻不退出**（用户 2026-10-13 口径："yolo 加载到内存全局，会只加载一次，
   不要释放"——约 350MB 换每一轮会话都零加载等待，且跨 app 重启仍命中）。
   `desktop.py` 会把 ``GUJI_YOLO_SERVICE`` 置 ``1`` 并传给它派生的全部 worker。
-- **CLI**：一次性任务，模型在本进程内加载、进程退出即释放，**不占常驻内存**。
-  `cli.py` 显式把 ``GUJI_YOLO_SERVICE`` 置 ``0``，因此 CLI 的 crop/detect/cropremove
-  完全不经过本模块（直接走 `functions.detect.detect_page_boxes` 的进程内路径），
-  行为与本模块引入之前完全一致。
+  独立任务页 / 脚本路径仍可在未启用服务时走本进程内单例回落。
 
 ## 为什么需要它
 
@@ -907,7 +836,7 @@ backend 为 ``"service"``（常驻服务里就绪）或 ``"in-process"``（服�
 
 | 函数 | 说明 |
 | --- | --- |
-| `require_service() -> bool` | 是否**禁止**回落到本进程内加载模型（默认否 ⇒ CLI 行为不变）。 |
+| `require_service() -> bool` | 是否**禁止**回落到本进程内加载模型（默认否 ⇒ 允许回落）。 |
 | `service_file(fp: str) -> Path` | 发现文件的完整路径（**按指纹区分**，开发版与正式版各用各的）。 |
 | `log_file() -> Path` | 服务日志路径（服务是分离进程、没有控制台，日志必须落文件才可诊断）。 |
 | `model_fingerprint() -> str` | 服务身份指纹（公开版；供日志/诊断读取，不参与内部决策）。 |
@@ -915,7 +844,7 @@ backend 为 ``"service"``（常驻服务里就绪）或 ``"in-process"``（服�
 
 #### `require_service() -> bool`
 
-是否**禁止**回落到本进程内加载模型（默认否 ⇒ CLI 行为不变）。
+是否**禁止**回落到本进程内加载模型（默认否 ⇒ 允许回落）。
 
 置 ``GUJI_YOLO_REQUIRE_SERVICE=1`` 的进程里，一旦"这次没走成服务"就报错，
 而不是自己 `import onnxruntime` 载模型。给 GUI 主进程用——它不许进重依赖

@@ -228,6 +228,10 @@ def user_config_dir() -> Path:
 
     Windows 用 ``%LOCALAPPDATA%\\guji``；其它平台回落到 ``~/.guji``。
     这里只放"数据根在哪"这类引导信息，不放任务数据。
+
+    ⚠️ 目录名**刻意不改**成 ``gujitools``（2026-12-16 数据根改名时）：改了的话
+    老用户写在里面的存储位置指针（``location.json``）会找不到，自定义过
+    存储位置的用户升级后会莫名"丢"数据位置。保持原名零风险。
     """
     base = os.environ.get("LOCALAPPDATA")
     if base:
@@ -243,15 +247,81 @@ def data_location_file() -> Path:
     return user_config_dir() / DATA_LOCATION_FILENAME
 
 
+#: 默认数据根目录名（用户文档目录下）。2026-12-16 由 ``guji`` 更名为 ``gujitools``。
+DEFAULT_DATA_DIR_NAME = "gujitools"
+#: 旧版默认数据根目录名：升级时尝试改名为 :data:`DEFAULT_DATA_DIR_NAME`。
+LEGACY_DATA_DIR_NAME = "guji"
+
+
 def default_guji_data_dir() -> Path:
-    """默认数据根：用户文档目录下的 ``guji``（历史口径，一直没变）。"""
-    return Path.home() / "Documents" / "guji"
+    """默认数据根：用户文档目录下的 ``gujitools``。"""
+    return Path.home() / "Documents" / DEFAULT_DATA_DIR_NAME
+
+
+def legacy_guji_data_dir() -> Path:
+    """旧版默认数据根：用户文档目录下的 ``guji``（仅升级迁移用）。"""
+    return Path.home() / "Documents" / LEGACY_DATA_DIR_NAME
+
+
+def migrate_legacy_default_data_dir(new_dir=None, old_dir=None) -> Path:
+    """把旧默认目录 ``~/Documents/guji`` 改名为 ``~/Documents/gujitools``。
+
+    升级兼容口径（用户 2026-12-16）：
+
+    - 新目录已存在：直接使用新目录，旧目录原样保留（不合并、不删除）；
+    - 旧目录不存在：返回新目录（首次使用时由调用方创建）；
+    - 旧目录存在且改名成功：返回新目录；
+    - 改名失败（权限不足、目录被占用、跨卷等 ``OSError``）：
+      **继续使用旧目录** ``guji``，保证旧数据仍可访问；
+    - 不抛异常（迁移失败不应阻止程序启动）。
+
+    参数可显式传入（自测用隔离目录）；省略时取当前用户的默认路径。
+    """
+    new_path = Path(new_dir) if new_dir is not None else default_guji_data_dir()
+    old_path = Path(old_dir) if old_dir is not None else legacy_guji_data_dir()
+    try:
+        if new_path.exists():
+            return new_path
+        if not old_path.is_dir():
+            return new_path
+    except OSError:
+        return old_path
+    try:
+        old_path.rename(new_path)
+        return new_path
+    except OSError:
+        try:
+            if old_path.is_dir():
+                return old_path
+        except OSError:
+            pass
+        return new_path
 
 
 #: 已读入的位置覆盖（``None`` = 用默认数据根）。
 _data_dir_override: Path | None = None
 #: 是否已经读过指针文件（只读一次，后续调用走缓存）。
 _data_dir_loaded = False
+#: 升级迁移后实际采用的默认数据根（迁移失败时会回落到旧目录 ``guji``）。
+_default_data_dir_resolved: Path | None = None
+
+
+def _resolved_default_data_dir() -> Path:
+    """实际采用的默认数据根（首次调用时尝试把旧 ``guji`` 改名为 ``gujitools``）。"""
+    global _default_data_dir_resolved
+    if _default_data_dir_resolved is None:
+        _default_data_dir_resolved = migrate_legacy_default_data_dir()
+    return _default_data_dir_resolved
+
+
+def _is_legacy_default_data_dir(path: Path) -> bool:
+    """``path`` 是否就是旧版默认目录 ``~/Documents/guji``（指针可能记着它）。"""
+    try:
+        old = legacy_guji_data_dir().expanduser().resolve()
+        candidate = Path(path).expanduser().resolve()
+    except OSError:
+        return False
+    return os.path.normcase(str(candidate)) == os.path.normcase(str(old))
 
 
 def _read_data_location() -> Path | None:
@@ -282,9 +352,10 @@ def _write_data_location(target: Path) -> None:
 
 def reload_guji_data_dir() -> Path:
     """丢掉缓存、重新读一次指针文件（设置页改完位置/自测隔离时用）。"""
-    global _data_dir_override, _data_dir_loaded
+    global _data_dir_override, _data_dir_loaded, _default_data_dir_resolved
     _data_dir_override = None
     _data_dir_loaded = False
+    _default_data_dir_resolved = None
     return guji_data_dir()
 
 
@@ -304,10 +375,14 @@ def _usable_data_dir(path: Path | None) -> Path | None:
 
 
 def guji_data_dir() -> Path:
-    """GUI 数据根目录：默认 ``~/Documents/guji``，可在设置页改成任意目录。
+    """GUI 数据根目录：默认 ``~/Documents/gujitools``，可在设置页改成任意目录。
 
     位置指针见 :func:`data_location_file`；读一次后缓存，避免每个文件操作
     都去碰磁盘（这个函数在 GUI 里调用非常频繁）。
+
+    ⚠️ 升级迁移（用户 2026-12-16）：旧版默认目录 ``~/Documents/guji`` 存在时
+    先尝试改名为 ``gujitools``；改名失败（权限/占用）则继续使用旧目录 ``guji``，
+    数据照常可读可写。指针里若记的是旧默认目录，也按同一规则迁移并改写指针。
 
     ⚠️ 记录的目录**已经不存在**（比如移到移动硬盘后盘没插）时：
     ① 本次回落默认目录，不抛异常；② **把设置也改回默认目录**——否则每次启动
@@ -317,16 +392,24 @@ def guji_data_dir() -> Path:
     global _data_dir_override, _data_dir_loaded
     if not _data_dir_loaded:
         recorded = _read_data_location()
+        if recorded is not None and _is_legacy_default_data_dir(recorded):
+            migrated = migrate_legacy_default_data_dir()
+            if migrated != recorded:
+                recorded = migrated
+                try:
+                    _write_data_location(recorded)
+                except OSError:
+                    pass  # 写不动指针也不影响本次使用新目录
         _data_dir_override = _usable_data_dir(recorded)
         if recorded is not None and _data_dir_override is None:
-            fallback = default_guji_data_dir()
+            fallback = _resolved_default_data_dir()
             print(f"[guji] 存储位置 {recorded} 已不可用，改用默认目录 {fallback}")
             try:
                 _write_data_location(fallback)
             except OSError:
                 pass  # 写不动指针（权限/只读）也不影响本次使用默认目录
         _data_dir_loaded = True
-    return _data_dir_override or default_guji_data_dir()
+    return _data_dir_override or _resolved_default_data_dir()
 
 
 def set_guji_data_dir(path) -> Path:
@@ -532,7 +615,7 @@ def image_thumb_cache_path(
     ``singletask/<独立功能>/thumbs/<边缘边长>/<book_key>.jpg``
 
     用户 2026-10-03 定的口径：**所有独立任务的左侧都显示缩略图**，且缩略图
-    统一缓存在 ``~/Documents/guji/singletask`` 下（PDF 用
+    统一缓存在 ``~/Documents/gujitools/singletask`` 下（PDF 用
     :func:`singletask_thumbnails_dir` 的按页编号那套，这里是按图文件本身）。
 
     - **按图分文件**（不是按页号）：图片源的条目名五花八门（``1.jpg`` /
@@ -660,15 +743,13 @@ def package_dir() -> Path:
     - PyInstaller：`desktop` 作为 PYZ 字节码存档存在，磁盘上没有真正的
       ``desktop/static/icon.png``；数据文件由 spec 的 ``datas`` 落到
       ``_internal/desktop/``，用 ``sys._MEIPASS`` 定位。
-    - Nuitka standalone：`desktop` 包以编译产物形式保留目录结构
-      （``<dist>/desktop/``），``__file__`` 就在里面，与源码模式同一算法。
+    - 源码模式：``__file__`` 就在包内，直接取上一级。
     """
     import sys
 
     if getattr(sys, "frozen", False):
         # ``_MEIPASS`` 是 PyInstaller 运行时注入的临时解包目录，类型存根里没有，
         # 故走 getattr（缺省空串：只在 frozen 分支取用，那里它一定存在）。
-        # Nuitka standalone 不注入 _MEIPASS，落回 ``__file__``。
         meipass = getattr(sys, "_MEIPASS", "")
         if meipass:
             return Path(meipass) / "desktop"

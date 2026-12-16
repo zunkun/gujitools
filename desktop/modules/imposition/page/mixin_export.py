@@ -45,7 +45,7 @@ class ExportMixin:
         #    但 job 契约允许"只干活"——既有自测就是这么直接调本 job 的）。
         # ⚠️ **白底导出**（2026-10-13 用户）：singletask 导出的 PNG 就是最终
         #    交付物，透明底在看图软件里不合理。任务流程的 ``stages/imposition``
-        #    仍走默认透明底（PDF 侧压平白纸、编辑器要透明），互不影响。
+        #    2026-12-16 起也统一走白底（写盘不透明；页面操作时源图仍透明叠加）。
         written = compose_doc(
             doc, dest,
             report=None if report is None else (

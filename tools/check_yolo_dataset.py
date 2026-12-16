@@ -206,8 +206,14 @@ def parse_label(path: Path):
 
 # ------------------------------------------------------------------ 基准
 def default_data_dir() -> Path:
-    """任务数据根：``~/Documents/guji``（与 ``desktop.utils.files.guji_data_dir`` 同）。"""
-    return Path.home() / "Documents" / "guji"
+    """任务数据根：``~/Documents/gujitools``（旧版 ``guji`` 迁移失败的兜底同）。"""
+    new_root = Path.home() / "Documents" / "gujitools"
+    if new_root.is_dir():
+        return new_root
+    old_root = Path.home() / "Documents" / "guji"
+    if old_root.is_dir():
+        return old_root
+    return new_root
 
 
 def load_slice_meta(slice_dir: Path) -> dict:
@@ -501,7 +507,7 @@ def main() -> int:
     parser.add_argument("--task", default=None,
                         help="任务号（如 0020）：显式指定基准任务；不给则读切片自带的 data.json")
     parser.add_argument("--data-dir", default=None,
-                        help="数据根目录（默认 ~/Documents/guji，仅按任务找基准时用）")
+                        help="数据根目录（默认 ~/Documents/gujitools，兼容旧目录 guji，仅按任务找基准时用）")
     parser.add_argument("--pages", default=None,
                         help="原始页面图片目录（按自然排序 = 页序）；独立任务那条链用")
     parser.add_argument("--boxes", default=None,

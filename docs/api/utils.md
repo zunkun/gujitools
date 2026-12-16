@@ -4,7 +4,7 @@
 
 通用工具函数：几何、排序、图像 IO、PDF、YOLO
 
-覆盖 46 个模块、37 个公开类、285 个公开函数/方法（生成于 2026-12-16）。
+覆盖 45 个模块、37 个公开类、278 个公开函数/方法（生成于 2026-12-16）。
 
 > 生成命令：`python tools/gen_api_docs.py`。签名与说明均直接取自源码，表格中标注 _—_ 表示该符号尚未编写 docstring。
 
@@ -27,7 +27,6 @@
 | [`utils.font_scan`](#utilsfont_scan) | 0 | 9 |
 | [`utils.font_setup`](#utilsfont_setup) | 3 | 11 |
 | [`utils.fonts`](#utilsfonts) | 1 | 13 |
-| [`utils.help`](#utilshelp) | 0 | 7 |
 | [`utils.image_io`](#utilsimage_io) | 0 | 2 |
 | [`utils.image_utils`](#utilsimage_utils) | 0 | 9 |
 | [`utils.margin_utils`](#utilsmargin_utils) | 0 | 2 |
@@ -934,7 +933,7 @@ File: utils/color_utils.py
 | --- | --- |
 | `save_png_compact(rgba, path: str \| Path, *, dpi: Optional[Sequence[float]]=None, compress_level: int=PNG_COMPRESS_LEVEL) -> dict` | 把 ``(H, W, 4)`` RGBA（或 ``(H, W, 3)`` RGB / ``(H, W)`` 灰度）数组写成 |
 | `encode_png_compact(rgba, *, dpi: Optional[Sequence[float]]=None, compress_level: int=PNG_COMPRESS_LEVEL) -> tuple[bytes, dict]` | 与 :func:`save_png_compact` **同一套编码**，但把字节返回给调用方。 |
-| `encode_binary_ink_png(alpha, *, dpi: Optional[Sequence[float]]=None, compress_level: int=PNG_COMPRESS_LEVEL) -> tuple[bytes, dict]` | **纯黑二值墨**的 alpha 蒙版（PIL ``L``，取值 0/255）→ PNG 字节。 |
+| `encode_binary_ink_png(alpha, *, white_background: bool=False, dpi: Optional[Sequence[float]]=None, compress_level: int=PNG_COMPRESS_LEVEL) -> tuple[bytes, dict]` | **纯黑二值墨**的 alpha 蒙版（PIL ``L``，取值 0/255）→ PNG 字节。 |
 | `read_png_dpi(path: str \| Path) -> Optional[tuple[float, float]]` | 读回一个已有图片文件的 pHYs（覆盖原文件时沿用，见硬约定 5）。 |
 
 #### `save_png_compact(rgba, path: str | Path, *, dpi: Optional[Sequence[float]]=None, compress_level: int=PNG_COMPRESS_LEVEL) -> dict`
@@ -964,17 +963,20 @@ atomic``）要求**原子写**（临时文件 + ``os.replace``），自己已经
 返回 ``(png 字节, 与 save_png_compact 同形的 dict)``；dict 里的 ``bytes``
 由这里的 ``len(data)`` 填，与"文件大小"逐字节一致。
 
-#### `encode_binary_ink_png(alpha, *, dpi: Optional[Sequence[float]]=None, compress_level: int=PNG_COMPRESS_LEVEL) -> tuple[bytes, dict]`
+#### `encode_binary_ink_png(alpha, *, white_background: bool=False, dpi: Optional[Sequence[float]]=None, compress_level: int=PNG_COMPRESS_LEVEL) -> tuple[bytes, dict]`
 
 **纯黑二值墨**的 alpha 蒙版（PIL ``L``，取值 0/255）→ PNG 字节。
 
 给拼版合成快速路径用：源图是「黑墨 / 透明」两态的去底色稿（P + tRNS）时，
 合成只操作 alpha 这一条通道，不必先铺出 4 通道 RGBA 再让
-:func:`encode_png_compact` 重新逐像素统计。输出与把 ``(0, 0, 0, alpha)``
-RGBA 交给 :func:`encode_png_compact` **逐字节相同**：
+:func:`encode_png_compact` 重新逐像素统计。两种成品底都有，且各自与
+:func:`encode_png_compact` 对相应 RGBA **逐字节相同**：
 
-- 0 与 255 两态都有 → 2 项调色板（都黑）+ tRNS ``[0, 255]``，1 位/像素；
-- 只有一态 → 1 项调色板；全透明才写 tRNS ``[0]``，全不透明不写。
+- ``white_background=False``（默认，透明底）：0 与 255 两态都有 → 2 项调色板
+  （都黑）+ tRNS ``[0, 255]``；只有一态 → 1 项调色板，全透明才写 tRNS ``[0]``；
+- ``white_background=True``（白底成品）：墨 ``255`` → 黑、透明 ``0`` → 白，
+  不透明调色板（黑/白两项或单一同色项），**不写 tRNS**；
+- 都是 1 位/像素。
 
 ⚠️ 入参 ``alpha`` 必须是 ``L`` 模式且**只含 0 / 255**（由调用方保证：源图
 形态或阈值化之后才调这里）；出现别的灰度值直接 ``ValueError``，不猜也不压。
@@ -2031,78 +2033,6 @@ None 表示"不知道"，调用方应按"支持"处理（乐观）——宁可�
 
 返回链首（而非 None）是刻意的：此时无论选谁都画不出这个字，但至少
 字体是确定的（不会因为返回 None 让调用方崩）。
-
----
-
-## `utils.help`
-
-源码：[`utils/help.py`](../../utils/help.py)
-
-帮助与手册加载模块。
-
-实现 man 风格帮助：从 `docs/functions/<command>.md` 加载 Markdown 文档，
-轻量转换为终端可读纯文本后，通过 less/more 分页显示。
-
-文档来源单一：`docs/functions/` 下的 .md 文件即为帮册内容，无需维护额外 .txt 副本。
-
-支持的帮助主题:
-    guji help                # 显示命令总览
-    guji help extract        # 查看 extract 命令手册
-    guji help crop           # 查看 crop 命令手册
-    guji help rembg          # 查看 rembg 命令手册
-    guji help cropremove     # 查看 cropremove 命令手册
-    guji help overview       # 查看功能模块概览
-
-### 模块函数
-
-| 函数 | 说明 |
-| --- | --- |
-| `markdown_to_text(md: str) -> str` | 将 Markdown 轻量转为终端可读纯文本。 |
-| `print_quick_help()` | 打印内置的快速帮助信息（命令总览）。 |
-| `print_version()` | 打印版本信息 |
-| `get_help_text(command=None) -> str` | 获取帮助文本。 |
-| `show_help_page(command=None)` | 分页显示帮助页面（尝试使用 less/more，无分页器则直接打印）。 |
-| `show_command_help(command=None)` | 别名：显示指定命令的帮助页面。 |
-| `process_help_command(command: str, topic: str \| None=None)` | 处理 CLI 层传来的 help/version 命令并在需要时退出进程。 |
-
-#### `markdown_to_text(md: str) -> str`
-
-将 Markdown 轻量转为终端可读纯文本。
-
-转换规则:
-- 代码围栏 (``` ```python) → 移除围栏行，保留代码内容并缩进；
-- 标题 (# / ## / ###) → 移除 # 标记，一级标题加 === 下划线，二级加 --- 下划线；
-- 粗体 **text** → text；
-- 行内代码 `text` → text；
-- 链接 [text]\(url) → text（不含 URL）；
-- 表格、列表、流程图等保留原样（等宽字体下可读）。
-
-#### `get_help_text(command=None) -> str`
-
-获取帮助文本。
-
-优先级:
-1. `docs/functions/<command>.md` — Markdown 文档（转为纯文本）；
-2. `docs/man/guji-<command>.txt` — man 风格文本（兼容旧文件）；
-3. 内置快速帮助。
-
-参数:
-    command: 命令名（extract/crop/rembg/cropremove/overview），None 表示总览。
-
-返回:
-    帮助文本字符串。
-
-#### `process_help_command(command: str, topic: str | None=None)`
-
-处理 CLI 层传来的 help/version 命令并在需要时退出进程。
-
-参数:
-    command: argparse 解析出的子命令名。特殊值:
-        None    — 未指定子命令，显示总览
-        'help'  — help 子命令，显示 topic 指定的手册
-        'version' — 显示版本
-        '-h'/'--help' — 显示总览
-    topic: 当 command='help' 时，要查看的命令名（如 'extract'）。
 
 ---
 
@@ -3479,9 +3409,12 @@ pid 对应的进程是否还活着。
 路径、不执行 ``__init__.py``）。打包后 ``PySide6`` 是冻结的，改查
 ``sys._MEIPASS`` 下的 ``PySide6/Qt6Gui.dll``（以及新版根布局）。
 
-字节级细节与 ``tools/patch_qt_screen_null.py`` 保持同一格式（15 字节
-trampoline：``call screen; test rax,rax; je null_target; ret``），两者可互相
-识别；命令行工具多了 ``--restore/--verify`` 与 capstone 推导，构建期仍用它。
+字节级细节与 ``tools/patch_qt_screen_null.py`` 保持同一格式（20 字节
+trampoline：``push rcx; call screen; test rax,rax; jne; pop rcx; pop rdx;
+jmp null_target; pop rcx; ret``——``push/pop rcx`` 保存原 this，cave 内
+``call screen`` 栈已对齐，null 路径 ``pop rdx`` 丢掉外层 ``call cave`` 的
+返回地址，两条路径都保持栈平衡），两者共用本模块，可互相识别；命令行工具
+只多了 ``--restore/--verify`` 外壳。
 
 ### 模块常量
 
@@ -3490,8 +3423,8 @@ trampoline：``call screen; test rax,rax; je null_target; ret``），两者可�
 | FUNC_SCREEN_FOR_POS | `"screenForPosition@QHighDpiScaling"` |
 | MANGLED_SCREEN | `"?screen@QPlatformScreen@@QEBAPEAVQScreen@@XZ"` |
 | MANGLED_GEOMETRY | `"?geometry@QScreen@@QEBA?AVQRect@@XZ"` |
-| TRAMPOLINE_SIZE | `15` |
-| CAVE_MIN_LEN | `16` |
+| TRAMPOLINE_SIZE | `20` |
+| CAVE_MIN_LEN | `20` |
 | _GEOMETRY_LOOKAHEAD | `16` |
 
 ### 模块函数
@@ -3500,26 +3433,26 @@ trampoline：``call screen; test rax,rax; je null_target; ret``），两者可�
 | --- | --- |
 | `locate_qt6gui_dll() -> Path \| None` | 找**本进程将会加载**的 Qt6Gui.dll（不导入 PySide6）。 |
 | `inspect_dll(path: str \| os.PathLike) -> dict` | 检查一份 Qt6Gui.dll 的补丁状态。 |
-| `patch_dll(path: str \| os.PathLike, backup: bool=True) -> dict` | 给一份 Qt6Gui.dll 打空屏补丁（幂等）。 |
+| `patch_dll(path: str \| os.PathLike, backup: bool=True) -> dict` | 给一份 Qt6Gui.dll 打空屏补丁（幂等；旧版 trampoline 自动重打）。 |
 | `ensure_qt_screen_patched() -> str` | 启动守卫入口（Windows 生效）：已补丁不动，未补丁且匹配则补。 |
 
 #### `locate_qt6gui_dll() -> Path | None`
 
 找**本进程将会加载**的 Qt6Gui.dll（不导入 PySide6）。
 
-打包环境（PyInstaller ``sys._MEIPASS`` / Nuitka）优先查产物目录；
+打包环境（PyInstaller ``sys._MEIPASS``）优先查产物目录；
 源码运行按 ``PySide6`` 包位置查 ``site-packages``。
 
 #### `inspect_dll(path: str | os.PathLike) -> dict`
 
 检查一份 Qt6Gui.dll 的补丁状态。
 
-返回 ``{"status": "patched"|"patchable"|"unsupported", "reason": str,
+返回 ``{"status": "patched"|"patchable"|"legacy"|"unsupported", "reason": str,
 "version": str, "sites": int}``；只读，不写盘。
 
 #### `patch_dll(path: str | os.PathLike, backup: bool=True) -> dict`
 
-给一份 Qt6Gui.dll 打空屏补丁（幂等）。
+给一份 Qt6Gui.dll 打空屏补丁（幂等；旧版 trampoline 自动重打）。
 
 返回与 :func:`inspect_dll` 同形，``action`` 字段为
 ``"already"`` / ``"patched"`` / ``"skipped"``。任何不适用情形都不改盘。
@@ -3621,7 +3554,7 @@ trampoline：``call screen; test rax,rax; je null_target; ret``），两者可�
 
 本机这份程序的发行形态（见模块头两条判据，**只看运行时事实**）。
 
-``executable`` 默认取 ``sys.executable``（打包后就是 ``guji-desktop``）；
+``executable`` 默认取 ``sys.executable``（打包后就是 ``gujitools``）；
 自测可传任意路径 + 假平台名，因此判据本身可离线验证。
 
 #### `target_from_mapping(data) -> UpdateTarget | None`

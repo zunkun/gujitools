@@ -1,8 +1,7 @@
 # -*- coding: utf-8 -*-
 """验证 worker 子进程真实产出的 JSON Lines 协议（一次性/可重跑脚本）。
 
-前面 `tests/selftests/cli/reporter.py` 验证的是「事件对象」；本脚本验证的是
-**真的启一个子进程、真的往 stdout 写、真的被解析**这条链路 ——
+本脚本验证的是**真的启一个子进程、真的往 stdout 写、真的被解析**这条链路 ——
 因为历史上出问题的地方恰恰是「函数调用没问题，但线上协议变了」。
 
 用法：python tests/reporter/reporter_worker_e2e.py
@@ -162,21 +161,6 @@ def main() -> int:
     check("page_boxes 的 image 用 stem 而非绝对路径",
           all("/" not in str(b["image"]) and "\\" not in str(b["image"]) for b in pboxes),
           str([b["image"] for b in pboxes]))
-
-    print("== 4. CLI 侧不注入 reporter 时协议无副作用 ==")
-    # CLI 直接调 functions，stdout 里不应该出现任何 JSON Lines 事件
-    proc = subprocess.run(
-        [PY, "cli.py", "extract", "-i", str(pdf), "-o", str(tmp / "cli_out")],
-        cwd=str(ROOT), capture_output=True, text=True, encoding="utf-8",
-        errors="replace", timeout=300,
-        env={**__import__("os").environ, "PYTHONIOENCODING": "utf-8"},
-    )
-    check("CLI extract 退出码 0", proc.returncode == 0, proc.stderr[-500:])
-    json_like = [l for l in proc.stdout.splitlines()
-                 if l.strip().startswith("{") and '"type"' in l]
-    check("CLI stdout 不含任何 JSON 事件", not json_like, str(json_like[:3]))
-    check("CLI 仍打印人读进度", "处理完成" in proc.stdout or "进度:" in proc.stdout,
-          proc.stdout[:300])
 
     print()
     if FAILURES:

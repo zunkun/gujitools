@@ -9,33 +9,23 @@
 
 ## 下载程序
 
-下载 `gujitools_setup_<版本>_<平台>.exe`（两种模式一体，依赖已内置，装上就能用）。
+下载 `gujitools_setup_<版本>_<平台>.exe`（依赖已内置，装上就能用）。
 不想安装也可以用同页提供的 **绿色免安装版** `gujitools_portable_<版本>_<平台>.zip`：
-解压后双击 `guji-desktop.exe` 即可运行，不写注册表、不建快捷方式。
+解压后双击 `gujitools.exe` 即可运行，不写注册表、不建快捷方式。
 
 👉 **[Windows 下载（安装包 / 绿色免安装版）](https://github.com/zunkun/gujitools/releases/latest)**
 
 - 系统要求 **Windows 10 (1809) 及以上 / Windows 11**，64 位
-- 安装版：开始菜单「古籍重製」进桌面端；命令行 `guji` 自动加入 PATH
-- 绿色版：解压即用，需手动把解压出的 `guji` 目录加进 PATH 才能用 `guji` 命令
+- 安装版：开始菜单「古籍重製」进桌面端
+- 绿色版：解压即用，双击 `gujitools.exe` 即可
 
 Linux 同页提供 `gujitools_<版本>_<架构>.deb`（安装版，`sudo apt install ./<文件>`）
 与 `gujitools_portable_<版本>_linux-<架构>.tar.gz`（绿色版）。程序内「检查更新」
 会按你当前运行的形态自动挑对应文件（安装版下安装包、绿色版下绿色包），下完按
 弹窗提示操作即可。
 
-## 两种使用模式
-
-|      | 桌面端（GUI）                            | 命令行（CLI）                   |
-| ---- | ---------------------------------------- | ------------------------------- |
-| 启动 | 开始菜单「古籍重製」                     | 终端 `guji <命令>`              |
-| 适合 | 手工逐本处理，看预览、手绘修正、拼版拖摆 | 批量处理、脚本集成、无界面环境  |
-| 参考 | [桌面端参考](docs/guide/user-guide.md)   | [桌面端参考](docs/guide/cli.md) |
-
-> 拼版目前只在桌面端提供；
-> 命令行覆盖 提取 / 检测 / 裁剪 / 去底色 / 生成PDF 五个命令
->（`extract`、`detect`、`crop`、`cropremove`、`rembg`、`print`）。
-> 其中 `detect` 是**非必要**步骤：`crop` / `cropremove` 内部已调用同一套检测算法。
+> 所有处理步骤由程序自己以 `gujitools.exe --worker` 子进程执行，不需要
+> 另装命令行工具。
 
 ## 桌面程序
 
@@ -113,4 +103,3 @@ Linux 同页提供 `gujitools_<版本>_<架构>.deb`（安装版，`sudo apt ins
 ## 相关文档
 
 1. [用户操作手册](docs/guide/user-guide.md)
-2. [命令行手册](docs/guide/cli.md)

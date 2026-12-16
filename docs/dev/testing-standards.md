@@ -10,13 +10,13 @@
 | L0 架构守卫 | 分层方向、单一事实来源不漂移、文档/注册点一致 | 秒级、静态 | 无 Qt/子进程 | `layering`、`defaults_drift`、`command_registry`、`params_spec`、`docs_layout` |
 | L1 纯函数 | 几何/排序/算法数学 | 快 | 无 Qt | `box_geometry`、`page_order`、`print_number_format` |
 | L2 控件接线 | 「按钮摆出来没、点下去接没接线」——用户交互层 | 中 | offscreen Qt，**不起子进程** | `detect_module_page`、`flow_ui`、`image_context_menu` |
-| L3 端到端 | 从入口跑到产物落盘（GUI worker 子进程 / CLI `subprocess`） | 慢 | 子进程/模型/重依赖 | `extract`、`detect`、`rembg`、`cli_run`、`print_rect_pdf_e2e` |
+| L3 端到端 | 从入口跑到产物落盘（GUI worker 子进程） | 慢 | 子进程/模型/重依赖 | `extract`、`detect`、`rembg`、`print_rect_pdf_e2e` |
 
 **强制规则**：
 
 1. 每个功能域**至少**有 L2 覆盖——"相关代码存在"不算覆盖，"按钮点得动、点了走到对的地方"才算。
-2. 有 CLI 入口的功能必须有 L3 CLI 端到端（`cli_run`），有 GUI 流程的必须有 L3 worker 端到端。
-3. L0 守卫是"改了就必红"的安全网：新增 CLI 参数、新增步骤、改默认值时，必须确认对应守卫模块
+2. 有 GUI 流程的功能必须有 L3 worker 端到端（真起子进程、真落盘）。
+3. L0 守卫是"改了就必红"的安全网：新增参数、新增步骤、改默认值时，必须确认对应守卫模块
    （`command_registry` / `defaults_drift` / `params_spec`）的断言天然覆盖，否则补断言。
 4. 探针脚本（`tests/probes/probe_*.py`）只允许两类：**视觉截图工具**（与 `bpm_shot.py` 同类）和
    **一次性排查记录**（用完可删）。凡是"判据适合自动化"的探针，**必须转正**为 selftest——
@@ -29,7 +29,7 @@
   `probes/`、进度协议双跑 `reporter/`、共享设施（`tmpdir.py`）`common/`、临时产物
   `tmp/`（已 gitignore）。新增探针/脚本放对应子目录，**不要在 `tests/` 根新建 .py**。
 - **按功能域分目录**：用例放 `tests/selftests/<分类>/` 下，现有分类
-  `architecture`（分层/单一事实来源/文档与发布）、`cli`、`algorithms`（纯算法与格式）、
+  `architecture`（分层/单一事实来源/文档与发布）、`algorithms`（纯算法与格式）、
   `safety`（健壮性/资源/持久化）、`flow`（BPM 与步骤编排）、`task`（任务列表/详情）、
   `ui`（通用界面/缩略图/预览壳层）、`image_editor`、`detect`、`extract`、`rembg`、
   `printing`（PDF 排版与拼版）。分类目录的 `__init__.py` 只写 `CATEGORY = True`，
@@ -98,19 +98,16 @@ tests/selftests/<分类>/<NAME>/
 
 ## 3. 测试代码规范
 
-- 与生产代码同一分层约束：`tests/` 也遵守 `utils ← core ← functions ← desktop/cli`，
+- 与生产代码同一分层约束：`tests/` 也遵守 `utils ← core ← functions ← desktop`，
   不许测试代码自己绕层（`layering` 不扫 tests，但规矩不豁免）。
 - 不许用固定 `sleep` 等异步结果——用 `wait_until` / `pump` / `wait_worker`。
 - 不许真弹模态（离屏环境挂死）；模态路径用替身（`silence_source_prompt` 模式）。
-- 端到端 CLI 用 `subprocess.run([sys.executable, "cli.py", ...])`（打包语义等价 `guji`），
-  断退出码 + 断产物文件；YOLO 类命令前先探 `import torch`，模型不可用时打印 SKIP 并继续
-  （跳过必须**显式可见**，不许静默）。
-- 涉及 `functions/` 协议的改动，跑 `tests/reporter/reporter_cli_parity.py` / `reporter_worker_e2e.py`。
+- 涉及 `functions/` 协议的改动，跑 `tests/reporter/reporter_worker_e2e.py`。
 - 用例内不写 `git` / 不动任务目录以外的用户数据。
 
 ## 4. 架构规范（与测试强相关的那部分）
 
-- **单一事实来源**：CLI 参数 `core/command_spec.py`、桌面默认值
+- **单一事实来源**：命令规格 `core/command_spec.py`、桌面默认值
   `desktop/components/panels/params_spec.py`、步骤元数据 `desktop/steps/spec.py::SPECS`。
   任何"第二份手写清单"都是 bug 温床——发现即报警，测试里同样不许复制这些清单，
   要断言就从真源派生（参照 `command_registry` 的写法）。
@@ -124,10 +121,10 @@ tests/selftests/<分类>/<NAME>/
 
 | 功能域 | 必备覆盖 | 现有模块（部分列举） |
 |---|---|---|
-| CLI extract | L0 参数 + L3 端到端 | `arg_types`、`extract_dpi`、`cli_run` |
-| CLI crop / cropremove | L0 + L1 几何 + L3 端到端（area=4 免模型 + 有模型时 area=1/3） | `box_geometry`、`whole_page`、`audit_round2`、`cli_run` |
-| CLI rembg | L0 + L3 端到端 + 目录安全 | `output_dir_safety`、`defaults_drift`、`cli_run` |
-| CLI print | L0 + L3 端到端（yaml 配置） | `print_rect_pdf_e2e`、`cli_run` |
+| extract | L0 参数 + L3 端到端 | `extract_dpi`、`extract`、`extract_quick` |
+| 检测/裁剪几何 | L0 + L1 几何 | `box_geometry`、`detect_shared` |
+| rembg | L0 + L3 端到端 + 目录安全 | `output_dir_safety`、`defaults_drift`、`rembg` |
+| print | L0 + L3 端到端 | `print_rect_pdf_e2e`、`print_font_choice` |
 | 任务流程编辑(BPM) | L1 模型 + L2 渲染/编辑 + 校验 | `flow_bpm`、`flow_ui`、`flow_validate`、`detail_bpm_render` |
 | 图片提取 | L3 worker + L2 交互 | `extract`、`extract_preview`、`history`、`resume` |
 | 检测版框 | L3 YOLO + L2 手绘/框类型/统计 | `detect`、`detect_boxes`、`detect_stats`、`detect_edit` |
@@ -145,9 +142,8 @@ tests/selftests/<分类>/<NAME>/
 | 改动 | 必跑 |
 |---|---|
 | `utils/**`（纯算法） | L1 相关模块 + `layering` |
-| `core/**`（spec/参数） | `command_registry`、`arg_types`、`defaults_drift`、`params_spec`、`audit_round2` |
-| `functions/**`（功能实现） | 该命令的 L3 端到端 + `reporter_cli_parity` / `reporter_worker_e2e` + `layering` |
-| `cli/**` 或 `cli.py` | `cli_run`（全命令冒烟）+ §6 对应 functions 行 |
+| `core/**`（spec/参数） | `command_registry`、`defaults_drift`、`params_spec`、`defaults_single_source` |
+| `functions/**`（功能实现） | 对应功能的 L3 端到端 + `reporter_worker_e2e` + `layering` |
 | `desktop/steps/**`（BPM/调度） | `flow_bpm`、`flow_validate`、`detail_bpm_render`、`scheduler` 相关 |
 | `desktop/pages/**` | 该页面域的 L2 模块 + `pages`、`detail_structure` |
 | `desktop/modules/**`（singletask） | `modules_shell`、`steps_components`、对应 `<key>_module_page` |
@@ -163,8 +159,7 @@ python tests/gui_selftest.py --list                                     # 计划
 ```
 
 - **沙箱受限集合**：本机 shell 的 QProcess 起不来（`ERROR_PIPE_BUSY`，环境问题非代码问题），
-  真起 worker 子进程的模块会红。此时跑 `--skip` 掉子进程类模块的集合 + `cli_run`
-  （CLI 走 `subprocess.run`，不受影响）。
+  真起 worker 子进程的模块会红。此时跑 `--skip` 掉子进程类模块的集合。
 - 退出码 127 是 `QThread: Destroyed` 伪错误，且会吃掉其后模块：**必须**比对
   `--list` 计划数与日志中 `==` 标题数，缺了用 `--only` 补跑。
 - 测试耗时，**不要每改一小处就跑**：按改动攒批，收尾统一跑。
@@ -175,9 +170,9 @@ python tests/gui_selftest.py --list                                     # 计划
 
 1. **功能代码**在正确的层（§4 分层），不违反单一事实来源。
 2. **行为断言**存在且会红：至少一条 L2（"按钮点得动、接线到对的地方"），
-   有 CLI/产物语义的加 L3（"真跑一次、产物落盘正确"）。
+   有产物语义的加 L3（"真跑一次、产物落盘正确"）。
 3. §5 责任表里该功能域的**存量模块仍全绿**（回归不破）。
-4. 文档同步：改了参数/步骤/用法 → `docs/functions/`、`docs/guide/`、API 文档
+4. 文档同步：改了参数/步骤/用法 → `docs/guide/`、API 文档
    （`python tools/gen_api_docs.py --check`）+ `python tools/check_docs.py` 全过。
 5. 现场干净：`git status --short` 无 `??` 临时文件；`_scratch/` 删净；`tests/tmp/` 不进仓库。
 6. **不自动 `git commit`**——汇报 status/diff，等用户明示。

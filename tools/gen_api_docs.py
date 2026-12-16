@@ -1,7 +1,7 @@
 """API 参考文档生成器。
 
 用标准库 `ast` 静态解析源码（**不导入被测模块**，因此不需要 cv2/onnxruntime/PySide6
-等重依赖，离线和 CI 均可运行），把 `desktop` / `cli` / `functions` / `utils`
+等重依赖，离线和 CI 均可运行），把 `desktop` / `functions` / `utils` / `core`
 各包与顶层入口脚本的公开 API 渲染成 Markdown，输出到 `docs/api/`。
 
 为什么用 AST 而不是 `inspect`：
@@ -46,15 +46,14 @@ DEFAULT_OUT = ROOT / "docs" / "api"
 #: (输出文件名, 待扫描目录或 None 表示仓库根目录下的顶层脚本, 展示名, 一句话说明)
 TARGETS: list[tuple[str, str | None, str, str]] = [
     ("desktop", "desktop", "desktop", "桌面端：GUI 主进程、worker 子进程、存储、界面系统"),
-    ("cli", "cli", "cli", "命令行入口层：参数解析、子命令调度"),
-    ("functions", "functions", "functions", "图像处理功能模块：GUI 与 CLI 共用同一套算法"),
+    ("functions", "functions", "functions", "图像处理功能模块：桌面端主进程与 worker 共用"),
     ("utils", "utils", "utils", "通用工具函数：几何、排序、图像 IO、PDF、YOLO"),
-    ("core", "core", "core", "中立共享层：CLI 与 desktop 都依赖且语义必须一致的契约"),
+    ("core", "core", "core", "中立共享层：desktop 与 functions 共用的参数规格与结果契约"),
     ("entrypoints", None, "入口脚本", "仓库顶层的可执行入口与配置读取"),
 ]
 
 #: 顶层入口脚本的收集名单（排除打包脚本等与运行时无关的文件）。
-ROOT_SCRIPTS = ("cli.py", "desktop.py", "config.py")
+ROOT_SCRIPTS = ("desktop.py", "config.py")
 
 GENERATED_BANNER = (
     "<!-- 本文件由 tools/gen_api_docs.py 自动生成，请勿手工编辑。"
@@ -345,8 +344,8 @@ def _cell(text: str) -> str:
 def _prose(text: str) -> str:
     """中和 docstring 里的 Markdown 链接语法。
 
-    docstring 是纯文本说明，不应在生成的文档里变成真链接。例如
-    ``utils/help.py`` 里描述「链接 [text](url) → text」的说明文字，直接渲染会
+    docstring 是纯文本说明，不应在生成的文档里变成真链接。说明文字里若
+    写了「链接 [text](url) → text」这类示例，直接渲染会
     产出一个指向 "url" 的失效链接；转义成 ``]\\(`` 后视觉完全一致但不再是链接。
     """
     return text.replace("](", "]\\(")

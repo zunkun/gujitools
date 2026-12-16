@@ -8,8 +8,8 @@
    的最小公倍数），不会越界；
 3. **前后缀原样拼接**：空前后缀 = 只印数字，程序**不补空格**——想排
    「第 5 页」就自己把前缀写成 ``"第 "``；
-4. **参数三层一致**：CLI / 桌面 / guji.yaml 都有 page_number_format /
-   prefix / suffix，默认「第X頁」（历史形态，改它会动老任务的成品）。
+4. **参数一致**：命令规格 `PRINT_DEFAULTS` / 桌面表单都有
+   page_number_format / prefix / suffix，默认「第X頁」（历史形态，改它会动老任务的成品）。
 """
 
 NAME = "print_number_format"
@@ -104,10 +104,10 @@ def run(ctx) -> None:
        text_of(page_number_format="arabic", page_number_base=9) == "第10頁",
        str(text_of(page_number_format="arabic", page_number_base=9)))
 
-    # ---- 5. 参数三层一致 ----
+    # ---- 5. 参数一致 ----
     from core.command_spec import PRINT_DEFAULTS
 
-    ok("CLI 默认：格式 chinese、前缀「第」、后缀「頁」",
+    ok("命令规格默认：格式 chinese、前缀「第」、后缀「頁」",
        PRINT_DEFAULTS.get("page_number_format") == "chinese"
        and PRINT_DEFAULTS.get("page_number_prefix") == "第"
        and PRINT_DEFAULTS.get("page_number_suffix") == "頁",
@@ -122,7 +122,7 @@ def run(ctx) -> None:
     ok("桌面表单默认含三个页码样式键",
        {"page_number_format", "page_number_prefix", "page_number_suffix"}
        <= set(DEFAULT_PARAMS))
-    ok("桌面默认值与 CLI 一致（不另写一份）",
+    ok("桌面默认值与命令规格一致（不另写一份）",
        DEFAULT_PARAMS["page_number_format"] == PRINT_DEFAULTS["page_number_format"]
        and DEFAULT_PARAMS["page_number_prefix"] == PRINT_DEFAULTS["page_number_prefix"]
        and DEFAULT_PARAMS["page_number_suffix"] == PRINT_DEFAULTS["page_number_suffix"])
@@ -132,27 +132,6 @@ def run(ctx) -> None:
     ok("下拉取值与 utils 的样式枚举一致（防止两边漂移）",
        tuple(v for _, v in PAGE_NUMBER_FORMATS) == tuple(VALUE_ORDER),
        f"{[v for _, v in PAGE_NUMBER_FORMATS]} vs {list(VALUE_ORDER)}")
-
-    import yaml
-
-    root = ctx.project_root if hasattr(ctx, "project_root") else None
-    if root is None:
-        root = os.path.dirname(os.path.dirname(os.path.dirname(
-            os.path.abspath(__file__))))
-    template = yaml.safe_load(
-        open(os.path.join(str(root), "static", "guji.yaml"), encoding="utf-8")
-    )
-    block = template.get("print", {})
-    ok("模板 print 段显式给出三个页码样式键",
-       {"page_number_format", "page_number_prefix", "page_number_suffix"}
-       <= set(block),
-       f"{sorted(k for k in block if k.startswith('page_number'))}")
-    ok("模板值与 CLI 默认值一致",
-       block.get("page_number_format") == "chinese"
-       and block.get("page_number_prefix") == "第"
-       and block.get("page_number_suffix") == "頁",
-       f"{block.get('page_number_format')}/{block.get('page_number_prefix')}/"
-       f"{block.get('page_number_suffix')}")
 
     # ---- 6. 面板：导出与回填 ----
     from desktop.components.panels.print_panel import PrintPanel

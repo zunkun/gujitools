@@ -228,12 +228,14 @@ def _black_binary_alpha_lut(raw) -> bytes | None:
     return bytes(table)
 
 
-def _open_black_alpha(path: str):
+def _open_black_alpha(path: str, lut: bytes | None = None):
     """把一张纯黑二值墨源图直接解成 ``L`` alpha 蒙版；不是该形态/读不到返回 None。
 
     ⚠️ 走 ``P`` 模式的索引字节 ``translate`` 出 alpha，**不**经 ``convert("RGBA")``：
     30MP 页的 RGBA 缓冲 120MB，而这里只有 30MB，且后续缩放/旋转只算一条通道
     （与旧路径逐像素一致：黑墨的 RGB 恒为 0，只有 alpha 带信息）。
+    ⚠️ ``Image.frombuffer`` 直接包装 ``translate`` 出来的只读缓冲（不另拷一份 L
+    图）：每张 42MP 源省 42MB 峰值与 ~8ms；蒙版只当只读裁剪/缩放/粘贴掩码用。
     """
     from PIL import Image
 
@@ -242,14 +244,15 @@ def _open_black_alpha(path: str):
     except Exception:  # noqa: BLE001 - 坏图交回旧路径逐页兜底（跳过该图）
         return None
     try:
-        lut = _black_binary_alpha_lut(raw)
         if lut is None:
-            return None
+            lut = _black_binary_alpha_lut(raw)
+            if lut is None:
+                return None
         raw.load()
         data = raw.tobytes().translate(lut)
         if len(data) != raw.width * raw.height:
             return None
-        return Image.frombytes("L", raw.size, data)
+        return Image.frombuffer("L", raw.size, data, "raw", "L", 0, 1)
     except Exception:  # noqa: BLE001 - 解不开就回退旧路径
         return None
     finally:
@@ -259,10 +262,23 @@ def _open_black_alpha(path: str):
             pass
 
 
-def _compose_alpha_canvas(page: dict, background=TRANSPARENT_BACKGROUND):
-    """拼版的**只算 alpha** 快速路径：透明底 + 全是纯黑二值墨源 ⇒ ``L`` 蒙版。
+def _probe_black_alpha_lut(path: str) -> bytes | None:
+    """只读图头校验源图是否为纯黑二值墨 P+tRNS（不解码整图）；通过返回 LUT。"""
+    from PIL import Image
 
-    与旧 RGBA 路径逐像素一致（输出 RGBA 时再补成 ``(0,0,0,alpha)``）：
+    try:
+        with Image.open(path) as raw:
+            return _black_binary_alpha_lut(raw)
+    except Exception:  # noqa: BLE001 - 读不到交回旧路径
+        return None
+
+
+def _compose_alpha_canvas(page: dict, background=TRANSPARENT_BACKGROUND):
+    """拼版的**只算墨** 快速路径：透明底/白底 + 纯黑二值墨源 ⇒ ``L`` 墨蒙版。
+
+    返回的 ``L`` 图是**墨的蒙版**（255 = 黑墨，0 = 无墨）；底色只影响之后怎么
+    展开（透明底 :func:`_alpha_to_rgba` / 白底反相成不透明灰阶），合成本身
+    与底色无关。与旧 RGBA 路径逐像素一致：
 
     - 去底色源图（``rembg`` 产物，P + tRNS）只有「黑墨 / 透明」两态，旧路径把
       4 通道 RGBA 整个拿去 LANCZOS 缩放、BICUBIC 旋转、阈值化、alpha 合成，
@@ -271,19 +287,23 @@ def _compose_alpha_canvas(page: dict, background=TRANSPARENT_BACKGROUND):
       只有**源图确实同时用了 0 与 255 两态**（``is_binary_source`` 同口径）才压，
       与旧路径的 ``binary`` 判据一致；
     - 二进制透明层叠加到透明黑底 = alpha 取并集，``paste(255, pos, alpha)`` 与
-      ``alpha_composite`` 等价。
+      ``alpha_composite`` 等价（重合处墨色一致，底只影响无墨处）。
 
-    不适用（非透明底、非 P 源图、带软边、非黑墨、空页等）返回 None，调用方
+    适用底色：:data:`TRANSPARENT_BACKGROUND`（透明底）或
+    :data:`WHITE_BACKGROUND`（白底成品，2026-12-16 起任务流程默认写白底）。
+    不适用（别的底色、非 P 源图、带软边、非黑墨、空页等）返回 None，调用方
     回退旧路径，保证任何形态下输出逐像素不变。
     """
     from PIL import Image
 
-    if tuple(background) != tuple(TRANSPARENT_BACKGROUND):
+    if tuple(background) not in (
+        tuple(TRANSPARENT_BACKGROUND), tuple(WHITE_BACKGROUND)
+    ):
         return None
     raw_items = (page or {}).get("items") or []
     if not raw_items:
         return None
-    loaded = []
+    prepared = []
     for item in raw_items:
         try:
             x, y, w, h = item["rect"]
@@ -294,17 +314,22 @@ def _compose_alpha_canvas(page: dict, background=TRANSPARENT_BACKGROUND):
             return None
         if w <= 0 or h <= 0:
             continue                      # 旧路径同样跳过无效项
-        alpha = _open_black_alpha(str(item.get("file") or ""))
-        if alpha is None:
+        path = str(item.get("file") or "")
+        lut = _probe_black_alpha_lut(path)
+        if lut is None:
             return None
-        loaded.append((float(x), float(y), w, h, rotation, alpha))
-    if not loaded:
+        prepared.append((float(x), float(y), w, h, rotation, path, lut))
+    if not prepared:
         return None                       # 空页/全无效：交回旧路径保持原行为
     left, top, right, bottom = page_bounds(page)
     width = max(1, int(round(right - left)))
     height = max(1, int(round(bottom - top)))
     canvas = Image.new("L", (width, height), 0)
-    for x, y, w, h, rotation, alpha in loaded:
+    for x, y, w, h, rotation, path, lut in prepared:
+        # 逐项解码→变换→粘贴，用完即丢：不把两张源蒙版同时攥在内存里
+        alpha = _open_black_alpha(path, lut)
+        if alpha is None:
+            return None
         box = alpha.getbbox()
         if box is not None and box != (0, 0, alpha.width, alpha.height):
             alpha = alpha.crop(box)
@@ -331,31 +356,46 @@ def _compose_alpha_canvas(page: dict, background=TRANSPARENT_BACKGROUND):
         )
         # PIL 的 paste 与 alpha_composite 对越界/负坐标同样按画布裁剪，无需特判
         canvas.paste(255, position, alpha)
+        del alpha
     return canvas
 
 
-def _alpha_to_rgba(alpha):
-    """``L`` alpha 蒙版 → 纯黑墨 RGBA 图（与旧 ``compose_page`` 成品逐像素一致）。"""
+def _alpha_to_rgba(alpha, background=TRANSPARENT_BACKGROUND):
+    """``L`` 墨蒙版 → RGBA 图（与旧 ``compose_page`` 对应底色成品逐像素一致）。
+
+    透明底 → ``(0,0,0,alpha)``（无墨处透明黑）；白底 → 不透明 ``(灰度,255)``
+    （墨黑 0、纸白 255；与旧白底路径 ``alpha_composite`` 到白画布逐像素一致）。
+    """
     from PIL import Image
 
+    if tuple(background) == tuple(WHITE_BACKGROUND):
+        # alpha 255(墨) → 灰 0(黑)；alpha 0(无墨) → 灰 255(白)；L→RGBA 补 alpha=255
+        inverted = alpha.point(bytes(255 - value for value in range(256)))
+        return inverted.convert("RGBA")
     image = Image.new("RGBA", alpha.size, (0, 0, 0, 0))
     image.putalpha(alpha)
     return image
 
 
-def _encode_alpha_page_bytes(alpha, target: Path) -> bytes:
-    """纯黑二值墨的 ``L`` alpha 蒙版 → 成品字节（PNG / 需压白底的 JPEG）。"""
+def _encode_alpha_page_bytes(alpha, target: Path,
+                             background=TRANSPARENT_BACKGROUND) -> bytes:
+    """纯黑二值墨的 ``L`` 墨蒙版 → 成品字节（PNG / JPEG，按底色展开）。"""
     if Path(target).suffix.lower() in _JPG_SUFFIXES:
-        return _encode_page_bytes(_alpha_to_rgba(alpha), target)
+        return _encode_page_bytes(_alpha_to_rgba(alpha, background), target)
     from utils.compact_png import encode_binary_ink_png
 
-    data, _info = encode_binary_ink_png(alpha)
+    data, _info = encode_binary_ink_png(
+        alpha,
+        white_background=tuple(background) == tuple(WHITE_BACKGROUND),
+    )
     return data
 
 
-def _save_alpha_page_atomic(alpha, target: Path) -> None:
-    """把纯黑二值墨的 ``L`` alpha 蒙版原子落成紧凑 PNG（与旧落盘逐字节一致）。"""
-    write_bytes_atomic(target, _encode_alpha_page_bytes(alpha, target))
+def _save_alpha_page_atomic(alpha, target: Path,
+                            background=TRANSPARENT_BACKGROUND) -> None:
+    """把纯黑二值墨的 ``L`` 墨蒙版原子落成紧凑 PNG（与旧落盘逐字节一致）。"""
+    write_bytes_atomic(
+        target, _encode_alpha_page_bytes(alpha, target, background))
 
 
 def compose_page(page: dict, background=TRANSPARENT_BACKGROUND):
@@ -377,18 +417,19 @@ def compose_page(page: dict, background=TRANSPARENT_BACKGROUND):
     二值阈值化（源图 alpha 本来就只有 0/255），没有透明通道的源图不裁透明边、
     也不走 alpha 合成（直接 ``paste``）。输出与逐步全做**逐像素一致**。
 
-    ⚠️ 去底色源图（P + tRNS 的纯黑二值墨）走**单通道 alpha** 快速路径
-    （:func:`_compose_alpha_canvas`，2026-12-16 提速）：输出与旧 RGBA 路径
-    逐像素一致，只是不再让 4 通道整幅缩放/旋转/合成。
+    ⚠️ 去底色源图（P + tRNS 的纯黑二值墨）走**单通道墨蒙版**快速路径
+    （:func:`_compose_alpha_canvas`，2026-12-16 提速）：透明底/白底都与旧 RGBA
+    路径逐像素一致，只是不再让 4 通道整幅缩放/旋转/合成。
 
     参数:
         page: 版面页字典（``normalize_page`` 过的口径）。
         background: 画布底色 RGBA 四元组；透明底 :data:`TRANSPARENT_BACKGROUND`
-            （默认）或白底 :data:`WHITE_BACKGROUND`。
+            （默认，低层兼容）或白底 :data:`WHITE_BACKGROUND`（任务流程/独立
+            导出成品现在都用它，2026-12-16 用户：写盘白底）。
     """
     alpha = _compose_alpha_canvas(page, background)
     if alpha is not None:
-        return _alpha_to_rgba(alpha)
+        return _alpha_to_rgba(alpha, background)
     return _compose_page_legacy(page, background)
 
 
@@ -420,6 +461,8 @@ def _compose_page_legacy(page: dict, background=TRANSPARENT_BACKGROUND):
         binary = (
             is_binary_source(source, file_text) if (resizing or rotation) else False
         )
+        # 源图只用于判二值/裁边：判完立刻放掉，别让它和后续 resize 副本一起占内存
+        del source
         # ⚠️ 先裁掉透明留白再 resize：``rect`` 按**可见内容**记（见
         #    ``refresh_rects_for_edited_source``），不裁的话整张图会被硬塞
         #    进内容尺寸的框里 ⇒ 内容压扁。
@@ -442,6 +485,7 @@ def _compose_page_legacy(page: dict, background=TRANSPARENT_BACKGROUND):
             canvas.alpha_composite(image, position)
         else:
             canvas.paste(image, position)
+        del image                         # 下一项解码前先放掉这一项的临时图
     return canvas
 
 
@@ -571,9 +615,9 @@ def _prepare_page_bytes(page: dict, target: Path, background) -> bytes | None:
         alpha = None
     if alpha is not None:
         if target.suffix.lower() in _JPG_SUFFIXES:
-            image = _alpha_to_rgba(alpha)
+            image = _alpha_to_rgba(alpha, background)
         else:
-            return _encode_alpha_page_bytes(alpha, target)
+            return _encode_alpha_page_bytes(alpha, target, background)
     else:
         try:
             image = _compose_page_legacy(page, background)
@@ -628,9 +672,9 @@ def compose_doc(doc: dict, dest_dir, report=None,
     可能重入本模块的事（例如再调一次 ``compose_doc`` 会死锁）。
 
     ``background``：成品页画布底色，语义与 :func:`compose_page` 一致——
-    默认透明底（任务流程：PDF 侧压平白纸、编辑器要透明）；独立拼图页
-    「导出成品」显式传 :data:`WHITE_BACKGROUND`（2026-10-13 用户：singletask
-    导出的 PNG 就是交付物，不要透明底）。
+    默认透明底（低层兼容：PDF 侧压平白纸）；独立拼图页「导出成品」显式传
+    :data:`WHITE_BACKGROUND`，2026-12-16 起任务流程 `ImpositionComposeWorker`
+    也显式传白底（成品不再透明）。
 
     ``on_written``（可选）：``(index, page) -> None``，**每成功写出一页就调一次**。
     任务流程拿它把该页的内容签名立刻记进侧车文件：整轮若被关程序/崩溃打断，
@@ -684,9 +728,9 @@ def compose_doc(doc: dict, dest_dir, report=None,
                         pass
                 page = pages[index]
                 target = _target_for(index, page)
-                # 快速路径：透明底 + 纯黑二值墨 P 源（去底色产物的常态形态）直接算
-                # alpha 蒙版并写紧凑调色板 PNG；与旧路径逐像素、逐字节一致（见
-                # ``_compose_alpha_canvas`` / ``_save_alpha_page_atomic``）。
+                # 快速路径：透明底/白底 + 纯黑二值墨 P 源（去底色产物的常态形态）
+                # 直接算墨蒙版并按底色写紧凑调色板 PNG；与旧路径逐像素、逐字节一致
+                # （见 ``_compose_alpha_canvas`` / ``_save_alpha_page_atomic``）。
                 # JPEG 成品需要白底压平，仍转回 RGBA 交给 _save_page_atomic（合成段同样受益）。
                 alpha = None
                 try:
@@ -697,7 +741,7 @@ def compose_doc(doc: dict, dest_dir, report=None,
                     if alpha is None:
                         image = _compose_page_legacy(page, background)
                     elif target.suffix.lower() in _JPG_SUFFIXES:
-                        image = _alpha_to_rgba(alpha)   # JPEG 仍由 _save_page_atomic 压白底
+                        image = _alpha_to_rgba(alpha, background)
                     else:
                         image = None
                 except Exception:  # noqa: BLE001 - 单页失败不影响其余页
@@ -708,7 +752,7 @@ def compose_doc(doc: dict, dest_dir, report=None,
                 _drop_other_format(dest, index + 1, target.suffix.lower())
                 try:
                     if image is None:
-                        _save_alpha_page_atomic(alpha, target)
+                        _save_alpha_page_atomic(alpha, target, background)
                     else:
                         _save_page_atomic(image, target)
                 except OSError as exc:

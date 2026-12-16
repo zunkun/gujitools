@@ -20,7 +20,7 @@ TEXT_SIDE_OFFSET_MM = 0.0
 #: 页码数字的样式（下拉顺序即界面顺序）
 PAGE_NUMBER_FORMATS = ("chinese", "arabic", "ganzhi")
 #: 三者是**唯一定义处**：``core.command_spec.PRINT_DEFAULTS`` 从这里取，
-#: 桌面表单与 guji.yaml 再跟着 CLI 走（默认值只保留一份）。
+#: 桌面表单再一起引用（默认值只保留一份）。
 #: 默认「第X頁」是历史形态，改它会改变老任务的成品。
 DEFAULT_PAGE_NUMBER_FORMAT = "chinese"
 DEFAULT_PAGE_NUMBER_PREFIX = "第"

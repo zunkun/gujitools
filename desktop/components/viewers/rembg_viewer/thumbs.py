@@ -102,7 +102,7 @@ class ThumbsCacheMixin(RembgViewerHost):
         """告诉本控件哪些图已有缓存小图（``真实图路径 → 缓存路径``）。
 
         用户 2026-10-03：所有独立任务左栏都显示缩略图，且统一缓存在
-        ``~/Documents/guji/singletask``。这里**只换缩略图来源**、不动条目与
+        ``~/Documents/gujitools/singletask``。这里**只换缩略图来源**、不动条目与
         大图——所以宿主渲好一张就能立刻刷那一条（``refresh_page``），
         不必重建整个缩略图条。
 

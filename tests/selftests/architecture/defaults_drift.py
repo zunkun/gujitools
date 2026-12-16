@@ -5,11 +5,10 @@
 
 | # | 漂移 | 后果 |
 |---|---|---|
-| F1 | argparse 的 `--ext` choices 宣传 tiff，而校验器只允许 jpg/png | 用户按 `--help` 操作反而报错 |
-| F2 | 默认渲染 DPI `300` 在 4 个文件里各写一遍 | CLI/GUI/库三方默认值会悄悄分叉 |
+| F2 | 默认渲染 DPI `300` 在 4 个文件里各写一遍 | GUI/库两方默认值会悄悄分叉 |
 | F3 | `core.IMAGE_EXTS`（输出 2 种）与 `utils.IMAGE_EXTS`（输入 8 种）**同名不同义** | 极易互相误用 |
 | F4 | `_FONT_EXTS` 三份，`font_setup` 那份多一个 `.otc` | `.otc` 能被体检扫到却不在候选表里 |
-| F5 | `pdf_extract` 的签名默认值（zoom=2/quick=False）与规格（1/True）**相反** | "直接调库"与"走 CLI"是两套行为 |
+| F5 | `pdf_extract` 的签名默认值（zoom=2/quick=False）与规格（1/True）**相反** | "直接调库"与"走规格"是两套行为 |
 | F6 | `rembg_page` 的默认参数与 `command_spec` 的 rembg 默认值各一份 | 调阈值时只改一处 |
 | F7 | `natural_sort_key` 对 `page1`/`page01` 生成相同键 | 输入来自 `iterdir()` → 两次运行页序可能不同 |
 | F8 | 字体按"注册名"去重 → 同一字体被注册两遍（`simfang` / `simfang_2`） | PDF 白多嵌一份字体子集 |
@@ -39,18 +38,16 @@ def run(ctx) -> None:
        "仍有裸 IMAGE_EXTS 定义")
     ok("utils 那边仍是输入侧的 IMAGE_EXTS", "IMAGE_EXTS = {" in text_of("utils/file_utils.py"))
 
-    # ---- F1：argparse 的 choices 与校验器的枚举一致 ----
+    # ---- F1：CLI 已移除；detect 的校验器仍用共享枚举 ----
     from core.command_spec import OUTPUT_IMAGE_EXTS
 
-    cli_code = text_of("cli/cli_args.py")
-    declared = set(re.findall(r'choices=\[([^\]]+)\]', cli_code))
-    flat = set()
-    for item in declared:
-        flat |= {s.strip().strip('"\'').lower() for s in item.split(",") if s.strip()}
-    advertised = flat & {"jpg", "png", "tiff", "tif"}
-    ok("argparse 宣传的图片格式 ⊆ 校验器允许的格式",
-       advertised <= set(OUTPUT_IMAGE_EXTS),
-       f"宣传={sorted(advertised)} 允许={sorted(OUTPUT_IMAGE_EXTS)}")
+    ok("cli/cli_args.py 已随 CLI 入口移除",
+       not (repo / "cli" / "cli_args.py").exists()
+       and not (repo / "cli").exists(),
+       "CLI 参数解析层仍存在")
+    ok("core 仍导出共享输出图片枚举",
+       set(OUTPUT_IMAGE_EXTS) == {"jpg", "png", "tiff"},
+       str(sorted(OUTPUT_IMAGE_EXTS)))
     inline_tuple = '("jpg", "png", "tiff")'
     inline_count = core_code.count(inline_tuple)
     ok("detect 的校验器用共享枚举（不再内联元组）",
@@ -120,7 +117,7 @@ def run(ctx) -> None:
     ok("rembg 的规格默认值 = utils 里的常量", not drift, str(drift))
     ok("rembg_page 的签名默认值也用同一批常量",
        "offset: int = REMBG_DEFAULT_OFFSET" in text_of("utils/image_utils.py"))
-    ok("CLI 算法枚举 = 算法族注册表",
+    ok("rembg 算法枚举 = 算法族注册表",
        COMMAND_SPECS["rembg"].defaults["algorithm"] in ALGORITHM_KEYS
        and set(ALGORITHM_KEYS) == set(REMBG_ALGORITHMS),
        f"{ALGORITHM_KEYS} vs {REMBG_ALGORITHMS}")

@@ -198,7 +198,7 @@ P + tRNS 纯黑二值墨稿）。实测一页 42MP 成品从合成到落盘约 *
   `utils.compact_png.encode_binary_ink_png`），跳过 RGBA 拷贝与 `_plan` 扫描，
   成品**逐字节一致**；
 - 实测同页：合成 1.5s → 0.52s，落盘 1.1s → 0.28s，整页 **~3.5s → ~0.8s
-  （约 3~4 倍）**；其余形态（白底、软边、非纯黑墨、JPEG 成品）自动回退旧路径。
+  （约 3~4 倍）**；其余形态（带软边、非纯黑墨源等）自动回退旧路径。
 - `docs/api` 已随 `tools/gen_api_docs.py` 重生成。
 
 页级多线程（2026-12-16 同日追加，已落地）：
@@ -225,3 +225,62 @@ P + tRNS 纯黑二值墨稿）。实测一页 42MP 成品从合成到落盘约 *
 3. 若单个大图仍要更快，优先用现有 C 库并行/降级（zlib-ng 已在用），
    而不是引入 Rust 重写 PNG 编解码（Pillow 的 zlib-ng/libjpeg-turbo 已是 C
    优化实现，Rust `fdeflate`/`zune-png` 等最多作用于 zlib 那 20~30% 的时间）。
+
+## 8. 白底成品（2026-12-16 用户：拼版写盘不透明）
+
+需求：拼版成品不再透明、写盘用白底；**页面拖动/重叠操作时仍要看得到底下那张
+图的像素**。结论：可行且不改编辑体验——拼版画布本来就是纯白底（`PAGE_COLOR
+= #ffffff`），每张源图仍以各自 RGBA 单独 `drawImage` 叠加（透明孔露出下层墨迹），
+透明只属于**源图**，与成品 PNG 是否带 alpha 无关；只有落盘/下游读到的是白底。
+
+实现：
+
+- `utils.compact_png.encode_binary_ink_png(..., white_background=True)`：纯黑
+  二值墨蒙版 → **不透明** 1 位调色板 PNG（墨黑 0 / 纸白 255，无 tRNS）；三种
+  形态（两态 / 全透明→全白 / 全墨→全黑）均与 `encode_png_compact` 对白底
+  不透明 RGBA 逐字节一致；白底 42MP 编码 ~269ms、671KB（与透明底同量级、略快）。
+- `services.imposition.compose`：`_compose_alpha_canvas` 透明底/白底共用同一
+  墨蒙版；`_alpha_to_rgba` 白底反相为不透明 RGBA；`compose_page` 白底快速路径
+  与旧白底 RGBA 路径**逐像素一致**（实测 42MP 页 1.52s → 0.65s）。
+- 任务流程 `ImpositionComposeWorker` 默认/显式 `background=WHITE_BACKGROUND`；
+  独立拼图页导出本来就是白底；任务详情整页预览也传白底。页面画布/源图编辑
+  不改（源图透明叠加保留，重叠仍见底部像素）。
+- 旧版透明底成品迁移：`imposition_layout.compose._png_has_alpha` 读 PNG 块头
+  （IHDR/tRNS，不到 IDAT）判旧成品带 alpha → 视为过期重合成白底；不改
+  `compose_doc`/`compose_page` 低层默认（仍可显式传透明底）。
+- PDF 侧 `functions/print/image._load_image`：无 tRNS 的 P 成品按灰度调色板转
+  `L`（或非灰转 RGB），走既有灰度/二值/降采样链而不是让 fpdf 当 8bit Indexed；
+  实测 42MP 页加载 798ms（透明 P+tRNS→RGBA→压平）→ **264ms**（白底 P→L），
+  PDF 页体积不变（1476KB，像素和一致）。
+
+自测：`png_compact` 33 项、`imposition_binary` 26 项、`imposition` 455 项、
+`imposition_fresh` 15 项（含白底成品、旧透明成品判过期）、`imposition_cancel`
+65 项、`module_progress` 51 项、`multi_node` 113 项、`stage_content_fresh`
+54 项等通过。
+
+## 9. 多线程内存实测与中间态释放（2026-12-16 用户报「多线程内存涨很多」）
+
+结论：**不是拼完不释放/跨轮泄漏**，而是一次最多 4 页在飞的并发峰值 + 三处
+中间态释放偏晚（已修）。
+
+- 跨轮：`compose_doc` 第 1/2/3 轮后 Working Set 都回落到 ~42MB、线程数回 1，
+  Private/Commit 稳定 ~381MB（单线程也一样 ~375MB，属于 Windows/CRT 堆保留的
+  high-water，`gc.collect()` 不回收、也不继续涨）；`compose_doc` 没有持有页面
+  像素的全局缓存（`_BINARY_CACHE` 只存 bool）。
+- 并发峰：12 页 42MP 二值页（去底色 P 稿）：单线程 peak WS 143MB，4 线程约
+  380MB（+237MB，约 2.6x；每多一个 worker 约 +80MB）；12 页 9MP 通用 RGBA 页：
+  单线程 206MB，4 线程约 550MB（+344MB，约 2.7x；每多一个 worker 约 +115MB）。
+  4 线程相对单线程速度约 1.9~2.0x；2 线程约省一半内存、速度约 1.5~1.7x。
+- 已修的释放延迟：
+  1. `_compose_alpha_canvas` 原先把每页两张源图的 alpha 蒙版都解进 `loaded`
+     列表才合成；改为先只读图头校验，再逐项解码→变换→`paste`→`del alpha`；
+  2. `_open_black_alpha` 原先 `translate` 字节后再 `Image.frombytes` 多拷一份 L
+     蒙版；改用 `Image.frombuffer(..., data, "raw", "L", 0, 1)` 只读零拷贝，
+     每张源图省一份 21~42MB；
+  3. `_compose_page_legacy` 原先上一张图的 `source`/`image` 要等下一张解码后才
+     被赋值覆盖；现在二值判定后就 `del source`，合成后 `del image`。
+- 优化前后峰值（12 页，4 线程）：二值 P 页 WS 450→380MB（-16%）、Private
+  peak 811→~760MB（-6~8%）；通用 RGBA 页 WS 692→550MB（-21%）、Private peak
+  1057→924MB（-13%）；单线程也降 15~18%；产出与串行仍逐字节一致，速度不变或略快。
+- 如果还要更低峰值，可把 `compose._COMPOSE_MAX_WORKERS` 从 4 降到 3（通用页峰值
+  ~436MB，速度约为 4 线程的 85~90%）或 2（~308MB，约 65~75%）；本次未改默认。

@@ -61,8 +61,7 @@ TITLE_SIDES: Tuple[str, ...] = ("left", "right", "both")
 #: 命令能**写出**的图片格式。
 #: ⚠️ 名字不能叫 IMAGE_EXTS（2026-09-26 审计）：`utils/file_utils.IMAGE_EXTS`
 #: 是"**能读进来**的输入格式"（8 种），两者含义完全不同却同名，极易误用。
-#: 这里是输出侧，且必须与 `cli/cli_args.py` 里 argparse 的 choices 完全一致
-#: （以前 argparse 宣传 tiff、校验器只允许 jpg/png，用户按 --help 操作反而失败）。
+#: 这里是输出侧的唯一枚举，校验器与表单都从这里取。
 OUTPUT_IMAGE_EXTS: Tuple[str, ...] = ("jpg", "png", "tiff")
 REMBG_TYPES: Tuple[int, ...] = (1, 2, 3)
 #: 去底色阈值算法枚举（唯一定义处：``utils.rembg_algorithms.ALGORITHMS``）。
@@ -284,16 +283,8 @@ def _validate_cropremove(args) -> None:
 def _validate_detect(args) -> None:
     """校验 detect 参数。
 
-    **只校验取值范围，不强制 `--save`。**
-
-    为什么不在校验层拒绝「不带 `--save`」：`CommandArgs.validate()` 是 CLI
-    与 GUI **共用**的。GUI 的 detect 阶段本来就不落盘（坐标经事件通道交给
-    界面画框），若在此处强制 save，会把 GUI 一并拦死。
-
-    「命令行空跑」的拒绝放在 CLI 入口（`cli.__main__._reject_dry_run`），
-    因为只有命令行语境下「不落盘」才等于「白算一趟」；作为代码调用
-    （`functions.detect.DetectFunction` / `detect_page_boxes`）当中间步骤
-    使用时必须保持可用。
+    只校验取值范围，不强制落盘。detect 既用于 GUI 的 detect 阶段（坐标经事件
+    通道交给界面画框），也用于作为 `crop` / `cropremove` 的中间步骤。
     """
     _check_choice(
         str(args.get("ext") or "png").lower().lstrip("."),
@@ -645,9 +636,8 @@ COMMAND_SPECS: Dict[str, CommandSpec] = {
         validators=(_validate_print,),
     ),
     # detect：检测内容框（半幅左右 / 整幅）并上报坐标。
-    # 不带 save 时是**无产出的中间步骤**（仅代码调用有意义）；
-    # 命令行下无 save 的空跑会被 CLI 入口直接拒绝（见 cli.__main__._reject_dry_run）。
-    # 命令行用 --save 时不产出文件，故必须显式 --save 落地标注图，目录规则同 crop。
+    # 不带 save 时是**无产出的中间步骤**（供 GUI detect 阶段 / 代码调用）；
+    # save 开启时按与 crop 相同的目录规则落地标注图。
     "detect": CommandSpec(
         name="detect",
         defaults={"save": False, "ext": "png"},

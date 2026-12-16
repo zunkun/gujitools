@@ -212,32 +212,12 @@ def run(ctx) -> None:
        "default_for" in src and "default_for(" in src,
        "找不到 default_for( 调用")
 
-    # ------------------------------------------------- 6. 文档默认值不漂移
-    # `page_number_font_size` 的 12/18 两套值，源头就是
-    # docs/functions/print.md 的参数表写着 12（面板照抄了文档，command_spec 是 18）。
-    # 文档与代码各写一份数字 → 迟早再漂一次，所以这里钉住。
-    # 只比对**数值型**键：字符串/None 在文档里有 `` `""` ``/``None`` 等写法，
-    # 表示差异会造成假失败，而数值正是最容易悄悄改错的那类。
-    from core.command_spec import PRINT_DEFAULTS as _cli_print
-
-    doc = (_ROOT / "docs" / "functions" / "print.md").read_text(encoding="utf-8")
-    table = {}
-    for m in re.finditer(r"^\|\s*`([a-z_]+)`\s*\|\s*([^|]+?)\s*\|", doc, re.M):
-        table[m.group(1)] = m.group(2).strip()
-    drift = {}
-    for key in ("title_font_size", "page_number_font_size",
-                "page_number_start_page", "page_number_base"):
-        doc_val = table.get(key)
-        if doc_val is None:
-            continue
-        try:
-            doc_num = int(doc_val)
-        except ValueError:
-            continue
-        if doc_num != _cli_print[key]:
-            drift[key] = (doc_num, _cli_print[key])
-    ok("print.md 的数值默认值与 command_spec 一致（文档不再自己写一份）",
-       not drift, f"漂移：{drift}")
+    # ------------------------------------------------- 6. 面板导出的默认值由 params_spec 兜底
+    # 原 docs/functions/print.md 参数表已随 CLI 文档一起移除；默认值真源只剩
+    # core.command_spec 与 params_spec（面板导出必须与前者一致，见第 87 行）。
+    ok("文档里不再保留 CLI 命令手册",
+       not (_ROOT / "docs" / "functions" / "print.md").exists(),
+       "docs/functions/print.md 仍存在")
 
     for panel in panels.values():
         panel.deleteLater()

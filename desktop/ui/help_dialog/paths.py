@@ -13,7 +13,6 @@ from desktop.utils.files import package_dir
 #: 手册条目：(键, 分段开关文案, 文件名)。新增手册只改这里。
 MANUAL_ENTRIES: tuple[tuple[str, str, str], ...] = (
     ("gui", "桌面端操作", "user-guide.md"),
-    ("cli", "命令行", "cli.md"),
 )
 
 #: 生成的 HTML 落在临时目录，**文件名带毫秒时间戳、每次都不一样**。

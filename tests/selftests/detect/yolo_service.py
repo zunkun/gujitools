@@ -73,8 +73,7 @@ def run(ctx) -> None:
         key: os.environ.get(key)
         for key in ("GUJI_YOLO_SERVICE", "GUJI_YOLO_TTL")
     }
-    # 本用例验的就是服务本身，显式打开开关（默认进程两个入口都不属于，
-    # 归属由 cli.py=0 / desktop.py=1 在入口层决定）。
+    # 本用例验的就是服务本身，显式打开开关（默认进程未开启服务）。
     os.environ["GUJI_YOLO_SERVICE"] = "1"
     try:
         # 造一张真实图片：服务是**按路径**读图的，所以必须落盘

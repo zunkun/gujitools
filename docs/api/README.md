@@ -25,8 +25,7 @@ python tools/gen_api_docs.py --check  # 校验是否与源码一致（CI 用）
 | 文档 | 内容 |
 | --- | --- |
 | [desktop](desktop.md) | 桌面端：GUI 主进程、worker 子进程、存储、界面系统 |
-| [cli](cli.md) | 命令行入口层：参数解析、子命令调度 |
-| [functions](functions.md) | 图像处理功能模块：GUI 与 CLI 共用同一套算法 |
+| [functions](functions.md) | 图像处理功能模块：桌面端主进程与 worker 共用 |
 | [utils](utils.md) | 通用工具函数：几何、排序、图像 IO、PDF、YOLO |
-| [core](core.md) | 中立共享层：CLI 与 desktop 都依赖且语义必须一致的契约 |
+| [core](core.md) | 中立共享层：desktop 与 functions 共用的参数规格与结果契约 |
 | [入口脚本](entrypoints.md) | 仓库顶层的可执行入口与配置读取 |

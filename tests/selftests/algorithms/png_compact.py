@@ -234,3 +234,15 @@ def run(ctx) -> None:
     except ValueError:
         refused = True
     ok("encode_binary_ink_png 拒绝非二值蒙版（不猜不压）", refused)
+
+    # 白底模式（2026-12-16：拼版成品写白底）：与白底不透明 RGBA 的通用编码逐字节一致
+    for label, mask in masks.items():
+        white_rgba = np.zeros((mask.shape[0], mask.shape[1], 4), np.uint8)
+        white_rgba[...] = (255, 255, 255, 255)
+        white_rgba[mask == 255, :3] = 0
+        ref_bytes, ref_info = encode_png_compact(white_rgba)
+        got_bytes, got_info = encode_binary_ink_png(
+            Image.fromarray(mask, "L"), white_background=True)
+        ok(f"encode_binary_ink_png 白底（{label}）与不透明 RGBA 编码逐字节一致",
+           got_bytes == ref_bytes and got_info == ref_info,
+           f"{got_info} vs {ref_info}")

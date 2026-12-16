@@ -10,8 +10,8 @@
 
 | 模块              | 职责                           | 主要函数 / 常量                                                                                                                 |
 | ----------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
-| `box_geometry.py` | 版框几何规则（GUI/CLI 共用） | `parse_border_mm`, `compute_final_boxes`                                                                                        |
-| `box_draw.py`     | 检测框标注绘制（GUI/CLI 共用） | `draw_boxes`, `box_color`, `box_name`, `find_cjk_font`                                                                          |
+| `box_geometry.py` | 版框几何规则（预览与 worker 共用） | `parse_border_mm`, `compute_final_boxes`                                                                                        |
+| `box_draw.py`     | 检测框标注绘制（预览与导出共用） | `draw_boxes`, `box_color`, `box_name`, `find_cjk_font`                                                                          |
 | `image_utils.py`  | 图像处理核心算法               | `calculate_auto_threshold`, `extract_red_seal`, `apply_otsu_to_region`, `apply_otsu_whole`, `rembg_page`, `parse_border`, `parse_border_mm` |
 | `rembg_algorithms.py` | 去底色阈值算法族（7 种，统一入口/出口） | `RembgAlgorithm`, `get_algorithm`, `text_mask`, `ALGORITHMS`, `ALGORITHM_KEYS` |
 | `image_io.py`     | OpenCV 读写（中文路径安全）    | `imread`, `imwrite`                                                                                                             |
@@ -25,13 +25,12 @@
 | `string_utils.py` | 字符串辅助                     | `num_to_chinese`                                                                                                                |
 | `fonts.py`        | 中文字体候选（跨平台）         | `cjk_font_paths`, `cjk_font_families`, `first_existing_cjk_font`, `GUJI_FONT_ENV`                                               |
 | `font_setup.py`   | 中文字体体检与 Linux 补装      | `check_cjk_font`, `install_plan`, `install_cjk_fonts`, `classify_failure`, `manual_install_text`                                |
-| `help.py`         | 帮助文本与分页显示             | `process_help_command`                                                                                                          |
 
 ---
 
-## box_geometry.py — 版框几何规则（GUI/CLI 共用）
+## box_geometry.py — 版框几何规则（预览与 worker 共用）
 
-本模块**不导入 cv2/numpy**，因此可以被 GUI 主进程、desktop worker 与 CLI
+本模块**不导入 cv2/numpy**，因此可以被 GUI 主进程、desktop worker 与
 `functions/` 同时复用——这保证了 detect 阶段预览里画出的"最终大框"与 `crop`
 实际切割的区域完全一致（单一实现，不各写一份）。
 
@@ -56,10 +55,10 @@ border 参数的**唯一权威实现**：CSS 风格 1~4 值写法，按 DPI 换�
 
 ---
 
-## box_draw.py — 检测框标注绘制（GUI/CLI 共用）
+## box_draw.py — 检测框标注绘制（预览与导出共用）
 
-**为什么放在 utils**：CLI 的 `guji detect --save` 要把左右框画到图片上落地，
-GUI 的预览控件也要画同样的框。配色与命名必须一致，否则「命令行看到的」和
+**为什么放在 utils**：检测导出要把左右框画到图片上落地，
+GUI 的预览控件也要画同样的框。配色与命名必须一致，否则「导出的图看到的」和
 「界面看到的」是两套东西。视觉约定集中在这里：
 
 - 左框 `#21c178`（绿）、右框 `#3b82f6`（蓝）、合并框 `#f59e0b`（橙）；
@@ -166,13 +165,13 @@ GUI 的预览控件也要画同样的框。配色与命名必须一致，否则�
 ### `rembg_page(img_rgb, gray, *, algorithm="otsu", offset=0, window=25, k=0.2, ...) -> np.ndarray`
 
 **整页去底色的唯一实现**：把灰度图交给算法族算文本掩码，再统一做印章排除、
-形态学去噪与输出类型转换。CLI（`functions/rembg.py`）、桌面端全量执行与实时
-预览都调它，保证三处结果一致。`offset` 只对全局算法生效；局部算法逐像素定
+形态学去噪与输出类型转换。`functions/rembg.py`、桌面端全量执行与实时
+预览都调它，保证各处结果一致。`offset` 只对全局算法生效；局部算法逐像素定
 阈值，会忽略 `offset`（桌面面板选局部算法时该控件置灰并归零）。
 
 `threshold` 参数用于**同页左右裁图共享阈值**（桌面任务流程）：调用方先用
 `shared_threshold()` 合并算好基础阈值，再传给每张图；传 `None` 时按本图
-自行计算。CLI / 独立模块页没有 boxes 上下文，走逐图路径。
+自行计算。独立模块页没有 boxes 上下文，走逐图路径。
 
 ---
 
@@ -321,7 +320,7 @@ GUI 的预览控件也要画同样的框。配色与命名必须一致，否则�
 判断整幅页——整幅框本质是"大一点的单独内容框"，**框原样下传**：area=1/2/3
 统一按合并语义（不拆 `-l/-r`、不镜像；border 空 → 整页写回、框外白），
 只有 **area=4 保留框外内容**（框归一整页，入口
-`utils.box_geometry.whole_page_box`，CLI 与 GUI 共用）。
+`utils.box_geometry.whole_page_box`，各处共用）。
 
 ---
 
@@ -435,7 +434,7 @@ trailer 的 /ID，`output.py:650`）。不碰 fpdf 内部，而是覆盖 `file_i
 "page2.png"]` → `["cover.png", "2-r.png", "2-l.png", "2.png", "10.png",
 "page2.png", "page10.png"]`
 
-GUI 的待打印列表、拼版、去底色查看器与 CLI `print` 都使用它，保证页序一致。
+GUI 的待打印列表、拼版、去底色查看器与 `print` 阶段都使用它，保证页序一致。
 
 ---
 
@@ -445,14 +444,6 @@ GUI 的待打印列表、拼版、去底色查看器与 CLI `print` 都使用它
 
 整数 → 中文数字（支持到万以内）。用于 PDF 页码的「第X頁」标注，例如
 `2` → `二`、`12` → `十二`。负数会加「負」前缀。
-
----
-
-## help.py — 帮助文本与分页显示
-
-### `process_help_command(command)`
-
-根据命令名加载对应的 man 风格帮助文本并分页显示。定义在 `utils/help.py` 中，被 CLI 层调用。
 
 ---
 

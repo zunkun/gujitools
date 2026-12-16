@@ -149,7 +149,7 @@ class SettingsPage(QWidget):
         column.setSpacing(T.SPACE_MD)
 
         # ---- 存储：数据根位置（用户 2026-11-03 要求可更改）----
-        # 卡片正文显示**当前生效**的目录；点「更改」选上级目录（自动补 guji），
+        # 卡片正文显示**当前生效**的目录；点「更改」选上级目录（自动补 gujitools），
         # 再问是否迁移。
         self.storage_group = SettingCardGroup("存储", container)
         self.storage_card = PushSettingCard(
@@ -241,21 +241,21 @@ class SettingsPage(QWidget):
 
     # ------------------------------------------------------------ 存储位置
     def change_storage_location(self) -> None:
-        """选上级目录（自动补 ``guji``）→ 问是否迁移 → 切换 → 重启。
+        """选上级目录（自动补 ``gujitools``）→ 问是否迁移 → 切换 → 重启。
 
-        用户 2026-11-03：「设置增加存储位置选项，默认 ~/Documents/guji，
+        用户 2026-11-03：「设置增加存储位置选项，默认 ~/Documents/gujitools，
         可以更改；选择新目录询问是否将旧数据迁移到新目录，并告知不迁移会
         丢失数据，同意迁移则迁移数据」；同日追加「迁移到某个位置后，还是
-        需要 guji 目录包裹」。
+        需要 gujitools 目录包裹」。
         """
         current = guji_data_dir()
         chosen = QFileDialog.getExistingDirectory(
-            self.window(), "选择存放 guji 数据目录的上级目录", str(current.parent)
+            self.window(), "选择存放 gujitools 数据目录的上级目录", str(current.parent)
         )
         if not chosen:
             return
-        # 数据根始终由 guji 文件夹包裹（用户 2026-11-03：「迁移到某个位置后，
-        # 还是需要 guji 目录包裹」）；选中的目录本身叫 guji 时直接沿用。
+        # 数据根始终由 gujitools 文件夹包裹；选中的目录本身叫 gujitools/guji
+        # 时直接沿用。
         target = resolve_data_root(chosen)
         reason = guard_destination(current, target)
         if reason:
@@ -266,7 +266,7 @@ class SettingsPage(QWidget):
         else:
             body = (
                 f"当前存储位置：\n{current}\n\n"
-                f"新的存储位置（会在所选目录下创建 guji 文件夹）：\n{target}\n\n"
+                f"新的存储位置（会在所选目录下创建 gujitools 文件夹）：\n{target}\n\n"
             )
         if destination_has_content(target):
             body += "⚠️ 新目录里已有内容，迁移会覆盖同名文件。\n\n"

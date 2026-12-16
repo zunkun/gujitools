@@ -24,8 +24,8 @@ worker 子进程 stdout 每行一个 JSON 对象，均含 `type` 与 `task_id/st
 - `functions/` 在关键节点调 `self.reporter.progress(done, total)` /
   `reporter.event("page_boxes", …)`；
 - `utils/pdf_utils.py` 接受可选 `reporter`，上报 `page_size` 与 `progress`；
-- CLI **不注入** reporter → 落到 `core.reporter.CoreReporter` 空实现，
-  输出与人读日志逐字不变；
+- `functions/` 里的功能模块与 `utils.pdf_extract` 接受可选 `reporter`，上报 `page_size` 与 `progress`；
+- 不注入 reporter 时落到 `core.reporter.CoreReporter` 空实现，输出与人读日志逐字不变；
 - desktop 注入 `desktop.stages.events.JsonLinesReporter` → 直接写 JSON Lines。
 
 `ProgressStream` 现在**只**把 print 转发为 `log` 事件（含第三方库输出），
@@ -42,7 +42,7 @@ GUI 侧用「最近一次 progress」在 `finish_stage` 时补齐最终计数。
 阶段路由（`desktop/worker.py`）：`mode=detect` → 单图检测；
 `stage=detect` → `run_detect_stage`（只检测不落盘）；
 `stage=extract` → `run_extract_stage`（直接渲染到 `stages/extract`）；
-`rembg`/`print` → `CommandArgs` + `functions.get_function`（CLI 层）。
+`rembg`/`print` → `CommandArgs` + `functions.get_function`（函数层）。
 
 ## 2. JSON 数据格式
 
@@ -98,7 +98,7 @@ GUI 侧用「最近一次 progress」在 `finish_stage` 时补齐最终计数。
 
 ## 3. area/border 效果区域合成（compose_region_output）
 
-几何规则**只在 `utils/box_geometry` 布局层定义一次**，CLI（numpy 渲染）与
+几何规则**只在 `utils/box_geometry` 布局层定义一次**，worker（numpy 渲染）与
 GUI（QImage 渲染）共同消费同一份 `OutputLayout`，不得各自推导
 （历史上两处各自实现并硬编码同一个 `SYMMETRIC_GAP_MM = 10`，漂移后产生过
 真实 bug：`area=3 + 双框 + border=None` 时 GUI 把并集搬到了画布左上角）：
@@ -186,11 +186,11 @@ GUI（QImage 渲染）共同消费同一份 `OutputLayout`，不得各自推导
 - **print.json**（任务目录）：`[{"file": "…/stages/rembg/1.png", "label": "1"}]`，
   首次进入 print 阶段由 rembg 输出目录（自然排序）初始化。**该数组顺序即页序**
   （唯一事实来源）：拖拽重排 / 删除条目只改数组，不落地任何物理文件。
-- **有序清单**：执行时把数组顺序作为 `args["files"]` 交给 CLI，效果图按该
-  顺序在一次性临时目录中合成（`0001.png`…），CLI 直接按清单加载、不再读
+- **有序清单**：执行时把数组顺序作为 `args["files"]` 交给 `functions.print`，效果图按该
+  顺序在一次性临时目录中合成（`0001.png`…），`functions.print` 直接按清单加载、不再读
   目录解析文件名。因此不需要 workset 这类「把顺序烧进文件名」的物化目录。
-  不传清单时 CLI 仍回退到 `natural_sort_key` 文件名排序（独立用法兼容）。
-- **参数表单**（阶段面板控件，**不是文本编辑框**）：键集与 CLI `print` 命令一致
+  不传清单时函数层仍回退到 `natural_sort_key` 文件名排序（库调用兼容）。
+- **参数表单**（阶段面板控件，**不是文本编辑框**）：键集与 `print` 命令规格一致
   （pdf_name、paper_size、orientation、page_margins、title_*、
   title_switch_nodes、page_number_*、skip_pages）；
   `input/output/workers/clean` 由系统管理，不在表单范围内；
@@ -226,8 +226,8 @@ GUI（QImage 渲染）共同消费同一份 `OutputLayout`，不得各自推导
     只影响**没有 rect 的页**与拖拽手感；`functions/print.py` 的
     `pdf.image(w,h)` 本就直接按目标矩形拉伸，无需改动。
   - 跨层登记：`PRINT_DEFAULTS` → `PRINT_FORM_DEFAULTS`（展开）→
-    `params_spec.PRINT_DEFAULTS`（引用）→ `print_params._FORM_KEYS`（表单可见键）
-    → `static/guji.yaml`。护栏 `config_template` 逐值校验 CLI ↔ yaml。
+    `params_spec.PRINT_DEFAULTS`（引用）→ `print_params._FORM_KEYS`（表单可见键）。
+    护栏 `params_spec` / `defaults_drift` 逐值校验两表一致。
 - **第四步取图：只排版前面步骤落盘的成品图**（`SubmitMixin._build_print_effects`
   / `submit.py`）。检测提交把每个框裁成一张图（`stages/detect`，JPEG q95）、去底色
   一步把整图去底成透明 PNG（`stages/rembg`；拼版生效时是 `stages/imposition`），

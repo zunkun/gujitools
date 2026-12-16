@@ -209,7 +209,7 @@ def run(ctx) -> None:
     # 手册与代码一起删掉了它，这里不再点名。
     expected = ["缩放因子（zoom）", "输出DPI（dpi）", "输出格式（ext）",
                 "页码范围（pages）",
-                "边距(mm)（border）", "输出类型（type）",
+                "输出类型（type）",
                 "阈值偏移（offset）", "保留印章（seal）", "印章彩色（sealcolor）"]
     missing_doc = [t for t in expected if t not in guide]
     ok("手册参数表用的是「中文（键名）」格式", not missing_doc,

@@ -7,7 +7,7 @@
 `functions/print.py` 就曾经在换过 margin/color 之后，仍从壳里取
 `register_fonts` / `draw_vertical_text`，谁都没发现。
 
-本守卫钉住：**生产代码（core/ cli/ functions/ desktop/）不得 import 壳**，
+本守卫钉住：**生产代码（core/ functions/ desktop/）不得 import 壳**，
 测试可以直接用底模块，也可以暂时走壳（不强求）。
 
 ⚠️ 登记新壳时想清楚：壳是为了"先拆完、再慢慢迁调用点"，
@@ -23,7 +23,7 @@ TITLE = "兼容壳不得被生产代码使用"
 
 _ROOT = Path(__file__).resolve().parents[3]
 #: 生产代码目录（测试不算）
-_PROD_DIRS = ("core", "cli", "functions", "desktop")
+_PROD_DIRS = ("core", "functions", "desktop")
 
 #: 兼容壳模块 → 它 re-export 的**真实模块**（用于报错时给出迁移指向）
 _SHIMS = {

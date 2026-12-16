@@ -18,8 +18,10 @@ NAME = "exe_names"
 DEPENDS: list[str] = []
 TITLE = "可执行文件命名四处一致 + README 下载入口"
 
-#: 改名前的旧名。除「安装脚本清理旧文件」那一行外，任何地方都不该再出现。
-LEGACY = "guji-gui"
+#: 改名前的旧名（2026-12-16 起产物名统一为 ``gujitools``）。
+#: 除「安装脚本清理旧文件」与注释外，任何地方都不该再出现。
+OLD_NAMES = ("guji-gui", "guji-desktop")
+LEGACY = OLD_NAMES[0]
 
 #: 必须与产物名保持同步的文件（相对仓库根）
 SYNCED_FILES = (
@@ -46,14 +48,17 @@ def run(ctx) -> None:
 
     # ---- 1. build.py 的平台常量自洽 ----
     ok("build.py：Windows 的产物名带 .exe",
-       build.CLI_EXE.endswith(".exe") and build.GUI_EXE.endswith(".exe"),
-       f"{build.CLI_EXE} / {build.GUI_EXE}")
-    ok("build.py：GUI 产物名已更名为 guji-desktop",
-       build.GUI_EXE.startswith("guji-desktop"), build.GUI_EXE)
+       build.GUI_EXE.endswith(".exe"),
+       build.GUI_EXE)
+    ok("build.py：GUI 产物名已更名为 gujitools",
+       build.GUI_EXE == ("gujitools.exe" if build.IS_WINDOWS else "gujitools"),
+       build.GUI_EXE)
+    ok("build.py：CLI 可执行文件常量 CLI_EXE 已移除",
+       not hasattr(build, "CLI_EXE"), "build.CLI_EXE 仍存在")
 
     spec_names = set(re.findall(r"name='([^']+)'", texts["guji.spec"]))
     expected = {"guji", build.GUI_EXE.removesuffix(".exe")}
-    ok("guji.spec：两个 EXE + COLLECT 的 name 与 build.py 完全一致",
+    ok("guji.spec：GUI EXE + COLLECT 的 name 与 build.py 完全一致",
        spec_names == expected, f"spec={sorted(spec_names)} 期望={sorted(expected)}")
 
     # ---- 2. 安装包必须指向同一个 GUI 产物 ----
@@ -76,39 +81,58 @@ def run(ctx) -> None:
            if "Filename:" in line))
 
     legacy_iss_lines = [
-        line.strip() for line in iss.splitlines() if LEGACY in line
+        line.strip() for line in iss.splitlines()
+        if any(old in line for old in OLD_NAMES)
     ]
-    cleanup_prefix = 'Type: files; Name: "{app}\\' + LEGACY + '.exe"'
 
-    def _legacy_allowed(line: str) -> bool:
+    def _legacy_allowed(line: str, old: str) -> bool:
         """注释里解释改名来龙去脉是允许的；功能行只允许那条 InstallDelete。"""
-        return line.startswith(";") or line.startswith(cleanup_prefix)
+        return line.startswith(";") or line.startswith(
+            'Type: files; Name: "{app}\\' + old + '.exe"'
+        )
 
-    ok("guji_setup.iss：旧名只出现在注释与「升级时删掉旧 EXE」那一行",
-       all(_legacy_allowed(line) for line in legacy_iss_lines),
-       "; ".join(line for line in legacy_iss_lines if not _legacy_allowed(line)))
-    ok("guji_setup.iss：确实保留着删掉旧 EXE 的那一行（否则旧版升级会留残留）",
-       any(line.startswith(cleanup_prefix) for line in legacy_iss_lines),
+    ok("guji_setup.iss：旧名只出现在注释与「升级时删掉旧 EXE」那些行",
+       all(
+           _legacy_allowed(line, old)
+           for line in legacy_iss_lines
+           for old in OLD_NAMES
+           if old in line
+       ),
+       "; ".join(
+           line for line in legacy_iss_lines
+           for old in OLD_NAMES if old in line and not _legacy_allowed(line, old)
+       ))
+    ok("guji_setup.iss：确实保留着删掉旧 EXE 的行（否则旧版升级会留残留）",
+       all(
+           any(
+               line.strip().startswith(
+                   'Type: files; Name: "{app}\\' + old + '.exe"')
+               for line in iss.splitlines()
+           )
+           for old in (*OLD_NAMES, "guji")
+       ),
        "; ".join(legacy_iss_lines))
 
     # ---- 3. 冒烟脚本校验的路径同名 ----
-    ok("tools/smoke_frozen.py：校验的是新名",
-       f'dist / "{build.GUI_EXE}"' in texts["tools/smoke_frozen.py"],
-       "smoke_frozen 里找不到新产物名")
+    ok("tools/smoke_frozen.py：校验的是 build.GUI_EXE",
+       "from build import GUI_EXE" in texts["tools/smoke_frozen.py"]
+       and "dist / GUI_EXE" in texts["tools/smoke_frozen.py"],
+       "smoke_frozen 里找不到 GUI 产物名引用")
 
     # ---- 4. 用户文档里的名要对得上 ----
-    ok("README.md：产物表列出的是新名",
-       f"dist/guji/{build.GUI_EXE}" in texts["README.md"])
+    ok("README.md：产物说明提到 GUI 产物名",
+       build.GUI_EXE in texts["README.md"])
     ok("README.md：worker 子进程说明用的是新名",
-       f"{build.GUI_EXE} --worker" in texts["README.md"])
+       f"{build.GUI_EXE} --worker" in texts["README.md"],
+       f"README 缺少 {build.GUI_EXE} --worker 说明")
 
     # ---- 5. 旧名不许在功能位置残留 ----
     offenders = []
     for name in ("build.py", "guji.spec", "tools/smoke_frozen.py", "README.md"):
         for number, line in enumerate(texts[name].splitlines(), 1):
-            if LEGACY in line:
+            if any(old in line for old in OLD_NAMES):
                 offenders.append(f"{name}:{number}")
-    ok("旧名 guji-gui 已从 build.py / guji.spec / smoke_frozen / README 清干净",
+    ok("旧名 guji-gui / guji-desktop 已从 build.py / guji.spec / smoke_frozen / README 清干净",
        not offenders, "; ".join(offenders))
 
     # ---- 6. 用户手册（docs/guide）里也不许出现旧名 ----
@@ -118,7 +142,7 @@ def run(ctx) -> None:
         for number, line in enumerate(
             path.read_text(encoding="utf-8").splitlines(), 1
         )
-        if LEGACY in line
+        if any(old in line for old in OLD_NAMES)
     ]
     ok("docs/guide/*.md 里没有旧产物名", not guide_hits, "; ".join(guide_hits))
 

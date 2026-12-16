@@ -15,7 +15,7 @@ File: functions/__init__.py
 
 加载策略:
 - 各功能类延迟加载，`get_function('extract')` 只导入 extract.py（仅需 pypdfium2/PIL），
-  不会触发 crop.py 的 cv2 依赖。这使得 `guji extract` 在未安装 cv2 的环境也能运行。
+  不会触发 crop.py 的 cv2 依赖。
 """
 
 from typing import TYPE_CHECKING, Optional
@@ -31,7 +31,6 @@ _COMMAND_MAP = {
     "rembg": ("functions.rembg", "RembgFunction"),
     "cropremove": ("functions.crop_remove", "CropRemoveFunction"),
     "print": ("functions.print", "PrintFunction"),
-    "init": ("functions.init", "InitFunction"),
 }
 
 
@@ -46,7 +45,6 @@ def get_function(command: str, command_args: ArgsProvider,
         command_args: 已解析的命令参数对象。
         reporter: 结构化汇报通道（进度 / 检测框 / 尺寸）。None 时功能模块用空实现，
             输出与历史「只 print」行为一致；desktop 传入 JSON Lines 实现。
-
     返回:
         FunctionBase 子类实例，或 None（命令不存在）。
     """
@@ -67,7 +65,6 @@ if TYPE_CHECKING:
     from functions.crop_remove import CropRemoveFunction as CropRemoveFunction
     from functions.detect import DetectFunction as DetectFunction
     from functions.extract import ExtractFunction as ExtractFunction
-    from functions.init import InitFunction as InitFunction
     from functions.print import PrintFunction as PrintFunction
     from functions.rembg import RembgFunction as RembgFunction
 
@@ -89,6 +86,5 @@ __all__ = [
     "CropRemoveFunction",
     "RembgFunction",
     "PrintFunction",
-    "InitFunction",
     "get_function",
 ]

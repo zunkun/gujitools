@@ -90,10 +90,10 @@ desktop/
 
 配套（desktop 之外）：
 
-- `utils/box_geometry.py` — area/border 几何规则唯一实现，GUI 预览与 CLI 共用；
-- `utils/box_draw.py` — 检测框标注绘制唯一实现，GUI 预览与 CLI `detect --save` 共用；
-- `functions/`、`cli/` — CLI 层，`rembg`/`print` 阶段经 `CommandArgs` 转发执行，
-  `extract`/`detect` 由 desktop worker 直接实现（不走 CLI 输出目录规则）。
+- `utils/box_geometry.py` — area/border 几何规则唯一实现，预览与 worker 共用；
+- `utils/box_draw.py` — 检测框标注绘制唯一实现，预览与检测导出共用；
+- `functions/` — 图像/PDF 功能实现，`rembg`/`print` 等阶段经 `CommandArgs` 转发执行，
+  `extract`/`detect` 由 desktop worker 直接实现（不走函数层的输出目录规则）。
   不过 **`detect` 的检测算法仍复用 `functions.detect.detect_page_content`**——
   只有「输出目录规则」被绕开，算法没有第二份实现。
 
@@ -104,16 +104,16 @@ desktop/
 `DEFAULTS[stage]` 取，不再各写一份字面量。
 
 散着写的代价是漂移——`page_number_font_size` 曾真的存在两套值：默认表 18、
-`_apply_args` 兜底 12（源头还是 `docs/functions/print.md` 的参数表写着 12，
-面板照抄了文档）。用户点「恢复默认」得到 18，历史配置缺这个键时回填成 12。
+`_apply_args` 兜底 12（历史文档照抄了错误值）。用户点「恢复默认」得到 18，
+历史配置缺这个键时回填成 12。
 
 `params_spec` 与 `core.command_spec` 的分工：
 
-- `core/command_spec.py` 是**命令行**参数的唯一事实来源；
+- `core/command_spec.py` 是**命令规格**（参数默认值、校验规则）的唯一事实来源；
 - `params_spec.DEFAULTS` 是**桌面表单**的那一份。extract/rembg 直接以
   `COMMAND_SPECS[stage].defaults` 为底、只覆盖表单侧特有的键（如 `pages` 的
-  `None` → 空串），CLI 改默认值时桌面自动跟随；
-- print 段刻意取 `PRINT_FORM_DEFAULTS`（比 CLI 更"已开启"：有书名、有页码）。
+  `None` → 空串），规格改默认值时桌面自动跟随；
+- print 段刻意取 `PRINT_FORM_DEFAULTS`（表单默认更"已开启"：有书名、有页码）。
 
 配套便利函数 `base.default_for(parameters, defaults, key)`：缺键**或值为 `None`**
 时回落默认。不能写成 `parameters.get(key, defaults[key])`（存着 `{"dpi": null}`
@@ -121,12 +121,11 @@ desktop/
 会被误判成"没值"）。
 
 守卫见 `tests/selftests/architecture/params_spec.py`：源码层（不许再写 `p.get("键", 字面量)`）、
-覆盖层（`get_args()` 的键必须登记）、行为层（恢复默认 == 默认表）、
-文档层（`docs/functions/print.md` 的数值默认值与 `command_spec` 一致）。
+覆盖层（`get_args()` 的键必须登记）、行为层（恢复默认 == 默认表）。
 
 ### 2.2 导入约定：一律使用绝对导入
 
-全项目（`desktop/`、`cli/`、`functions/`、`utils/`）**不使用相对导入**
+全项目（`desktop/`、`functions/`、`utils/`、`core/`）**不使用相对导入**
 （`from .x` / `from ..x`），统一写自顶向下的完整路径：
 
 ```python
@@ -182,7 +181,7 @@ mod = importlib.import_module("functions.crop")   # 不用 import_module(".crop"
 布局"串联——`store.tasks` 四个 `*_output_dir` 方法 + `taskdetail.runner` 里的
 `if stage == "extract" / elif "print"`。加一步或重排顺序要改这些地方，BPM 无从下手。
 
-现在这一层把"步骤怎么连"收成三张表（**纯逻辑、无 Qt**，可被 CLI/自测/将来的
+现在这一层把"步骤怎么连"收成三张表（**纯逻辑、无 Qt**，可被自测与将来的
 编排引擎安全导入）：
 
 | 表                | 回答什么                                  | 谁在用                                    |
@@ -662,10 +661,10 @@ guji/
 
 | 算法                           | 位置                                                                                                                                    |
 | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
-| 内容框检测（GUI/CLI 唯一入口） | `functions.detect.detect_page_content` → 底层 `utils.yolo_utils.detect_content_boxes`（单例，CPU；半幅 harfcontent / 整幅 fullcontent） |
+| 内容框检测（唯一入口）         | `functions.detect.detect_page_content` → 底层 `utils.yolo_utils.detect_content_boxes`（单例，CPU；半幅 harfcontent / 整幅 fullcontent） |
 | area/border → 效果区域合成     | `desktop/workers/preview_worker.compose_region_output`                                                                                  |
-| 几何规则（GUI/CLI 共用）       | `utils/box_geometry.py`（parse_border_mm、compute_final_boxes）                                                                         |
-| 检测框标注绘制（GUI/CLI 共用） | `utils/box_draw.py`（draw_boxes，配色与 GUI 预览一致）                                                                                  |
+| 几何规则（共用）               | `utils/box_geometry.py`（parse_border_mm、compute_final_boxes）                                                                         |
+| 检测框标注绘制（共用）         | `utils/box_draw.py`（draw_boxes，配色与预览一致）                                                                                       |
 | 自然排序（r 在 l 前）          | `utils/sort_utils.natural_sort_key`                                                                                                     |
 | 页缩略图生成                   | `desktop/workers/source_thumbnails_worker.py`                                                                                           |
 | 文件指纹                       | `desktop/utils/files.file_hash`                                                                                                         |

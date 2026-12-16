@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""**独立任务左栏缩略图的统一缓存层**（``~/Documents/guji/singletask/<独立功能>/``）。
+"""**独立任务左栏缩略图的统一缓存层**（``~/Documents/gujitools/singletask/<独立功能>/``）。
 
 用户 2026-10-03 的要求之一是「**所有独立任务左侧显示的都是缩略图**」。此前
 只有图片提取页有 PDF 页缩略图（走 ``PdfViewerWidget`` 自己的缩略图通道），

@@ -71,7 +71,7 @@ from utils.release_target import (  # 「本机是什么形态 → 该下哪个�
     select_asset,
 )
 
-#: 查"最新版"的 API 端点（仓库地址与 ``utils/help.py`` 里印的项目地址同源）。
+#: 查"最新版"的 API 端点。
 RELEASE_API = "https://api.github.com/repos/zunkun/gujitools/releases/latest"
 
 #: 反屏蔽/加速前缀，**空串 = 直连**。四种方案按此顺序就是测速后的候选集合。

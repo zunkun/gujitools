@@ -6,7 +6,7 @@
 安装包（1.6MB）。存储一直是纯 JSON，迁移代码已整体删除，本模块防止其回归。
 
 守卫分三层：
-1. 源码层：desktop/ 与 cli/ 下不出现 sqlite3 导入；
+1. 源码层：业务代码（desktop/ functions/ utils/）不出现 sqlite3 导入；
 2. 模块层：desktop.store 不再导出 migrate_legacy（旧的一次性迁移入口）；
 3. 行为层：构造 TaskStore 不创建任何 .db 文件，也不触发 sqlite3 导入。
 """
@@ -28,7 +28,7 @@ def run(ctx) -> None:
 
     # ---- 1. 源码层：业务代码不得 import sqlite3 ----
     offenders = []
-    for rel in ("desktop", "cli", "functions", "utils"):
+    for rel in ("desktop", "functions", "utils", "core"):
         base = project_root / rel
         if not base.is_dir():
             continue

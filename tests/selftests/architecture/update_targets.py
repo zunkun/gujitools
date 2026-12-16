@@ -65,7 +65,7 @@ def run(ctx) -> None:
 
     # ---- 1. 形态判定：Windows 看安装目录里有没有 Inno 的卸载程序 ----
     exe_dir = Path(temp_dir("update_form_win_"))
-    exe = exe_dir / "guji-desktop.exe"
+    exe = exe_dir / "gujitools.exe"
     exe.write_bytes(b"x")
     ok("Windows：目录里没有 unins000.exe ⇒ 绿色版（解压即用的那种）",
        detect_form(str(exe), "win32") == FORM_PORTABLE,
@@ -76,19 +76,19 @@ def run(ctx) -> None:
        detect_form(str(exe), "win32"))
 
     # ---- 2. 形态判定：Linux 看可执行文件是不是在 /opt/gujitools 下 ----
-    ok("Linux：/opt/gujitools/guji ⇒ deb 装的",
-       detect_form("/opt/gujitools/guji", "linux") == FORM_DEB,
-       detect_form("/opt/gujitools/guji", "linux"))
+    ok("Linux：/opt/gujitools/gujitools ⇒ deb 装的",
+       detect_form("/opt/gujitools/gujitools", "linux") == FORM_DEB,
+       detect_form("/opt/gujitools/gujitools", "linux"))
     home_exe = Path(temp_dir("update_form_linux_")) / "guji" / "guji"
     ok("Linux：解压目录里的可执行文件 ⇒ 绿色版",
        detect_form(str(home_exe), "linux") == FORM_PORTABLE,
        detect_form(str(home_exe), "linux"))
-    # deb 装的真实调用链是 /usr/bin/guji-desktop → 软链到 /opt/gujitools：
+    # deb 装的真实调用链是 /usr/bin/gujitools → 软链到 /opt/gujitools：
     # 判定必须**先解析软链**，否则 Linux 上永远判成绿色版。
-    link = home_exe.parent.parent / "guji-desktop"
+    link = home_exe.parent.parent / "gujitools"
     real_deb_exe = home_exe.parent / "from_deb"
     try:
-        link.symlink_to("/opt/gujitools/guji-desktop")
+        link.symlink_to("/opt/gujitools/gujitools")
         ok("Linux：/usr/bin 下的软链先解析再判（deb 装的用户走软链启动）",
            detect_form(str(link), "linux") == FORM_DEB,
            f"link→{link.readlink()} form={detect_form(str(link), 'linux')}")

@@ -139,7 +139,7 @@ imposition → print` 逐跳核对（rembg 吃入口目录 → 提交成品传 i
 历史口径曾是「没有检测数据 ⇒ area 锁整页 4」。**2026-10-22 起 area 参数已从
 整个项目移除**：检测文本框永远逐框裁图，去底色固定整图处理；拼版只看「图里
 有没有拼版节点」，不再依赖 area。相关代码与测试见
-`tests/selftests/cli/area_border_default.py` 与 `imposition.py::_imposition_switch_state`。
+`imposition.py::_imposition_switch_state` 等拼版自测。
 
 ## 节点可重复执行
 

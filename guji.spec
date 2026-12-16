@@ -1,17 +1,16 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""guji 打包规格：一个目录内同时提供 CLI 与 GUI 两个可执行文件。
+"""guji 打包规格：产出桌面端单可执行文件 ``gujitools``。
 
 入口
 ----
-- CLI：`cli.py`       → `guji.exe`（console，PATH 里直接敲 guji）
-- GUI：`desktop.py`   → `guji-desktop.exe`（windowed，无控制台窗口）
+- GUI：`desktop.py` → `gujitools.exe`（windowed，无控制台窗口）
 
-（Linux 上同这两个产物只是没有 `.exe` 后缀：`guji` / `guji-desktop`）
+（Linux 上产物没有 `.exe` 后缀：`gujitools`）
 
-⚠️ 这里的 `name=` 是**产物名的唯一来源**：`build.py` 的 `CLI_EXE`/`GUI_EXE`、
+⚠️ 这里的 `name=` 是**产物名的唯一来源**：`build.py` 的 `GUI_EXE`、
 `guji_setup.iss` 的快捷方式、`tools/smoke_frozen.py` 的校验都跟着它。
-改名时四处要一起改——漏掉 spec 就会「构建成功但没有 GUI 可执行文件」，
-守卫见 `tests/selftests/exe_names.py`。
+改名时要一起改——漏掉 spec 就会「构建成功但没有可执行文件」，
+守卫见 `tests/selftests/architecture/exe_names.py`。
 
 跨平台
 ------
@@ -26,26 +25,21 @@ ELF。同一个 spec 在两边都能跑，差别只由 OS 决定：
 
 设计要点
 --------
-- **两个 EXE 共享同一份 `_internal`**：入口分别是 cli.py 与 desktop.py，
-  各自做一次 Analysis，但合并进同一个 COLLECT。PyInstaller 会把两份的
-  binaries/datas 归并去重——torch/cv2/Qt 这些数百 MB 的二进制只落地一份。
-  若分成两次独立打包再塞进同一个安装包，torch 会出现两份（约 +600MB）。
-- **不重复打包组件**：各入口只收集自己真正用到的东西。
-  `functions`/`utils`/`static`（含 YOLO 权重 `static/weights/`）/`docs` 两边共用（GUI 的 worker
-  子进程要跑同样的 CLI 功能）；而 `desktop` 子模块与 `desktop/static`
-  图标**只进 GUI**——CLI 用不到，收集进去只会把 66 个 desktop 模块加
-  103 个 Qt 模块白白塞进 CLI 的 PYZ。
-- PYZ 字节码是每个 EXE 各自内嵌的（torch 等的 .py 无法跨 EXE 共享），
-  这部分重复是双 EXE 结构的固有开销，无法再省。
-- `--worker` 子进程：GUI 在 frozen 下以 `sys.executable --worker --config …`
-  启动自己（见 desktop/pages/taskdetail/runner.py），因此 GUI 的 EXE 必须
-  能接受 `--worker` 参数（desktop.py 已做路由），无需额外入口。
+- **worker 复用同一个可执行文件**：GUI 在 frozen 下以
+  `sys.executable --worker --config …` 启动自己（见
+  desktop/pages/taskdetail/runner.py），因此图形界面可执行文件必须能接受
+  `--worker` / `--scan-fonts` / `--yolo-service` 参数（desktop.py 已做路由），
+  无需额外入口。
+- **不重复打包组件**：`functions` / `utils` / `core` / `static`（含 YOLO
+  权重 `static/weights/`）供 worker 子进程使用；`desktop` 子模块与
+  `desktop/static` 图标随主程序收集。
+- 弹窗/对话框不再有命令行入口，CLI 代码与文档已整体移除。
 """
 
 import os
 import sys
 
-from PyInstaller.utils.hooks import collect_all, collect_submodules
+from PyInstaller.utils.hooks import collect_submodules
 
 # ------------------------------------------------------------------ 数据文件
 # 路径解析基于 __file__，打包后落在 _internal 下同名目录，运行时仍可找到。
@@ -67,8 +61,8 @@ def _static_data_files():
 
 
 datas = [
-    *_static_data_files(),                   # 根目录静态资源（guji.yaml + YOLO 权重 static/weights/）
-    ('docs/functions', 'docs/functions'),    # help 系统的 .md 文档
+    *_static_data_files(),                   # 根目录静态资源（YOLO 权重 static/weights/）
+    ('desktop/static', 'desktop/static'),    # GUI 图标 / 流程模板
 ]
 binaries = []
 hiddenimports = [
@@ -83,16 +77,18 @@ hiddenimports = [
 # PyInstaller 静态分析检测不到，必须显式收集全部子模块。
 hiddenimports += collect_submodules('functions')
 hiddenimports += collect_submodules('utils')
-# core/ 是中立共享层（参数规格、结果语义），cli 与 desktop 均直接导入，
+# core/ 是中立共享层（参数规格、结果语义），desktop 与 functions 均直接导入，
 # 显式收集以防打包时遗漏。
 hiddenimports += collect_submodules('core')
+# desktop 包内存在延迟导入（stages 里按阶段名 import），必须显式收集。
+hiddenimports += collect_submodules('desktop')
 
 # 2026-12-02：删除旧的 torchvision 强制收集（hiddenimports
 # torchvision._C_stable/extension + collect_all('torchvision')）。那是 torch
 # 推理时代的产物（NMS 走 torchvision.ops.nms）；检测改用 onnxruntime 后运行时
 # 已无任何 torchvision 导入，强收会把整个 torch 链拖进产物（500MB+），且
 # hiddenimports 会绕过下方 excludes。已用 tools/probe_excludes.py 验证
-# 排除后 CLI（真实 ONNX 推理）+ GUI 两条链均正常。
+# 排除后 GUI（真实 ONNX 推理）链正常。
 
 
 # ⚠️ 不要在这里再收集外部解码器 `opj_decompress`（OpenJPEG）：
@@ -104,25 +100,9 @@ hiddenimports += collect_submodules('core')
 # 没人启动的二进制；没装则每次构建误报「退回 MuPDF、慢 4~5 倍」。已删除，
 # tools/check_bloat.py 也把 opj_decompress 列为禁止文件防回归。
 
-# ------------------------------------------------------- 仅 GUI 需要的部分
-# desktop 包内存在延迟导入（stages 里按阶段名 import），必须显式收集。
-# 但**只对 GUI 收集**：CLI 入口 cli.py 完全不碰 desktop，若也收集会把
-# 66 个 desktop 模块 + 103 个 PySide6/qfluentwidgets 模块塞进 CLI 的 PYZ，
-# 属于重复打包组件。图标同理——只有 GUI 用得上。
-# ⚠️ **docs/guide 刻意不打进包**（曾经打过）：用户手册在构建期就被渲染成一个
-# 自包含 HTML（截图内联），落在 desktop/static/manual.html —— 见 build.py 的
-# build_manual_html()。安装包里再放一份 md + 6MB 截图纯属浪费。
-# CLI 的 `guji help` 用的是 docs/functions（上面 datas 里），与这里无关。
-gui_datas = datas + [
-    ('desktop/static', 'desktop/static'),
-]
-# ⚠️ markdown **只给构建环境用**：手册在构建期就渲染完了，运行时只是打开一个
-# 现成的 HTML，不需要 markdown 库。这里不再 collect_submodules('markdown')，
-# 并在 excludes 里排掉，省下一份纯 Python 包（含它的扩展）。
-gui_hiddenimports = (
-    hiddenimports
-    + collect_submodules('desktop')
-)
+# ⚠️ **docs/guide 刻意不打进包**（曾经打过）：用户手册在打包版直接打开
+# GitHub Pages 在线手册（见 desktop/ui/help_dialog/paths.py）。
+# 安装包里再放一份 md + 6MB 截图纯属浪费。
 
 # ------------------------------------------------------------------ 公共参数
 # ultralytics 不手动 --collect-all：内置 hook 已够用，手动收集会拉进
@@ -137,7 +117,7 @@ excludes = [
     'pytest',
     'cython',
     'setuptools',
-    'markdown',    # 只有构建期渲染手册用；运行时直接打开预生成的 HTML
+    'markdown',    # 只有构建期/CI 渲染手册用；打包版直接打开在线手册
 ]
 
 # ------------------------------------------------------- 体积瘦身：无用模块
@@ -147,11 +127,11 @@ excludes += [
 ]
 
 # torch 全家桶（2026-12-02）：检测推理已改用 onnxruntime（CPU），运行时代码
-# （cli/desktop/functions/utils/core）不再 import torch/ultralytics。但构建环境
+# （desktop/functions/utils/core）不再 import torch/ultralytics。但构建环境
 # 若残留 torch（或 onnxruntime.transformers 被收集），PyInstaller 会把整个
 # torch 链拖进产物（实测 _internal/torch ≈ 483MB，产物 1505MB）。这里整体排除
 # 兜底，瘦身后产物约 1GB → 砍掉近三分之一。排除项已用
-# tools/probe_excludes.py 验证：CLI 链（真实 ONNX 推理）+ GUI 链均通过。
+# tools/probe_excludes.py 验证：GUI 链（真实 ONNX 推理）+ 导入链均通过。
 # （下方"不要加 torch.* 子模块"的历史教训针对的是**子模块级**排除，且当时
 # 运行时还在用 torch——现在整体排除是安全的，两者不矛盾。）
 excludes += [
@@ -168,13 +148,13 @@ excludes += [
 #   qfluentwidgets → qframelesswindow/utils/win32_utils.py:9 `import win32api`
 #   （**模块顶层、无 try/except**，Windows 上必走）
 # 教训：probe_excludes.py 当初只测 torch 链，没测 GUI 链，所以误报"可排除"。
-# 现在 run_chain() 已包含 GUI 导入链，但**排除项仍必须同时过 CLI + GUI 两条链**。
+# 现在 run_chain() 已包含 GUI 导入链。
 
 # ⚠️ 不要在这里加 torch.* 子模块——实测一个都排不掉。
 # 曾尝试排除 torch.testing / torch._inductor / torch.distributed / torch._dynamo /
 # torch.onnx / torch._export / torch._functorch / torch.profiler /
 # torch.distributions / torch._higher_order_ops / torch._prims / torch._refs，
-# 结果 `guji crop` 直接 ModuleNotFoundError。原因：它们全都在 import torch 或
+# 结果检测直接 ModuleNotFoundError。原因：它们全都在 import torch 或
 # import torchvision 时就被顶层引用，没有 try/except 兜底——
 #   torch.distributions   ← torch/__init__.py:2059
 #   torch._prims         ← torch/_meta_registrations.py ← torch/__init__.py:2486
@@ -191,48 +171,13 @@ _ico = (
     else None
 )
 
-# ------------------------------------------------------------------ CLI
-a_cli = Analysis(
-    ['cli.py'],
-    pathex=[],
-    binaries=binaries,
-    datas=datas,
-    hiddenimports=hiddenimports,
-    hookspath=[],
-    hooksconfig={},
-    runtime_hooks=[],
-    excludes=excludes,
-    noarchive=False,
-    optimize=0,
-)
-pyz_cli = PYZ(a_cli.pure)
-
-exe_cli = EXE(
-    pyz_cli,
-    a_cli.scripts,
-    [],
-    exclude_binaries=True,
-    name='guji',
-    debug=False,
-    bootloader_ignore_signals=False,
-    strip=False,
-    upx=True,
-    console=True,                 # CLI 必须保留控制台（输出进度/日志）
-    disable_windowed_traceback=False,
-    argv_emulation=False,
-    target_arch=None,
-    codesign_identity=None,
-    entitlements_file=None,
-    icon=_ico,
-)
-
 # ------------------------------------------------------------------ GUI
 a_gui = Analysis(
     ['desktop.py'],
     pathex=[],
     binaries=binaries,
-    datas=gui_datas,
-    hiddenimports=gui_hiddenimports,
+    datas=datas,
+    hiddenimports=hiddenimports,
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
@@ -247,7 +192,7 @@ exe_gui = EXE(
     a_gui.scripts,
     [],
     exclude_binaries=True,
-    name='guji-desktop',
+    name='gujitools',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
@@ -263,9 +208,6 @@ exe_gui = EXE(
 
 # ------------------------------------------------------------------ 合并输出
 coll = COLLECT(
-    exe_cli,
-    a_cli.binaries,
-    a_cli.datas,
     exe_gui,
     a_gui.binaries,
     a_gui.datas,

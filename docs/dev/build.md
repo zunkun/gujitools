@@ -7,16 +7,13 @@
 ## 开发环境
 
 ```bash
-python -m pip install -r requirements.txt   # 依赖就一份，含 CLI + GUI 全量
+python -m pip install -r requirements.txt   # 依赖只有一份
 
 # 启动桌面端
 python desktop.py
 # 开发热重载（可选）
 # --shutdown-interval 2：Linux 下 hupper 默认 1 秒就强杀，GUI 收尾来不及
 hupper --shutdown-interval 2 -m desktop
-
-# 命令行（与安装后的 guji 等价）
-python cli.py --help
 ```
 
 - 国内网络环境可以为普通 PyPI 依赖选择镜像源。清华源示例：
@@ -38,15 +35,14 @@ python cli.py --help
 
 主要依赖（详见仓库根 [requirements.txt](../../requirements.txt)）：
 
-| 依赖                   | 用途          | 命令                                  |
+| 依赖                   | 用途          | 使用场景                              |
 | ---------------------- | ------------- | ------------------------------------- |
 | pypdfium2              | PDF 渲染      | extract                               |
-| PyYAML                 | YAML 配置读取 | run                                   |
-| Pillow                 | 图像读写      | 所有图像命令（含 detect --save 标注） |
+| Pillow                 | 图像读写      | 所有图像步骤（含 detect 标注）        |
 | opencv-python-headless | 图像处理      | detect / rembg / crop / cropremove    |
 | numpy                  | 数组运算      | detect / rembg / crop / cropremove    |
 | onnxruntime            | YOLO 模型推理 | detect / crop / cropremove            |
-| fpdf2                  | PDF 生成      | run                                   |
+| fpdf2                  | PDF 生成      | print                                 |
 
 项目不使用 OpenCV 的窗口、摄像头或 GUI 接口，因此依赖已使用
 `opencv-python-headless` 替代 `opencv-python`。它仍然提供 `import cv2` 和图像
@@ -89,7 +85,8 @@ onnxruntime 的运行库和 `static/weights/bookcontent-v*.onnx`，不再有
 > 会检查这些目录是否又出现。
 
 2026-12-02 实测（Windows）：`dist/guji` 约 **288MB**，绿色版 zip 约 **122MB**，
-安装包约 **88MB**；`guji.exe crop` 与 GUI 启动在冻结产物中均验证通过。
+安装包约 **88MB**；`gujitools.exe` 的 GUI 启动与 worker 推理在冻结产物中
+均验证通过。
 `static/weights` 只保留 `bookcontent-v*.onnx`，旧 `.pt` 权重不再进安装包；
 用户手册也已移出安装包（GitHub Pages 在线访问）。
 
@@ -97,7 +94,7 @@ onnxruntime 的运行库和 `static/weights/bookcontent-v*.onnx`，不再有
 安装包（`gujitools_setup_<版本>_<平台>.exe`，**不带时间戳**），另加一份绿色免安装
 zip（`gujitools_portable_<版本>_<平台>.zip`）。**构建只产出 `dist/` 下的三样东西——一份可执行
 目录 + 一个安装包 + 一个绿色版压缩包**：它不会（也不该）把程序复制到
-`C:\Software` 之类的地方去"部署"，装到哪、PATH 指向哪，由安装包决定
+`C:\Software` 之类的地方去"部署"，装到哪由安装包决定
 （见下文「安装后」与「绿色免安装版」）。构建前应确认 `ISCC.exe` 已安装且
 位于 Inno Setup 默认安装目录或 `PATH` 中（没装也不会让构建失败，只会跳过
 安装包，`dist/guji/` 照样可用）。不要只删除 `dist` 后重复打包。
@@ -143,8 +140,7 @@ Python 打包环境就绪时，会先把源码同步到 WSL 的 `~/workspace/guj
 产物在 `dist/guji/`（**无 `.exe` 后缀**）：
 
 ```
-dist/guji/guji        命令行
-dist/guji/guji-desktop    桌面 GUI
+dist/guji/gujitools    桌面 GUI
 dist/gujitools_portable_<版本>_linux-x86_64.tar.gz
 ```
 
@@ -153,11 +149,10 @@ AppImage 或 `.desktop` 再另行打包。
 
 > ⚠️ 渲染走 pypdfium2（PDFium），**不需要**再装外部 `opj_decompress`
 > （conda `openjpeg`）：MuPDF 时代的 JPX 快通道在 2026-12-02 切 PDFium
-> 时已经移除，运行期代码里再无对它的调用。`guji.spec` /
-> `build_nuitka.py` 里旧的收集逻辑已删除，`tools/check_bloat.py` 把
-> `opj_decompress` 列为禁止文件防回归——若构建日志再出现「退回 MuPDF」
-> 之类的提示，多半是工作区还是旧 `guji.spec`（该文件被 gitignore
-> 排除、是本地维护的那一份，先确认它已同步）。
+> 时已经移除，运行期代码里再无对它的调用。`guji.spec` 里旧的收集逻辑已删除，
+> `tools/check_bloat.py` 把 `opj_decompress` 列为禁止文件防回归——若构建日志
+> 再出现「退回 MuPDF」之类的提示，多半是工作区还是旧 `guji.spec`（先确认它
+> 已同步）。
 
 版本下限与 PyQt/PySide 版本绑定：
 
@@ -182,46 +177,38 @@ fc-cache -f
 > 的文件），**不再整目录清空 `dist/`**：Windows 上重打时，上次 Linux 构建留下
 > 的 `.deb` / `.tar.gz` 会原样保留。删除失败只在日志里警告，不会让整轮构建失败。
 
-## CLI 与 GUI 一体打包
+## 单可执行文件打包（仅 GUI）
 
-程序名为**古籍重製**。`python build.py` 一次构建产出**两个可执行文件**，
-放进同一个目录并共享同一份 `_internal`：
+程序名为**古籍重製**。`python build.py` 构建产出一个可执行文件：
 
 | 入口         | 产物                         | 类型     | 说明                                      |
 | ------------ | ---------------------------- | -------- | ----------------------------------------- |
-| `cli.py`     | `dist/guji/guji.exe`         | console  | 命令行工具，安装后 PATH 中可直接用 `guji` |
-| `desktop.py` | `dist/guji/guji-desktop.exe` | windowed | 桌面 GUI，无控制台窗口，安装包建快捷方式  |
+| `desktop.py` | `dist/guji/gujitools.exe` | windowed | 桌面 GUI，无控制台窗口，安装包建快捷方式  |
 
-两者由 `guji.spec` 的两次 `Analysis` + 一次 `COLLECT` 合并产出。这样 onnxruntime/cv2/Qt
-等二进制只在 `_internal` 里落地一份；若分两次独立打包再塞进同一个
-安装包，这些运行库会出现两份。
+worker 子进程由 GUI 以 `gujitools.exe --worker --config …` 启动自身
+（`desktop.py` 负责路由），因此不需要额外的可执行文件；旧版命令行可执行文件
+`guji.exe`（`cli.py`）已随 CLI 功能整体移除。
 
-**不重复打包组件**：每个入口只收集自己真正用到的东西。
+`guji.spec` 的 `Analysis` 收集 `desktop`、`functions`、`utils`、`core` 与
+`desktop/static`、`static/weights`。onnxruntime / cv2 / Qt 等二进制只在
+`_internal` 里落地一份。
 
-- 两边共用：`functions` / `utils` / `weights` / `static` / `docs/functions`（GUI 的
-  worker 子进程要跑同样的 CLI 功能；`guji help` 读的是 `docs/functions/`）；
-- **只进 GUI**：`desktop` 子模块与 `desktop/static`——CLI 完全不碰 desktop，
-  若一起收集会把 66 个 desktop 模块 + 103 个 Qt 模块白白塞进 CLI 的字节码包；
-- PYZ（纯 Python 字节码）是每个 EXE 各自内嵌的，无法跨 EXE 共享，
-  这属于双 EXE 结构的固有开销。
+> 旧的 Nuitka 打包方案（`build_nuitka.py` / `nuitka_entry.py`）已整体移除，
+> 不再与 PyInstaller 并行维护。
 
-### 用户手册：构建期预生成一个自包含 HTML
+### 用户手册：源码现渲染 / 打包版打开在线手册
 
 手册有两条路，判据是**打包与否**（不是"文件在不在"）：
 
 | 模式                        | 手册从哪来                                          | 截图              |
 | --------------------------- | --------------------------------------------------- | ----------------- |
 | 开发（`python desktop.py`） | 点按钮时现渲染 `docs/guide/*.md` 到 `%TEMP%`        | 绝对 `file://`    |
-| 打包（安装版）              | 构建期已生成 `desktop/static/manual.html`，点开即用 | **内联 data URI** |
-
-构建时 `build.py` 会额外跑一步「预生成手册」：把 `user-guide.md` / `cli.md` 连同
-12 张截图**压进一个约 8MB 的自包含 HTML**（用户手册改版后为 13 张）。所以——
+| 打包（安装版）              | 直接打开 GitHub Pages 上的在线手册                   | 页面自带          |
 
 - `docs/guide/` 整目录**不进安装包**（md 与 6MB 截图对最终用户没用）；
 - `markdown` 库也被 `guji.spec` 的 `excludes` 排掉：运行期不渲染手册；
-- 手册**不再打进安装包**：打包版直接打开 GitHub Pages 上的在线手册。改了手册
-  推送到 `main` 后由 `.github/workflows/manual-pages.yml` 自动发布，用户无需
-  重装；开发模式仍是改完即见。
+- 改了手册推送到 `main` 后由 `.github/workflows/manual-pages.yml` 自动发布，
+  用户无需重装；开发模式仍是改完即见。
 
 `tools/build_manual_site.py` 会把 `docs/guide` 渲染成一个自包含的
 `manual.html`（截图内联），只上传这一个文件，所以 **Pages 的 Source 必须选
@@ -241,9 +228,8 @@ python tools/build_manual_site.py
 `tools/smoke_frozen.py` 会核对「安装包内没有 `manual.html`、`docs/guide`、
 `markdown`，且 `MANUAL_URL` 指向 GitHub Pages」。
 
-依赖只有 `requirements.txt` **一份**（CLI + GUI 全量）：CLI 与 GUI 打进同一个
-目录、共享同一份 `_internal`，构建环境本来就必须同时具备两边的依赖，拆两份
-文件只会造成「两处事实来源」。
+依赖只有 `requirements.txt` **一份**：桌面端主程序与 worker 子进程共享同一份
+运行环境，拆两份文件只会造成「两处事实来源」。
 
 `yolobuild` 里装的是这份全量表（PySide6 / PySide6-Fluent-Widgets / markdown
 都在里面）。**只跑一次 `pip install -r requirements.txt`**——不要再加一份
@@ -261,12 +247,11 @@ HTML、安装版里退化成 `<pre>` 包裹的原始 markdown，而 `collect_sub
 - **安装目录**：`{localappdata}\Programs\guji`，即
   `C:\Users\<你>\AppData\Local\Programs\guji`。纯用户级安装（`PrivilegesRequired=lowest`，
   不弹 UAC），也不往系统盘根的公共 `C:\Software` 里塞东西；向导里可以改目录。
-- **CLI**：**实际安装目录**（`{app}`）会加入当前用户 PATH，重开终端即可
-  `guji --help`。目录改了 PATH 条目跟着改，安装脚本里不写死任何绝对路径；
-  安装/卸载时会顺带把历史遗留的旧目录条目（`{sd}\Software\guji`、
-  `{localappdata}\Software\guji`）从 PATH 里清掉，不留死路径。
+- **PATH**：安装包不再注册 PATH（命令行版已移除）；安装/卸载时会清掉旧版写入的
+  `{app}` 与历史遗留目录条目（`{sd}\Software\guji`、`{localappdata}\Software\guji`），
+  不留死路径，并把旧版残留的 `guji.exe` 一并删除。
 - **GUI**：开始菜单「古籍重製」（安装时可选桌面快捷方式）；
-- GUI 的重处理子进程在打包环境下以 `guji-desktop.exe --worker --config …` 启动
+- GUI 的重处理子进程在打包环境下以 `gujitools.exe --worker --config …` 启动
   自身（`desktop.py` 负责路由），因此不需要额外的可执行文件。
 
 打包后 `desktop` 包位于 PYZ 字节存档内，磁盘上没有 `desktop/static/icon.png`；
@@ -277,8 +262,8 @@ HTML、安装版里退化成 `<pre>` 包裹的原始 markdown，而 `collect_sub
 
 构建成功后会额外把瘦身后的 `dist/guji/` 压成
 `dist/gujitools_portable_<版本>_windows-<架构>.zip`。解压得到 `guji/` 目录，
-双击 `guji-desktop.exe` 即可运行：不写注册表、不建快捷方式、不注册 PATH，
-卸载只需删目录（任务数据仍在 `~/Documents/guji`，与安装版相同）。
+双击 `gujitools.exe` 即可运行：不写注册表、不建快捷方式、不注册 PATH，
+卸载只需删目录（任务数据仍在 `~/Documents/gujitools`，与安装版相同）。
 
 - **内容同源**：安装包与 zip 都是同一份瘦身后的 `dist/guji`，所以 zip 必须在
   `prune_bloat()` **之后**打，否则会把已经清掉的 100+ MB 无用文件重新压进去。

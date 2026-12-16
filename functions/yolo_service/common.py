@@ -23,9 +23,8 @@ from functions.yolo_service.constants import (
 def _service_enabled() -> bool:
     """服务开关。
 
-    由**入口层**决定归属：desktop 的 `desktop.py` 置 ``1``（并传给它的 worker），
-    CLI 的 `cli.py` 置 ``0``（一次性任务，进程退出即释放）。外部显式设 0 可整体
-    关掉（排障用）。
+    由**入口层**决定归属：桌面端入口 `desktop.py` 置 ``1``（并传给它的 worker）。
+    外部显式设 0 可整体关掉（排障用）。
     """
     raw = os.environ.get("GUJI_YOLO_SERVICE")
     if raw is None:
@@ -34,7 +33,7 @@ def _service_enabled() -> bool:
 
 
 def require_service() -> bool:
-    """是否**禁止**回落到本进程内加载模型（默认否 ⇒ CLI 行为不变）。
+    """是否**禁止**回落到本进程内加载模型（默认否 ⇒ 允许回落）。
 
     置 ``GUJI_YOLO_REQUIRE_SERVICE=1`` 的进程里，一旦"这次没走成服务"就报错，
     而不是自己 `import onnxruntime` 载模型。给 GUI 主进程用——它不许进重依赖
