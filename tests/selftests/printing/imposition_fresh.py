@@ -124,13 +124,30 @@ def run(ctx) -> None:
                 f"calls={calls['compose']}",
             )
 
-            # ---------------- 跨会话陈旧：内存脏标记已丢也兜得住 ----------------
-            # ⚠️ 把**成品** mtime 拨到过去（别把文档拨到未来：重合成后成品
-            #    拿的是真实当前时间，永远追不上未来的文档 mtime，断言必假红）
-            past = time.time() - 1000
-            for product in out_dir.glob("*.png"):
-                os.utime(product, (past, past))
-            ok("成品 mtime 比文档旧 → 判为不新鲜", not page._imposition_products_fresh())
+            # ---------------- 核心回归：文档原样重存（内容没变）→ 零合成 ----------------
+            # 2026-12-16 修复：旧判据「最旧成品 mtime ≥ 文档 mtime」把原样重存
+            # 误判成整本过期 → 每次点「生成PDF」整本重算（用户报：121 页每点
+            # 一次重算一遍）。签名没变就必须判新鲜。
+            repo.save_imposition_doc(tid, {"enabled": True, "pages": [made]})
+            ok(
+                "文档原样重存（mtime 变新、内容没变）→ 仍判新鲜",
+                page._imposition_products_fresh(),
+            )
+            page._compose_imposition_now()
+            ok(
+                "文档原样重存 → 零合成（不再整本重算）",
+                calls["compose"] == 1,
+                f"calls={calls['compose']}",
+            )
+
+            # ---------------- 跨会话陈旧：签名侧车丢了 → 兜底重合成 ----------------
+            # （旧用例拨成品 mtime 模拟跨会话；2026-12-16 起新鲜度只认逐页
+            # 签名 + 成品存在，跨会话兜底对应的是「签名记录丢失」这一形态。）
+            _sigs_path = page._composed_sigs_path()
+            if _sigs_path is not None and _sigs_path.exists():
+                _sigs_path.unlink()
+            page._composed_sigs_cache = {}  # 模拟跨会话：内存缓存也丢
+            ok("签名记录丢失 → 判为不新鲜", not page._imposition_products_fresh())
             page._compose_imposition_now()
             pump(ctx.app, times=8)
             ok(

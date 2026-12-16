@@ -662,21 +662,28 @@ class ComposeMixin(ImpositionLayoutHost):
         self._toast("error", "拼版合成失败", message)
 
     def _imposition_products_fresh(self) -> bool:
-        """stages/imposition 的成品是否已覆盖**落盘版面**（mtime + 页数，不解码）。
+        """stages/imposition 的成品是否已覆盖**落盘版面**（页数 + 逐页签名，不解码）。
 
         「点生成PDF先同步合成」的**快路径判据**（2026-10-12，用户报障
-        「点生成PDF后界面立刻冻结」）：用两个便宜的磁盘事实回答"还要不要
-        合成"，避免每次点击都全量重合成——
+        「点生成PDF后界面立刻冻结」）：用便宜的磁盘事实回答"还要不要合成"，
+        避免每次点击都全量重合成——
 
         - **页数**：``NNNN.png`` 的个数 == 文档页数（compose_doc 收尾会清掉
           多余编号；页数不符 = 有增删还没合出来）；
-        - **新旧**：成品里**最旧**一张的 mtime ≥ 拼版文档的 mtime。编辑总是
-          先落文档、再防抖合成，文档比成品新 = 有改动还没合出来。
+        - **逐页内容签名**（:meth:`_stale_imposition_pages`）：rect/rotation +
+          每张源图的 (大小, mtime)，持久在侧车文件里；外加成品文件在不在、
+          是不是当前口径的**白底**。
 
+        ⚠️ 2026-12-16 起**不再比较整批 mtime**（旧判据"最旧成品 mtime ≥ 文档
+        mtime"退役）：签名严格覆盖"版面改过没有"；而整批 mtime 有两类误伤
+        （用户 2026-12-16 报「每次生成PDF都整本重合成 121 页」）——
+        1. 文档被**原样重存**（内容没变、mtime 新了）→ 整本判旧、整本重算；
+        2. 增量轮只重写过期的几页，其余成品保持旧 mtime → 永远追不上文档，
+           「生成PDF」前的增量路线根本走不通。
         ⚠️ 只回答**磁盘**问题，刻意不看 `_imposition_dirty` /
         `_imposition_composing` 这两个内存态：跨会话的陈旧（上次编辑后进程
-        被杀、防抖合成没跑成）只有磁盘对比能兜住——快路径靠它兜底，后续
-        改动别把"无条件全量合成"加回来。
+        被杀、防抖合成没跑成——那页签名没记上）只有磁盘对比能兜住——快路径
+        靠它兜底，后续改动别把"无条件全量合成"加回来。
         """
         if not self.task_id:
             return True
@@ -691,21 +698,10 @@ class ComposeMixin(ImpositionLayoutHost):
         ]
         if len(products) != len(pages):
             return False
-        try:
-            # ⚠️ 比对的是**本节点**的版面文档（B 方案）：比错了文件会让"成品
-            #    是否最新"永远说不准（一个节点改版面、另一个节点误判新鲜）。
-            doc_mtime = self.store.imposition_doc_path(
-                self.task_id, **self._imposition_scope()
-            ).stat().st_mtime
-            oldest = min(entry.stat().st_mtime for entry in products)
-        except OSError:
-            # 读不到（任务目录被删/竞态）就当不新鲜：重合成一遍无害
-            return False
-        if oldest < doc_mtime:
-            return False
-        # ⚠️ mtime 只能回答"版面改过没有"；**源图被上游重跑覆盖**时成品 mtime
-        #    照样比文档新，但图已经换了。逐页内容签名（rect/rotation + 每张源图
-        #    的大小/mtime）才看得出这种陈旧（用户 2026-11-04「检查所有的步骤」）。
+        # ⚠️ 比对的是**本节点**的版面文档派生的逐页签名（B 方案）：比错了
+        #    节点会让"成品是否最新"永远说不准（一个节点改版面、另一个节点
+        #    误判新鲜）。签名含每张源图的指纹——源图被上游重跑覆盖（用户
+        #    2026-11-04「检查所有的步骤」）也逃不掉。
         return not self._stale_imposition_pages()
 
     def _compose_imposition_now(self) -> None:
@@ -725,6 +721,12 @@ class ComposeMixin(ImpositionLayoutHost):
            （能看日志、滚动界面），执行权仍在 run_stage 手里（按钮已置灰，
            不会重入）。等待期间状态行逐页显示"正在合成最新拼版页 37/105…"
            （用户 2026-12-12：整本一页 2s，只写"正在合成…"没法判断还要多久）。
+           ⚠️ 2026-12-16 起**两段式**：先走**增量**（只补签名过期的那几页——
+           常见情形就是用户刚拖的那一两页，几秒收敛；与拖版面的防抖那条同
+           语义），收敛后按磁盘新鲜度复核，仍不新鲜才**整本重合成兜底**。
+           保底语义与旧版 force_full 相同（磁盘一定与落盘版面一致），只是从
+           "每次点击都全量"降级为"增量补不齐才全量"（用户 2026-12-16 报
+           「每次生成PDF都整本重算 121 页」，整本一页 2s 就是干等几分钟）。
 
         ⚠️ 前置条件含 `imposition_has_pages()`：一页都没拼时没有版面可合成
         （真正的拦路在第四步：列表为空 → 点「生成PDF」会明确提示去拼版）。
@@ -758,23 +760,11 @@ class ComposeMixin(ImpositionLayoutHost):
             timer.stop()
         from PySide6.QtCore import QEventLoop, QTimer
 
-        loop = QEventLoop()
-        poll = QTimer(cast(QWidget, self))
-        poll.setInterval(PRINT_WAIT_POLL_MS)
-
-        def _settled() -> None:
-            """收敛判据：没有在飞合成、没有待合成的改动（或任务已切走）。"""
-            if self.task_id != owner_task or (
-                not self._imposition_composing and not self._imposition_dirty
-            ):
-                loop.quit()
-
-        poll.timeout.connect(_settled)
-        poll.start()
-        # 兜底：后台那轮合成若因任何原因不返回，这个 loop 会**永远转下去**——
+        # 兜底：后台合成若因任何原因不返回，等待循环会**永远转下去**——
         # 主线程在转（心跳/探活/定时器都正常），执行权却卡在 run_stage 手里、
         # 按钮已置灰，用户看到的就是"点什么都没反应，日志一个字没有"。
-        # 到点就放手（见 PRINT_WAIT_TIMEOUT_MS 的说明）。
+        # 到点就放手（见 PRINT_WAIT_TIMEOUT_MS 的说明）。整段等待共用一个
+        # 时限：增量轮快、全量兜底轮也吃同一张表，不叠加。
         deadline = QTimer(cast(QWidget, self))
         deadline.setSingleShot(True)
         timed_out = {"yes": False}
@@ -790,20 +780,49 @@ class ComposeMixin(ImpositionLayoutHost):
                 dump_stacks("[imposition] 等合成超时的线程栈")
             except Exception:  # noqa: BLE001 - 取证不该影响放行
                 pass
-            loop.quit()
+            loop = getattr(self, "_imposition_wait_loop", None)
+            if loop is not None:
+                loop.quit()
 
         deadline.timeout.connect(_give_up)
         deadline.start(PRINT_WAIT_TIMEOUT_MS)
+
+        def _wait_round(force_full: bool) -> None:
+            """起一轮合成并等它收敛（QEventLoop 不冻结界面；见方法 docstring 3）。"""
+            loop = QEventLoop()
+            self._imposition_wait_loop = loop
+            poll = QTimer(cast(QWidget, self))
+            poll.setInterval(PRINT_WAIT_POLL_MS)
+
+            def _settled() -> None:
+                """收敛判据：没有在飞合成、没有待合成的改动（或任务已切走）。"""
+                if timed_out["yes"] or self.task_id != owner_task or (
+                    not self._imposition_composing and not self._imposition_dirty
+                ):
+                    loop.quit()
+
+            poll.timeout.connect(_settled)
+            poll.start()
+            try:
+                self._compose_imposition_async(force_full=force_full)
+                # ⚠️ 事件循环里界面照常收事件（这正是"不冻结"的实现方式）；
+                #    期间用户改版面 → 补轮机制再排合成 → 下一轮收敛才放行。
+                loop.exec()
+            finally:
+                poll.stop()
+                self._imposition_wait_loop = None
+
         try:
-            # ⚠️ 这一条**整本重合成**（``force_full``）：它要的是"磁盘一定与落盘
-            #    版面一致"，而签名记录是内存态的、可能不准（跨会话/写盘失败），
-            #    宁可多花几秒也不能把一页旧图打进 PDF。拖版面的后台那条走增量。
-            self._compose_imposition_async(force_full=True)
-            # ⚠️ 事件循环里界面照常收事件（这正是"不冻结"的实现方式）；
-            #    期间用户改版面 → 补轮机制再排合成 → 下一轮收敛才放行。
-            loop.exec()
+            # 两段式：第一段增量补齐（绝大多数点击走这里，只合真正过期的几页）；
+            # 复核仍不新鲜（签名侧车失真等异常）才第二段整本重合成兜底——
+            # 保底语义与旧版 force_full 一致。
+            for _attempt in range(2):
+                if timed_out["yes"] or self.task_id != owner_task:
+                    break
+                if self._imposition_products_fresh():
+                    break
+                _wait_round(force_full=_attempt > 0)
         finally:
-            poll.stop()
             deadline.stop()
             # 等待结束（含超时/切任务）：状态行不再归这段等待所有
             self._imposition_wait_owner = None

@@ -14,6 +14,21 @@ _MODULES_DIR = Path("desktop") / "modules"
 _REGULAR_KEYS = ("extract", "detect", "rembg", "print")
 
 
+def _page_source(key: str) -> str:
+    """读某模块页的源码；``page.py`` 单文件与 ``page/`` 子包两种形态都认。
+
+    da2ef89 起部分模块页拆成了子包（如 detect/page/），别再假设一定是单文件。
+    """
+    base = _MODULES_DIR / key
+    single = base / "page.py"
+    if single.is_file():
+        return single.read_text(encoding="utf-8")
+    pkg = base / "page"
+    return "\n".join(
+        p.read_text(encoding="utf-8") for p in sorted(pkg.glob("*.py"))
+    )
+
+
 def _spec_for(stage: str):
     """取某一步的元数据；查不到直接断（查不到就是元数据表漏了，不是"没关系"）。"""
     from desktop.steps import ports

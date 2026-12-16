@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ._helpers import _MODULES_DIR, _REGULAR_KEYS, _spec_for
+from ._helpers import _REGULAR_KEYS, _page_source, _spec_for
 
 
 def run(st) -> None:
@@ -86,7 +86,7 @@ def _check_step_module_page_reuse(ok) -> None:
         ok(f"{key} 有导航条目", module is not None, key)
         if module is None:
             continue
-        source = (root / _MODULES_DIR / key / "page.py").read_text(encoding="utf-8")
+        source = _page_source(key)
         page_cls = importlib.import_module(
             f"desktop.modules.{module.key}"
         ).PAGE

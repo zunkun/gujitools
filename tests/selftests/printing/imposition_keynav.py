@@ -246,10 +246,12 @@ def _check_shortcuts(ctx, ok) -> None:
         )
         view.page_selected.disconnect(seen.append)
 
+        # 825b696 起提示条不再带键位文案（键位只留在翻页按钮 tooltip 上）
         ok(
-            "拼版页键盘：提示条写明了键位（←/↑ 上一页 · →/↓ 下一页）",
-            "←/↑ 上一页" in view.hint.text()
-            and "→/↓ 下一页" in view.hint.text(),
+            "拼版页键盘：提示条说明右键预览与中心线（不再含键位）",
+            "鼠标右键" in view.hint.text()
+            and "中心线" in view.hint.text()
+            and "上一页" not in view.hint.text(),
             view.hint.text()[:60],
         )
         ok(

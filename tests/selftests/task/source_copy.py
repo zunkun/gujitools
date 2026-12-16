@@ -93,13 +93,16 @@ def run(ctx) -> None:
     )
 
     # ---- 防回归：extract 入参不许再回到索引里的 source_path ----
-    runner_src = (ROOT / "desktop" / "pages" / "taskdetail" / "runner.py").read_text(
-        encoding="utf-8"
-    )
+    # runner.py / page.py 已拆为子包（da2ef89），这里读整个包的源码
+    def _pkg_src(pkg_dir: Path) -> str:
+        return "\n".join(
+            p.read_text(encoding="utf-8")
+            for p in sorted(pkg_dir.glob("*.py"))
+        )
+
+    runner_src = _pkg_src(ROOT / "desktop" / "pages" / "taskdetail" / "runner")
     ok("runner 不再读 task['source_path']", 'task["source_path"]' not in runner_src)
-    page_src = (ROOT / "desktop" / "pages" / "taskdetail" / "page.py").read_text(
-        encoding="utf-8"
-    )
+    page_src = _pkg_src(ROOT / "desktop" / "pages" / "taskdetail" / "page")
     # 2026-09-25 契约变更：副本缺失**绝不在主线程同步补**（800MB 的书会把进
     # 详情页卡住几秒到几十秒）。set_task 只用已落地的副本，缺了就延几秒交给
     # 后台 CopySourceWorker 补（见 page.py::_schedule_source_backup）。
