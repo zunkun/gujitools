@@ -75,10 +75,13 @@ class ImpositionLayoutHost:
     _clear_imposition_compose_progress: Callable[[], None]
     _sync_imposition_compose_bar: Callable[[], None]
     _sync_imposition_status: Callable[[], None]
+    _sync_imposition_stop_button: Callable[[], None]
 
     # 各分片读写的状态属性
     _imposition_dirty: bool
     _imposition_composing: bool
+    _imposition_compose_worker: Any
+    _imposition_cancel_requested: bool
     _imposition_page_sigs: dict[int, str]
     _composed_sigs_cache: dict[str, dict[int, str]]
     _imposition_compose_doc: Any
@@ -87,6 +90,7 @@ class ImpositionLayoutHost:
     _imposition_compose_doc_path: Any
     _imposition_compose_doc_mtime: Any
     _imposition_composed_pages: list[int]
+    _imposition_written_pages: set[int]
     _imposition_compose_deferred_at: Any
     _imposition_compose_progress: tuple[int, int] | None
     _imposition_compose_node: str | None

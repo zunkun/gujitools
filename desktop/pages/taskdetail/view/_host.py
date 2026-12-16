@@ -51,6 +51,7 @@ class DetailViewHost:
     detect_stats: Any
     stage_status: Any
     stage_progress: Any
+    imposition_stop_button: Any
     history_block: Any
     history_caption: Any
     history_combo: Any
@@ -129,6 +130,7 @@ class DetailViewHost:
     run_submit: Any
     _on_run_button_clicked: Any
     _on_submit_button_clicked: Any
+    cancel_imposition_compose: Any
     _set_stage_status: Any
     _on_imposition_page_selected: Any
     _on_imposition_add_requested: Any

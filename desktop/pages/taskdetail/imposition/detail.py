@@ -93,6 +93,17 @@ class DetailMixin(ImpositionBaseHost):
         self.close_imposition_zoom_popup()
         self._imposition_dirty = False
         self._imposition_composing = False
+        # 在飞那台合成 worker 一起叫停（切任务后旧信号由 compose 那边按 worker
+        # 身份丢弃，不会污染新任务的进度/签名）
+        worker = getattr(self, "_imposition_compose_worker", None)
+        cancel = getattr(worker, "cancel", None)
+        if callable(cancel):
+            try:
+                cancel()
+            except Exception:  # noqa: BLE001 - 切任务收尾尽力而为
+                pass
+        self._imposition_compose_worker = None
+        self._imposition_cancel_requested = False
         # 在飞那轮的进度/等待归属随任务清：新任务的流程条上不该还挂着上个任务的
         # "执行中 · 37/105"，也不该继续把进度写进新任务的步骤状态行/进度条
         self._imposition_wait_owner = None
@@ -112,6 +123,7 @@ class DetailMixin(ImpositionBaseHost):
         self._imposition_compose_doc_path = None
         self._imposition_compose_doc_mtime = None
         self._imposition_composed_pages = []
+        self._imposition_written_pages = set()
         # 页面缩略图实体的管理者：清空内存态（旧任务的位图/排队页不能带进
         # 新任务）；目录切换交给下次刷新时的访问器判等（实体按内容签名寻址，
         # 目录不换就不会拿旧任务的实体）

@@ -97,3 +97,5 @@ class ImpositionBaseHost:
 
     # 各分片读写的状态属性
     _print_source_cache: Any
+    _imposition_compose_worker: Any
+    _imposition_cancel_requested: bool

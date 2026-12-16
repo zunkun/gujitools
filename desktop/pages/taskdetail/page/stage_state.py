@@ -27,6 +27,7 @@ class StageStateMixin:
         current_stage: Any
         flow_slots: Any
         imposition_effective: Any
+        imposition_stop_button: Any
         node_of_stage: Any
         print_source_stage: Any
         stage_progress: Any
@@ -61,6 +62,9 @@ class StageStateMixin:
         # 换步骤/跑完都可能换掉"这一步是不是聚合输入节点"的答案：先作废缓存
         # （``_input_node_mode`` 里说明为什么需要缓存）
         self._input_node_cached = None
+        # 拼版终止按钮只属于拼版这一步：切到别的步骤立刻收起（共享进度条
+        # 归那一步所有，不能把终止按钮留在别处的进度条旁边）
+        self._sync_imposition_stop_button()
         stage_states = self.store.stage_states(self.task_id)
         # ⚠️ 一次读全（runs.json）：逐槽位问 store 会把整份文件读 N 遍。
         node_states = self.store.node_states(self.task_id)
@@ -186,6 +190,25 @@ class StageStateMixin:
                 f"{STATUS_LABELS.get(state['status'], state['status'])}"
             )
 
+    def _sync_imposition_stop_button(self) -> None:
+        """进度条右侧的「终止拼版合成」图标按钮显隐（唯一判据）。
+
+        只在**当前停在拼版步骤 + 后台合成真在跑 + 还没点过终止**时露出；
+        其它步骤（共享进度条归那一步所有）与合成收尾后一律收起。
+        """
+        button = getattr(self, "imposition_stop_button", None)
+        if button is None:
+            return
+        visible = (
+            bool(self.task_id)
+            and self.current_stage() == IMPOSITION_STAGE
+            and bool(getattr(self, "_imposition_composing", False))
+            and getattr(self, "_imposition_compose_progress", None) is not None
+            and not bool(getattr(self, "_imposition_cancel_requested", False))
+        )
+        if button.isHidden() != (not visible):
+            button.setVisible(visible)
+
     def _sync_imposition_status(self) -> None:
         """「拼版」这一格的状态行 + 右栏底部进度条（伪步骤没有 runs 状态可读）。
 
@@ -200,6 +223,7 @@ class StageStateMixin:
            是全页面共享的一份，正在跑别的步骤时归那一步的进度所有（否则拼版的
            "37/105" 会把第四步的进度顶掉）。
         """
+        self._sync_imposition_stop_button()
         if self.current_stage() != IMPOSITION_STAGE:
             return
         progress = getattr(self, "_imposition_compose_progress", None)
@@ -215,7 +239,10 @@ class StageStateMixin:
         done, total = int(progress[0]), int(progress[1])
         self.stage_progress.setRange(0, total)
         self.stage_progress.setValue(min(done, total))
-        self._set_stage_status(f"{IMPOSITION_LABEL}：执行中（后台合成成品页）")
+        if getattr(self, "_imposition_cancel_requested", False):
+            self._set_stage_status(f"{IMPOSITION_LABEL}：正在终止…")
+        else:
+            self._set_stage_status(f"{IMPOSITION_LABEL}：执行中（后台合成成品页）")
 
     def _set_stage_status(self, text: str, alert: bool = False) -> None:
         """写状态行文案，并选颜色：``alert=True`` 用警示色（红），否则常规柔和色。

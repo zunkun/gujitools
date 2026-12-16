@@ -83,6 +83,11 @@ class ComposeMixin(ImpositionLayoutHost):
         """建防抖定时器（页面构造期一次）。"""
         self._imposition_dirty = False
         self._imposition_composing = False
+        #: 这一轮在跑的合成 worker（右栏进度条旁的终止按钮据此调 ``cancel()``；
+        #: 每轮收尾 / 失败 / 切任务时摘掉）。
+        self._imposition_compose_worker = None
+        #: 用户点了「终止拼版合成」：收尾时不自动补轮、清掉待合成标记。
+        self._imposition_cancel_requested = False
         #: **页号 → 上次落盘时的内容签名**（``page_thumb.page_signature``）。
         #: 版面只动一页时靠它算出"只有这一页要重合成"（用户 2026-10-18：
         #: 「不是所有图片都重新存储一份，只存储当前拼版的图片页」）。真正的基线
@@ -100,6 +105,10 @@ class ComposeMixin(ImpositionLayoutHost):
         self._imposition_compose_doc_path: Path | None = None
         self._imposition_compose_doc_mtime: float | None = None
         self._imposition_composed_pages: list[int] = []
+        #: 本轮**真正写出成品**的页号（0 基）：``_record_composed_pages`` 只认
+        #: 这些页——被终止/中途停手时计划里剩下没写的页不能算"已重存"
+        #: （否则会把过期页的签名记成最新，下次再也不补）。
+        self._imposition_written_pages: set[int] = set()
         #: 本轮后台合成的进度 ``(已处理页, 总页数)``；None = 没在合成。
         #: 只喂两处显示（用户 2026-12-12：与「图片去底色」同一套口径）——
         #: 顶部流程条那个节点的「执行中 · 37/105」+ 右栏底部那根细进度条。
@@ -175,17 +184,33 @@ class ComposeMixin(ImpositionLayoutHost):
         基线来自**侧车文件**（:meth:`_composed_sigs`），因此跨会话也有效——
         这是用户 2026-10-18「不应该是只改变一张图片吗」的关键：内存基线一重启
         就没了，只能整本全量重合成。没有记录的页仍算过期（首次/换任务/记录被清）。
+
+        ⚠️ **除签名外还看成品文件在不在**（用户 2026-12-16 现场：清空拼版再
+        重新「选择拼版」同一批图后，``stages/imposition`` 只剩一张 0022.png）：
+        「清空全部拼版」触发的那一轮合成会 ``_sweep_stale(dest, 0)`` 把成品删光，
+        但侧车签名还在原下标上；重选后同一批图签名逐页一致，若只比签名会把
+        121 页全判成"已合成"→ 一张都不生成。成品缺失的页必须算过期重写。
         """
         from desktop.components.imposition.page_thumb import page_signature
 
         pages = self._imposition_pages()
         recorded = self._composed_sigs()
-        return [
-            index for index, page in enumerate(pages)
+        out_dir = self._imposition_output_dir()
+        stale: list[int] = []
+        for index, page in enumerate(pages):
             # ⚠️ ``page_signature`` 对**空页**返回 None：统一折成空串再比，
             #    免得"没签名"与"签名是 None"两种都算过期、反复重合成同一页。
-            if (page_signature(page) or "") != recorded.get(index, "")
-        ]
+            if (page_signature(page) or "") != recorded.get(index, ""):
+                stale.append(index)
+                continue
+            # 签名一致只说明"算过"，盘上成品得真在
+            try:
+                exists = product_path(out_dir, index, page).is_file()
+            except (OSError, TypeError, ValueError):
+                exists = False
+            if not exists:
+                stale.append(index)
+        return stale
 
     def _seed_composed_sigs_from_disk(self) -> None:
         """侧车签名缺失时按盘上成品回填，避免「基线没了就把整本重算」。
@@ -339,6 +364,7 @@ class ComposeMixin(ImpositionLayoutHost):
             order.remove(current)
             order.insert(0, current)
         self._imposition_dirty = False
+        self._imposition_cancel_requested = False
         self._imposition_composing = True
         self._imposition_compose_doc = doc
         # ⚠️ **连"这次是哪张目录/哪份记录/哪份快照"一起记下**：合成在后台跑，期间
@@ -360,6 +386,7 @@ class ComposeMixin(ImpositionLayoutHost):
         except OSError:
             self._imposition_compose_doc_mtime = None
         self._imposition_composed_pages = list(order)
+        self._imposition_written_pages = set()
         # 流程条上的进度贴给**这一轮真正在写产物**的那个节点（详见
         # ``_sync_imposition_compose_bar``：合成跑着时用户可能切节点）
         self._imposition_compose_node = self.node_of_stage("imposition")
@@ -372,31 +399,77 @@ class ComposeMixin(ImpositionLayoutHost):
         if order:
             self._set_imposition_compose_progress(0, len(order))
 
-        self.run_worker(
+        def _make_worker():
             # 成品后缀随**该页源图**走（用户 2026-10-17）：输入 png 出 png、
             # 输入 jpg 出 jpg（同一目录里两种后缀可以并存）
-            lambda: ImpositionComposeWorker(
+            worker = ImpositionComposeWorker(
                 doc, out_dir, suffix_for=page_product_suffix, only=only,
-            ),
-            lambda worker, thread: (
+            )
+            # 记下本轮 worker：终止按钮据此调 ``cancel()``（跨线程只置一个
+            # Python 标记，compose_doc 每页开始前查一次）
+            self._imposition_compose_worker = worker
+            return worker
+
+        def _wire(worker, thread):
+            """接线；只认**当前这一轮**的 worker（切任务/被终止后旧信号忽略）。"""
+            def guarded(method):
+                def forward(*args):
+                    if self._imposition_compose_worker is worker:
+                        method(*args)
+                return forward
+
+            return (
                 connect_queued(
-                    self, worker.finished, self._on_imposition_composed, thread
+                    self, worker.finished,
+                    guarded(self._on_imposition_composed), thread,
                 ),
                 connect_queued(
-                    self, worker.failed, self._on_imposition_compose_failed, thread
+                    self, worker.failed,
+                    guarded(self._on_imposition_compose_failed), thread,
                 ),
                 connect_queued(
                     self, worker.page_written,
-                    self._on_imposition_page_written, thread,
+                    guarded(self._on_imposition_page_written), thread,
                 ),
                 connect_queued(
                     self, worker.page_progress,
-                    self._on_imposition_page_progress, thread,
+                    guarded(self._on_imposition_page_progress), thread,
                 ),
                 worker.finished.connect(thread.quit),
                 worker.failed.connect(thread.quit),
-            ),
-        )
+            )
+
+        self.run_worker(_make_worker, _wire)
+
+    def cancel_imposition_compose(self) -> None:
+        """终止正在进行的后台拼版合成（右栏进度条右侧的图标按钮）。
+
+        不阻塞界面：置取消标记 → ``ImpositionComposeWorker.cancel()``，worker
+        在**当前页**做完、进入下一页之前看到标记就停手（已写出的页是原子落盘、
+        签名也逐页记下了，下次只补剩下没合成的页）。收尾统一走
+        ``_on_imposition_composed``：那边看到取消标记就不再自动补轮。
+        """
+        if not getattr(self, "_imposition_composing", False):
+            return
+        if getattr(self, "_imposition_cancel_requested", False):
+            return
+        self._imposition_cancel_requested = True
+        # 还没起跑的那一轮排期也作废（否则 worker 停下后防抖又会起一轮）
+        timer = getattr(self, "_imposition_timer", None)
+        if timer is not None:
+            timer.stop()
+        self._imposition_dirty = False
+        worker = getattr(self, "_imposition_compose_worker", None)
+        cancel = getattr(worker, "cancel", None)
+        if callable(cancel):
+            try:
+                cancel()
+            except Exception:  # noqa: BLE001 - 终止尽力而为
+                pass
+        self.log_view.append("已请求终止拼版合成（当前页完成后停止）…")
+        # 状态行改「正在终止」并立即收起终止按钮（防连点）；进度条等
+        # worker 收尾时由 _clear_imposition_compose_progress 清
+        self._sync_imposition_status()
 
     def _on_imposition_page_progress(self, done: int, total: int) -> None:
         """后台每处理完一页：刷新流程条 + 右栏底部进度条（主线程槽）。"""
@@ -449,6 +522,7 @@ class ComposeMixin(ImpositionLayoutHost):
         sigs_path = getattr(self, "_imposition_compose_sigs_path", None)
         if sigs_path is None:
             return
+        self._imposition_written_pages.add(int(index))
         sigs = self._composed_sigs(Path(sigs_path))
         if sigs.get(int(index)) == signature:
             return
@@ -469,8 +543,13 @@ class ComposeMixin(ImpositionLayoutHost):
         sigs_path = getattr(self, "_imposition_compose_sigs_path", None)
         out_dir = getattr(self, "_imposition_compose_out_dir", None)
         pages = (self._imposition_compose_doc or {}).get("pages") or []
-        indexes = list(getattr(self, "_imposition_composed_pages", None) or [])
+        written = set(getattr(self, "_imposition_written_pages", None) or ())
+        indexes = [
+            index for index in (getattr(self, "_imposition_composed_pages", None) or [])
+            if index in written
+        ]
         self._imposition_composed_pages = []
+        self._imposition_written_pages = set()
         if not indexes or sigs_path is None or out_dir is None:
             return
         try:
@@ -511,7 +590,24 @@ class ComposeMixin(ImpositionLayoutHost):
     def _on_imposition_composed(self, _out_dir: str, _count: int) -> None:
         """后台合成完成（主线程）：解除忙标记，记签名/通知下游，必要时补一轮。"""
         self._imposition_composing = False
+        self._imposition_compose_worker = None
+        # 这一轮已结束：终止按钮立刻收起（有补轮的话下一轮开跑会再亮）
+        self._sync_imposition_stop_button()
+        cancelled = bool(getattr(self, "_imposition_cancel_requested", False))
         self._record_composed_pages()
+        if cancelled:
+            # 用户点过终止：不自动补轮（防抖定时器也停掉），回到默认状态
+            self._imposition_cancel_requested = False
+            self._imposition_dirty = False
+            timer = getattr(self, "_imposition_timer", None)
+            if timer is not None:
+                timer.stop()
+            self.log_view.append(
+                "拼版合成已终止；未合成的页下次改动版面时会继续补上。"
+            )
+            self._clear_imposition_compose_progress()
+            self._refresh_print_source()
+            return
         if self._imposition_dirty:
             # 间隔显式给（让路路径改过它，见 _schedule_imposition_compose）
             self._imposition_timer.start(COMPOSE_DEBOUNCE_MS)
@@ -521,6 +617,8 @@ class ComposeMixin(ImpositionLayoutHost):
 
     def _on_imposition_compose_failed(self, message: str) -> None:
         self._imposition_composing = False
+        self._imposition_compose_worker = None
+        self._imposition_cancel_requested = False
         self._clear_imposition_compose_progress()
         self.log_view.append(f"拼版合成失败：{message}")
         self._toast("error", "拼版合成失败", message)

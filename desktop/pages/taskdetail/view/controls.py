@@ -5,11 +5,13 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from PySide6.QtCore import Qt
 from qfluentwidgets import (
     CaptionLabel,
     ComboBox,
     PrimaryPushButton,
     PushButton,
+    ToolButton,
 )
 from qfluentwidgets import FluentIcon as FIF
 
@@ -59,7 +61,21 @@ class DetailControlsMixin(DetailViewHost):
         control.addWidget(self.stage_status)
         # 细进度条：只表达"执行到多少页"，不抢视觉
         self.stage_progress = ProgressLine()
-        control.addWidget(self.stage_progress)
+        # 进度条右侧的「终止拼版合成」：**图标按钮、不带文字**（用户 2026-12-16）。
+        # 只在拼版后台合成进行中、且当前正停在拼版步骤时露出（见
+        # ``stage_state._sync_imposition_stop_button``）；平时收起不占视觉。
+        self.imposition_stop_button = ToolButton(FIF.CANCEL)
+        self.imposition_stop_button.setFixedSize(22, 22)
+        self.imposition_stop_button.setToolTip("终止拼版合成")
+        self.imposition_stop_button.setVisible(False)
+        self.imposition_stop_button.clicked.connect(self.cancel_imposition_compose)
+        progress_holder = QWidget()
+        progress_row = QHBoxLayout(progress_holder)
+        progress_row.setContentsMargins(0, 0, 0, 0)
+        progress_row.setSpacing(T.SPACE_XS)
+        progress_row.addWidget(self.stage_progress, 1, Qt.AlignmentFlag.AlignVCenter)
+        progress_row.addWidget(self.imposition_stop_button, 0)
+        control.addWidget(progress_holder)
 
     def _make_history_combo(self) -> ComboBox:
         combo = combo_box()
