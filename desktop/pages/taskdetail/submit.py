@@ -60,6 +60,19 @@ SUBMIT_TEXT = "分割图片"
 MISSING_LABEL_PREVIEW = 12
 
 
+def detect_ready_for_submit(state: dict | None) -> bool:
+    """「检测版框」的结果能不能拿来「分割图片」。
+
+    判据是**成功过**（``completed``），不是"最近一次运行成功"：二次执行
+    「检测版框」中途被终止（或失败）并不会抹掉之前那次成功产出的框——
+    用户 2026-12-16 现场：「之前检测成功过，所以可以显示分割图片按钮」。
+    ``completed`` 是 ``node_states`` / ``stage_states`` 的历史口径（重试失败/
+    中断不翻案），与步骤条打勾同一判据。
+    """
+    state = state or {}
+    return bool(state.get("completed")) or state.get("status") == "success"
+
+
 def missing_labels_message(labels) -> str:
     """漏标注提示的**正文**（纯函数：页数/页码怎么折都在这里，便于自测钉住）。
 
@@ -121,6 +134,7 @@ class SubmitMixin:
         panel_host_of_step: Callable[[str], Any]
         _acquire_run: Callable[..., bool]
         _release_run: Callable[[], None]
+        _submit_button_is_cancel: Callable[[], bool]
         _launch_stage_process: Callable[..., Any]
         _stage_inputs_ready: Callable[..., Any]
         _missing_input_kind: Callable[..., Any]
@@ -449,13 +463,14 @@ class SubmitMixin:
         if not manual:
             # 自动识别：没有成功的检测就没有框可裁（人工标注跳过这条：
             # 框是用户自己画的，可能压根没跑过检测）
-            detect_state = self._node_stage_state("detect")["status"]
-            if detect_state != "success":
+            detect_state = self._node_stage_state("detect")
+            if not detect_ready_for_submit(detect_state):
+                status = str(detect_state.get("status") or "pending")
                 self._toast(
                     "warning", "请先检测版框",
                     "「检测版框」执行成功后才能分割图片"
-                    + ("" if detect_state == "pending" else
-                       f"（当前状态：{STATUS_LABELS.get(detect_state, detect_state)}）"),
+                    + ("" if status == "pending" else
+                       f"（当前状态：{STATUS_LABELS.get(status, status)}）"),
                 )
                 return
         self._refresh_manifest()
@@ -582,12 +597,24 @@ class SubmitMixin:
             except ValueError:
                 panel_args = {}
         manual = self._is_manual_detect(panel_args)
-        preview_state = self._node_stage_state("detect")["status"]
+        detect_state = self._node_stage_state("detect")
+        preview_state = str(detect_state.get("status") or "pending")
+        if self._submit_button_is_cancel():
+            # 「分割图片」正在跑：次按钮改当「终止分割图片」用（用户 2026-12-16）
+            self.submit_button.setText(f"终止{SUBMIT_TEXT}")
+            self.submit_button.setToolTip("点击终止正在执行的分割图片")
+            self.submit_button.setEnabled(True)
+            bold_button(self.submit_button, False)
+            self.submit_hint.hide()
+            set_red_frame(self.submit_button, False)
+            return
         if running:
             version, tip = NO_PREVIEW, "当前有任务正在执行，请等待完成后再提交"
         elif not self._manifest_paths():
             version, tip = NO_PREVIEW, "没有可提交的页面，请先放入图片"
-        elif not manual and preview_state != "success":
+        elif not manual and not detect_ready_for_submit(detect_state):
+            # 从没成功过才算"没有可提交的检测结果"；成功过则即使最近一次
+            # 重跑失败/被终止，旧结果照样能继续分割（见 detect_ready_for_submit）
             version = NO_PREVIEW
             tip = (
                 f"上次「检测版框」{STATUS_LABELS.get(preview_state, preview_state)}，"

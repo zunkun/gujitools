@@ -174,6 +174,8 @@ class StageProcessMixin:
         停留 running（重启后按钮状态错乱）；随后置 cancel_requested 并 kill。
         """
         if self.process and self.process.state() != QProcess.ProcessState.NotRunning:
+            if self.cancel_requested:
+                return  # 已经点过终止（连点/双击）：别重复写记录与反复 kill
             self.cancel_requested = True
             self._set_stage_status("正在中断步骤...")
             self._logs.append_now("已请求中断，正在终止步骤子进程...")

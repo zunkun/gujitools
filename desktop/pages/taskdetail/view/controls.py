@@ -69,7 +69,8 @@ class DetailControlsMixin(DetailViewHost):
     def _build_run_controls(self, control: QBoxLayout) -> None:
         self.run_button = PrimaryPushButton(FIF.PLAY, "提取文档图片")
         self.run_button.setFixedHeight(36)
-        self.run_button.clicked.connect(lambda: self.run_stage(resume=False))
+        # ⚠️ 不直接绑 run_stage：运行中这颗按钮改当「终止」用（见 run_control.py）
+        self.run_button.clicked.connect(self._on_run_button_clicked)
         # 「分割图片」（原「提交本次任务」）：第二步（检测 → 逐框裁图）的**次动作**按钮。
         # ⚠️ 文案取 SUBMIT_TEXT（submit.py 的唯一来源）：并排一行后放不下
         #    更长的写法，"有新版本"由加粗 + 下方红字提示表达。
@@ -78,7 +79,8 @@ class DetailControlsMixin(DetailViewHost):
         self.submit_button.setToolTip(
             "把检测出的每个版框裁成一张图，交给下一步去底色"
         )
-        self.submit_button.clicked.connect(self.run_submit)
+        # ⚠️ 运行中同理改当「终止分割图片」用
+        self.submit_button.clicked.connect(self._on_submit_button_clicked)
         self.submit_button.setVisible(False)
         # 「检测版框 / 分割图片」并排一行：它们是同一步骤的前后两跳
         # （先出框、再裁图），竖着堆叠会让人误以为是两个步骤。

@@ -251,8 +251,14 @@ class StageFinishMixin:
         elif override_toast is not None:
             self._toast(*override_toast)
         else:
+            # 用户主动终止不是"失败"：不弹红色 error（用户 2026-12-16 加了
+            # 终止按钮），用 warning 说一句"已中断"即可。
+            kind = (
+                "success" if status == "success"
+                else ("warning" if status == "cancelled" else "error")
+            )
             self._toast(
-                "success" if status == "success" else "error",
+                kind,
                 # ⚠️ stage 收尾时可能已被清成 None（get(None) 运行时返回默认值，
                 #    这里显式兜成空串语义相同）
                 STAGE_LABELS.get(stage or "", ""),

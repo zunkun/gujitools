@@ -127,6 +127,8 @@ class DetailViewHost:
     _on_history_selected: Any
     run_stage: Any
     run_submit: Any
+    _on_run_button_clicked: Any
+    _on_submit_button_clicked: Any
     _set_stage_status: Any
     _on_imposition_page_selected: Any
     _on_imposition_add_requested: Any

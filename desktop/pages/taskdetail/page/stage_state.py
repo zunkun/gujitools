@@ -166,12 +166,15 @@ class StageStateMixin:
             # 清空，下一次刷新自然回到真实状态。
             return
         total, done = state["total"], state["done"]
-        if total:
-            self.stage_progress.setRange(0, total)
-            self.stage_progress.setValue(min(done, total))
-        else:
+        if state["status"] == "cancelled" or not total:
+            # 被终止的步骤回到"默认未执行"的进度显示（用户 2026-12-16：
+            # 「终止就直接停止执行，恢复默认状态」）——留在中断那一刻的
+            # done/total 会像失败停在半路，看着不像"没在跑"。
             self.stage_progress.setRange(0, 1)
             self.stage_progress.setValue(0)
+        else:
+            self.stage_progress.setRange(0, total)
+            self.stage_progress.setValue(min(done, total))
         # 「产物需要重新生成」优先于"最近一次的结果"：改了版面、或上游又跑过
         # 一次之后，再显示「成功」会误导（用户看着"成功"就把旧产物发出去了）
         notice = self._regenerate_notice(stage)
