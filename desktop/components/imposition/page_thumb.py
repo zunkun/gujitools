@@ -31,7 +31,6 @@ imposition_page_thumb_worker.ImpositionPageThumbWorker`）生成落盘——UI �
 
 from __future__ import annotations
 
-import hashlib
 import json
 from pathlib import Path
 from typing import Callable
@@ -43,7 +42,7 @@ from PySide6.QtGui import (
     QColor, QImage, QImageIOHandler, QImageReader, QPainter, QPixmap,
 )
 
-from desktop.services.imposition import normalize_page, page_bounds
+from desktop.services.imposition import page_bounds, normalize_page
 from desktop.workers.thumb_cache_worker import flatten_on_white
 from utils.file_utils import write_bytes_atomic
 
@@ -54,40 +53,13 @@ INDEX_VERSION = 1
 
 
 # --------------------------------------------------------------------- 签名
-def _file_fingerprint(path_text: str) -> str:
-    """一张源图的**文件指纹**（大小 + mtime 纳秒）；取不到当 ``missing``。
-
-    ⚠️ 不读内容：签名在每次刷新时对**每一页**都要算一遍（380 页 × 2 文件
-    = 760 次 stat，微秒级），读内容就成灾难了。编辑覆盖后大小或 mtime 必变
-    ⇒ 指纹变 ⇒ 签名变 ⇒ 含它的页重生成（2026-10-08"编辑完左列还是老图"
-    的实体版防复发）。
-    """
-    try:
-        stat = Path(path_text).stat()
-    except OSError:
-        return "missing"
-    return f"{stat.st_size}-{stat.st_mtime_ns}"
-
-
-def page_signature(page: dict) -> str | None:
-    """一页拼版缩略图实体的**内容签名**；空页/不可修复页返回 ``None``。
-
-    签名覆盖：页内**有哪些文件**（含文件指纹）、版面（rect/rotation）。
-    任何一件变了签名就变——管理者的"命中/重生成"判据就这一个。
-    """
-    normalized = normalize_page(page)
-    if normalized is None:
-        return None
-    parts = []
-    for item in normalized["items"]:
-        x, y, w, h = item["rect"]
-        parts.append(
-            f"{item['file']}\x1f{_file_fingerprint(item['file'])}"
-            f"\x1f{x:.1f},{y:.1f},{w:.1f},{h:.1f}"
-            f"\x1f{float(item.get('rotation') or 0.0):.2f}"
-        )
-    raw = "\x1e".join(parts)
-    return hashlib.sha1(raw.encode("utf-8", "replace")).hexdigest()[:16]
+# ⚠️ 签名本体住在无 Qt 的 ``desktop/services/imposition/fingerprint.py``
+# （子进程合成服务也要用它，不该为此拉起 PySide6）；这里 re-export，
+# 既有 ``from … page_thumb import page_signature`` 全部照旧。
+from desktop.services.imposition.fingerprint import (  # noqa: E402,F401
+    _file_fingerprint,
+    page_signature,
+)
 
 
 # --------------------------------------------------------------------- 合成
@@ -387,7 +359,13 @@ class PageThumbManager(QObject):
         self._window_provider = provider
 
     def window(self) -> tuple[int, int] | None:
-        """当前可见页号闭区间 ``(first, last)``；没设 provider 或判不出时 ``None``。"""
+        """当前可见页号闭区间 ``(first, last)``。
+
+        没设 provider / provider 取不出 / 抛异常 ⇒ ``None``（"不筛"，旧宿主
+        兼容）；provider 明说窗口为空（``last < first``，如 ``(0, -1)``）时
+        **原样返回**——``flush`` 的窗口过滤自然交白卷，什么都不生成
+        （2026-12-17：空清单给 None 会把残留待办整批放行）。
+        """
         provider = self._window_provider
         if provider is None:
             return None
@@ -402,7 +380,7 @@ class PageThumbManager(QObject):
         except (TypeError, ValueError, IndexError):
             return None
         if last < first:
-            return None
+            pass  # 空窗口（如 (0, -1)）：原样返回，flush 过滤后交白卷
         return (first, last)
 
     @property

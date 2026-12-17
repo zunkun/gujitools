@@ -84,6 +84,15 @@ class PageLifecycleMixin:
         只停页面的会让其余线程在解释器退出时被强杀（偶发崩溃/卡顿）。
         """
         self.shutdown_workers()
+        # 拼版合成的常驻子进程服务（懒建的，没合成过就没有）：kill 并释放。
+        # 服务是常驻的，页面销毁后 QProcess 子对象虽然随作业对象会被收走，
+        # 这里显式收摊才不依赖那条兜底（返回任务列表也会走到这里）。
+        compose_proc = getattr(self, "_imposition_compose_proc", None)
+        if compose_proc is not None:
+            try:
+                compose_proc.shutdown()
+            except Exception:  # noqa: BLE001 - 收尾尽力而为
+                pass
         # 「导出YOLO标注」那台后台内核（懒建的，没导出过就没有）
         yolo_kernel = getattr(self, "_yolo_kernel", None)
         if yolo_kernel is not None:

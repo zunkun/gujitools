@@ -51,7 +51,7 @@ docs/
 | [dev/io_path_rules.md](dev/io_path_rules.md)                   | 输入 / 输出路径规则（供开发参考）                              |
 | [dev/utils.md](dev/utils.md)                                   | 工具函数算法：Otsu 阈值、印章提取、border 解析、YOLO、PDF 渲染 |
 | [dev/pyside6-version-lock.md](dev/pyside6-version-lock.md)     | **PySide6/Qt 版本锁定**：为什么锁 6.10、Wayland 冻屏（QTBUG-135335）与两条兜底、升级检查清单与开发注意事项 |
-| [dev/qt-screen-null-patch.md](dev/qt-screen-null-patch.md)     | **Windows Qt6Gui 空屏崩溃**：`screenForPosition` 空 `QScreen` 根因、上游状态（6.10/6.11/6.12/dev 未修）、二进制补丁与启动守卫/构建期重打 |
+| [dev/qt-screen-null-patch.md](dev/qt-screen-null-patch.md)     | **崩溃问题台账**：所有崩溃问题与解决方案都写入此页（§1–8 空屏访问违例：根因/上游未修/二进制补丁；§9 DPR 翻车与 no-screens qFatal：虚拟屏插拔/系统 DPI 感知/screen_watch） |
 | [dev/refactor-modularity.md](dev/refactor-modularity.md)       | 模块化设计：独立任务页的由来、已落地项与后续解耦路线图         |
 
 ## API 参考（自动生成）

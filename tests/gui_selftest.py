@@ -29,6 +29,10 @@ from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("KMP_DUPLICATE_LIB_OK", "TRUE")
+# 拼版合成自测默认走**进程内线程**路径（与 GUJI_YOLO_SERVICE=0 同一逻辑）：
+# imposition_fresh 等用例靠打桩 services.imposition.compose_doc 计数，只有同进程
+# 才生效；子进程协议本身有专属用例（printing.imposition_compose_proc）真起进程验。
+os.environ.setdefault("GUJI_COMPOSE_SERVICE", "0")
 sys.path.insert(0, str(Path(__file__).parents[1]))
 
 # 测试临时文件统一落点：tests/tmp/（见 tests/common/tmpdir.py）。

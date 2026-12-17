@@ -500,6 +500,18 @@ def _install_crash_forensics(app) -> None:
             setattr(app, "_input_watch", watch)  # 排查时能取到
         except Exception as exc:  # noqa: BLE001 - 监护装不上不该拦住界面
             print(f"[guji] 输入监护跳过：{exc}")
+        # ---- 屏幕生命周期守卫（2026-12-17「改分辨率后 no screens 崩溃」）----
+        # 显示器重配置瞬间 Qt 屏幕清单可能为 0，此刻创建原生窗口直接 qFatal。
+        # 这里把屏幕增删/几何/缩放变化接进取证日志，并在屏幕清零的瞬间把
+        # 可见顶层窗口藏起、恢复后摆回（避开 qFatal 的主要入口）。见
+        # :mod:`desktop.ui.screen_watch`。
+        try:
+            from desktop.ui.screen_watch import install as install_screen_watch
+
+            install_screen_watch(app)
+            setattr(app, "_screen_watch", True)  # 排查时能确认已装
+        except Exception as exc:  # noqa: BLE001 - 守卫装不上不该拦住界面
+            print(f"[guji] 屏幕守卫跳过：{exc}")
     except Exception as exc:  # noqa: BLE001
         print(f"[guji] 崩溃取证跳过：{exc}")
 
@@ -523,6 +535,18 @@ def main() -> int:
         prefer_xwayland()
     except Exception as exc:  # noqa: BLE001 - 选平台失败不该拦住启动
         print(f"[guji] 平台插件选择跳过：{exc}")
+    # ---- Windows DPI 感知固定为「系统感知」（必须在 QApplication 之前）----
+    # 2026-12-17 用户实测定性：125% 缩放下 Qt 6.10 的 Per-Monitor V2 感知会
+    # 在没有任何系统显示事件时把窗口挂到 DPR=1.0 的屏上——整窗与文字一起
+    # ×0.8 变小、页面碎片、极端时序撞 no-screens qFatal。系统感知下 DPR 恒
+    # 1.25（单屏渲染不变），这一族 bug 失去触发条件。见
+    # ``desktop/ui/qt_platform.py::pick_windows_dpi_awareness``。
+    try:
+        from desktop.ui.qt_platform import prefer_windows_dpi
+
+        prefer_windows_dpi()
+    except Exception as exc:  # noqa: BLE001 - 选平台失败不该拦住启动
+        print(f"[guji] DPI 感知选择跳过：{exc}")
 
     app = QApplication(sys.argv)
     # ---- 崩溃取证：越早越好（用户 2026-11-21）----

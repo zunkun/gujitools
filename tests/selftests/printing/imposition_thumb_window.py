@@ -229,7 +229,34 @@ def run(ctx) -> None:
     page_list.close()
     page_list.deleteLater()
 
-    # ---------------- 8. 接线（静态契约）----------------
+    # ---------------- 8. 空清单 = 空窗口（绝不能"不筛"放行残留待办） ----------------
+    # 2026-12-17 生产复现：清空拼版后左列 0 条目，visible_index_range 曾给
+    # None（＝"不筛"），把上一版清单残留的 97 页待办一次性全排进后台——
+    # 每页解码 + 主线程 QPixmap + 落盘，而左列没有任何条目，实体永远没人贴，
+    # 纯掉帧白工。现在空清单必须给 (0, -1) 空窗口，flush 交白卷。
+    empty_calls: list = []
+    empty_list = ImpositionPageList()
+    empty_list.resize(160, 420)
+    rng_empty = empty_list.visible_index_range(margin=3)
+    ok("空清单：visible_index_range 给**空窗口** (0, -1)，不是 None",
+       rng_empty == (0, -1), str(rng_empty))
+    empty_mgr = PageThumbManager(
+        tmp / "empty", 128, _record_submit(empty_calls),
+        window_provider=empty_list.visible_index_range,
+    )
+    ok("window() 原样交出空窗口（不折回 None）",
+       empty_mgr.window() == (0, -1), str(empty_mgr.window()))
+    for index, page in enumerate(pages):
+        empty_mgr.pixmap_for(index, page)
+    empty_mgr.flush()
+    ok("空清单下 flush：**一批都不交**（残留待办不被放行）",
+       not empty_calls, str(empty_calls))
+    ok("残留待办一个不丢（清单回来后按窗口补）",
+       empty_mgr.pending_count == 6, str(empty_mgr.pending_count))
+    empty_list.close()
+    empty_list.deleteLater()
+
+    # ---------------- 9. 接线（静态契约）----------------
     from pathlib import Path
 
     root = Path(__file__).resolve().parents[3]

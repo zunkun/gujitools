@@ -232,6 +232,11 @@ class TaskSwitchMixin:
         # 第四步缩略图**路径记忆**同理：它按 (路径, mtime) 键控，键里有绝对路径，
         # 跨任务不会给错图，但会白攒一整场会话的内存（每页一条）。
         self._print_thumb_paths = {}
+        # 第四步的**图头尺寸记忆**同理：按 (路径, 大小+mtime) 键控，换任务清掉，
+        # 别攒一整场会话的内存（每页一条）。⚠️ 置**空字典**而不是 None：
+        # 读取方用 ``__dict__.setdefault`` 归一，键已存在时（哪怕值是 None）
+        # ``setdefault`` 会原样返回 None（dict 语义只看键在不在）。
+        self._print_image_size_cache = {}
         # 上一个任务排着的"补生成待打印缩略图"必须撤掉：定时器回来时 task_id
         # 已换成新任务，会把上一任务的图生成进新任务的缓存目录。
         warm_timer = getattr(self, "_print_warm_timer", None)

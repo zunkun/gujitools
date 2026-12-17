@@ -248,17 +248,46 @@ class PrintThumbsMixin(PrintListHost):
         给 ``plan_print_entries`` 当 ``size_for``：逐页 rect 是**用户按当时那张图**
         摆出来的坐标，图像一换（拼版成品重合成、去底色重提交、编辑器回写）旧框
         就不该再套（用户 2026-10-18：「上一步的输出归上一步，当前步 PDF排版，页面
-        效果都要按相关参数来调整」）。
-        """
-        from PySide6.QtGui import QImageReader
+        效果都要按相关参数来调整」）。读不到（文件刚删/坏图/占用）返回 ``None``，
+        调用方按"无从判断，保留用户排版"处理。
 
+        ⚠️⚠️ **结果按 (路径, 大小+mtime) 记住**（2026-12-17 用户报"切到 PDF排版
+        不丝滑"的另一半）：``_print_entries`` 每次进页面都要把**整本**待打印图
+        逐页问一遍尺寸（``stale_rect_pages`` ＋ ``plan_print_entries`` 两路，343 页
+        的书就是几百次 ``QImageReader`` 开文件），而绝大多数问过之后图根本没换。
+        命中记忆零 IO；源图被覆盖（mtime/大小变）自然落回重算，切任务整份清掉
+        （见 ``TaskDetailPage.set_task`` 的 ``_print_image_size_cache``）。
+
+        ⚠️ 记忆字典**可能被外部置成 ``None``**（``set_task`` 用 ``= None`` 表达
+        "整份清掉"），这里统一归一成真字典再读写，否则 ``setdefault`` 会把那个
+        ``None`` 原样返回（``dict.setdefault`` 只看键存在与否）。
+        """
+        memo = self.__dict__.get("_print_image_size_cache")
+        if not isinstance(memo, dict):
+            memo = {}
+            self.__dict__["_print_image_size_cache"] = memo
         try:
+            page = Path(path_text)
+            stat = page.stat()
+        except OSError:
+            return None
+        stamp = (stat.st_size, stat.st_mtime_ns)
+        hit = memo.get(path_text)
+        if hit is not None and hit[0] == stamp:
+            return hit[1]
+        size = None
+        try:
+            from PySide6.QtGui import QImageReader
+
             size = QImageReader(path_text).size()
         except Exception:  # noqa: BLE001 - 坏图/占用：当作读不到（旧框保留）
-            return None
-        if not size.isValid() or size.width() <= 0 or size.height() <= 0:
-            return None
-        return (size.width(), size.height())
+            size = None
+        if size is None or not size.isValid() or size.width() <= 0 or size.height() <= 0:
+            result: tuple[int, int] | None = None
+        else:
+            result = (size.width(), size.height())
+        memo[path_text] = (stamp, result)
+        return result
 
     def _report_updated_print_images(self, stale: list[dict]) -> None:
         """把"哪几张图被上游更新了、旧版面已按本步参数重排"记进日志（去重）。

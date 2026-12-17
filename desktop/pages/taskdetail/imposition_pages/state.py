@@ -46,12 +46,50 @@ class PagesStateMixin(ImpositionPagesHost):
         doc["enabled"] = bool(enabled)
         self.store.save_imposition_doc(self.task_id, doc, **scope)
 
+    def _confirm_pause_running_compose(self) -> None:
+        """取消启用时若后台合成正在跑，先问用户要不要暂停（用户 2026-12-17）。
+
+        拼版是**长任务**（整本一页 ~2s），此时取消「在流程中启用图片拼版」
+        不该默默让合成继续烧 CPU——弹确认框「图片拼版正在执行，是否暂停
+        图片拼版」：
+
+        - 「暂停拼版」→ 走既有的 ``cancel_imposition_compose()``（已写页
+          原子落盘、签名逐页已记，未写页下次改动版面时补上）；
+        - 「继续执行」→ 保持后台合成跑完（第四步已不再取拼版结果，写完
+          只是闲置产物，无副作用）。
+
+        取消启用本身在两种选择下都照旧落盘生效。⚠️ 已经在终止中
+        （``_imposition_cancel_requested``，终止按钮点过）不再二次弹窗。
+        ⚠️ 必须用 :class:`~desktop.ui.confirm_dialog.ConfirmDialog`（真窗口
+        模态），禁 qfluent ``MessageBox``——模态弹窗"当当响"的那类坑。
+        """
+        if not bool(getattr(self, "_imposition_composing", False)):
+            return
+        if bool(getattr(self, "_imposition_cancel_requested", False)):
+            return
+        from desktop.ui.confirm_dialog import ConfirmDialog
+
+        dialog = ConfirmDialog(
+            "图片拼版",
+            "图片拼版正在执行，是否暂停图片拼版？",
+            self.window(),
+            yes_text="暂停拼版",
+            cancel_text="继续执行",
+        )
+        if dialog.exec():
+            self.cancel_imposition_compose()
+
     def _on_imposition_enabled_toggled(self, on: bool) -> None:
         """拼版详情里的启用开关：更新节点选择态并落盘。
 
         启用/取消会**改变第四步的取图来源**（见 ``print_source_dir``），所以
         同时把待打印列表刷新一次——否则用户切到第四步看到的还是旧的来源。
+        ⚠️ **取消**时若拼版后台合成正在执行，先弹确认框问要不要暂停
+        （见 :meth:`_confirm_pause_running_compose`）——长任务不该被默默
+        丢在后台继续跑。
         """
+        if not on:
+            self._confirm_pause_running_compose()
         self._save_imposition_enabled(on)
         self._sync_imposition_step_bar()
         self._toast(

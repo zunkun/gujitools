@@ -4,7 +4,7 @@
 
 桌面端：GUI 主进程、worker 子进程、存储、界面系统
 
-覆盖 377 个模块、327 个公开类、1666 个公开函数/方法（生成于 2026-12-16）。
+覆盖 378 个模块、327 个公开类、1670 个公开函数/方法（生成于 2026-12-17）。
 
 > 生成命令：`python tools/gen_api_docs.py`。签名与说明均直接取自源码，表格中标注 _—_ 表示该符号尚未编写 docstring。
 
@@ -344,7 +344,8 @@
 | [`desktop.ui.modal_quiet`](#desktopuimodal_quiet) | 1 | 3 |
 | [`desktop.ui.native_minimize`](#desktopuinative_minimize) | 0 | 2 |
 | [`desktop.ui.qt_log`](#desktopuiqt_log) | 0 | 1 |
-| [`desktop.ui.qt_platform`](#desktopuiqt_platform) | 0 | 3 |
+| [`desktop.ui.qt_platform`](#desktopuiqt_platform) | 0 | 5 |
+| [`desktop.ui.screen_watch`](#desktopuiscreen_watch) | 0 | 2 |
 | [`desktop.ui.segmented_toggle`](#desktopuisegmented_toggle) | 1 | 15 |
 | [`desktop.ui.style`](#desktopuistyle) | 0 | 3 |
 | [`desktop.ui.surface_resume`](#desktopuisurface_resume) | 1 | 9 |
@@ -2081,7 +2082,15 @@ max 还是 0）——照几何算出来"已经在视口里"或"滚不动"，于�
 左列**当前看得见**的页号闭区间（上下各多算 ``margin`` 条余量）。
 
 宿主的缩略图生成按这个范围筛（只给看得见的页生成实体）。只有
-**还没有条目**（空清单）才给 ``None``——调用方据此退化成"不筛"。
+**还没有条目**（空清单）才给**空窗口** ``(0, -1)``——"什么都看不见
+⇒ 什么都不生成"。
+
+⚠️ 空清单**不能**给 ``None``（2026-12-17 生产复现）：``None`` 的语义
+是"不筛"，而清空拼版的暂态里左列 0 条目、管理者却还压着上一版清单
+的整批待办（105 页里没做完的 97 页），"不筛"会把它们一次性全排进
+后台——每一页都要解码 + 主线程转 QPixmap + 落盘，而左列已经没有任何
+条目，这批实体永远没人贴，纯粹是掉帧源。 ``(0, -1)`` 让 ``flush``
+的窗口过滤自然交白卷（"窗口内的页都已就绪"同一条早退）。
 
 ⚠️ **布局还没跑时要给"第一屏"而不是整列**（2026-11-21 实测坑）：刚
 ``set_pages`` 出来的条目几何全是同一个默认值（都叠在 0 处），照几何
@@ -2200,7 +2209,7 @@ worker）→ 连 :attr:`page_ready` 把生成好的那条贴回左列。版面/�
 | `retain(count: int) -> None` | 页清单缩到 ``count`` 后：多出来的映射删掉、孤儿实体清掉。 |
 | `pixmap_for(index: int, page: dict) -> QPixmap \| None` | 这一页的缩略图：实体命中回 QPixmap；映射对不上就排队补实体。 |
 | `set_window_provider(provider: Callable[[], tuple[int, int] \| None] \| None) -> None` | 告诉管理者"左列现在看得见哪几页"（``None`` = 不按窗口筛）。 |
-| `window() -> tuple[int, int] \| None` | 当前可见页号闭区间 ``(first, last)``；没设 provider 或判不出时 ``None``。 |
+| `window() -> tuple[int, int] \| None` | 当前可见页号闭区间 ``(first, last)``。 |
 | `window_batch_size() -> int` | 在飞的那一批里**窗口内**的页数（没在跑/不是窗口批则 0）。 |
 | `pending_count() -> int` | 还没生成实体的页数（含窗口外的，自测/排障用）。 |
 | `refresh_window() -> None` | 可见范围变了（滚动/翻页）：把新进窗口的页排进下一批。 |
@@ -2250,6 +2259,15 @@ worker）→ 连 :attr:`page_ready` 把生成好的那条贴回左列。版面/�
 
 传的应当是个**取用方式**而不是快照：滚动/翻页/换任务后范围会变，
 :meth:`flush` 每次提交前现取，宿主不必跟着同步。
+
+##### `window() -> tuple[int, int] | None`
+
+当前可见页号闭区间 ``(first, last)``。
+
+没设 provider / provider 取不出 / 抛异常 ⇒ ``None``（"不筛"，旧宿主
+兼容）；provider 明说窗口为空（``last < first``，如 ``(0, -1)``）时
+**原样返回**——``flush`` 的窗口过滤自然交白卷，什么都不生成
+（2026-12-17：空清单给 None 会把残留待办整批放行）。
 
 ##### `window_batch_size() -> int`
 
@@ -19029,6 +19047,8 @@ GNOME 把主窗的 surface 留在"未暴露"，Qt 就不再往合成器提交新
 | 名称 | 值 |
 | --- | --- |
 | FORCE_ENV | `"GUJI_QPA_PLATFORM"` |
+| DPI_AWARENESS_ENV | `"GUJI_DPI_AWARENESS"` |
+| WINDOWS_DEFAULT | `"windows:dpiawareness=1"` |
 
 ### 模块函数
 
@@ -19036,6 +19056,8 @@ GNOME 把主窗的 surface 留在"未暴露"，Qt 就不再往合成器提交新
 | --- | --- |
 | `pick_linux_platform(env: Mapping[str, str], *, has_xcb: bool, platform: str='') -> str \| None` | 算出该往 ``QT_QPA_PLATFORM`` 写什么；返回 ``None`` 表示**不动**。 |
 | `xcb_plugin_available() -> bool` | 这个 Qt 构建里有没有 xcb 平台插件（只看文件在不在）。 |
+| `pick_windows_dpi_awareness(env: Mapping[str, str], platform: str='') -> str \| None` | Windows 要不要把 ``QT_QPA_PLATFORM`` 定成 ``windows:dpiawareness=1``。 |
+| `prefer_windows_dpi() -> str \| None` | 按 :func:`pick_windows_dpi_awareness` 的结论改环境变量，返回设上的值。 |
 | `prefer_xwayland() -> str \| None` | 按 :func:`pick_linux_platform` 的结论改环境变量，返回设上的平台名。 |
 
 #### `pick_linux_platform(env: Mapping[str, str], *, has_xcb: bool, platform: str='') -> str | None`
@@ -19045,11 +19067,88 @@ GNOME 把主窗的 surface 留在"未暴露"，Qt 就不再往合成器提交新
 纯函数：所有外部事实（环境变量、插件是否存在、系统）都由参数喂进来，
 便于直接断言边界（见 ``tests/selftests/ui/qt_platform.py``）。
 
+#### `pick_windows_dpi_awareness(env: Mapping[str, str], platform: str='') -> str | None`
+
+Windows 要不要把 ``QT_QPA_PLATFORM`` 定成 ``windows:dpiawareness=1``。
+
+为什么（2026-12-17，用户实测定性）：本机 2560×1440 @ **125%**，Qt 6.10 在
+**Per-Monitor V2** 感知下自翻车——没有任何系统显示事件，进程内把窗口挂到
+DPR=1.0 的屏上：整窗与文字一起 ×0.8 变小（1/1.25）、页面碎片，expose 时刷
+``cached device pixel ratio stale``，极端时序下还撞
+``Cannot create window: no screens available`` qFatal。降成**系统 DPI
+感知**后，Windows 对进程恒报系统 DPI（125% 下 DPR 恒 1.25），单屏渲染
+结果不变（原生分辨率、不虚化），这一族 DPR bug 全部失去触发条件。代价：
+多屏且不同缩放时非主屏是位图拉伸（发虚）——可接受，且可用
+``GUJI_DPI_AWARENESS=permonitorv2`` 改回。
+
+规则（与 :func:`pick_linux_platform` 同一「只夹不猜」口径）：
+
+1. 只对 Windows 生效；
+2. ``GUJI_DPI_AWARENESS`` 显式给了值（如 ``permonitorv2``）就照办，
+   给了空串就**不动**；
+3. ``QT_QPA_PLATFORM`` 已被指定（offscreen/minimal/自定义）就不抢——
+   往 offscreen 上拼 dpiawareness 会直接起不来；
+4. 返回 ``None`` = 不动环境变量。
+
+#### `prefer_windows_dpi() -> str | None`
+
+按 :func:`pick_windows_dpi_awareness` 的结论改环境变量，返回设上的值。
+
+⚠️ 与 :func:`prefer_xwayland` 一样：必须在 QApplication 之前调用。
+
 #### `prefer_xwayland() -> str | None`
 
 按 :func:`pick_linux_platform` 的结论改环境变量，返回设上的平台名。
 
 幂等：重复调用只会重复设同一个值，不会来回改。
+
+---
+
+## `desktop.ui.screen_watch`
+
+源码：[`desktop/ui/screen_watch.py`](../../desktop/ui/screen_watch.py)
+
+屏幕生命周期取证 + 空屏瞬间的窗口藏匿（2026-12-17）。
+
+背景（当天 06:44 生产崩溃）：用户在改显示器分辨率的同时操作拼版，06:44:28
+主窗口 expose 时 Qt 连报三条 ``cached device pixel ratio value was stale``
+（＝显示重配置已发生），06:44:43 创建某个新原生窗口时 Qt 的屏幕清单为空，
+直接 ``qFatal``：``Cannot create window: no screens available``，进程当场死。
+
+Qt 对显示器重配置（改分辨率/缩放、拔插屏、RDP 断连）的处理是「先删屏再加
+屏」：删到 0 块的瞬间再去创建原生窗口（对话框/菜单/tooltip 都算）就会撞上
+这条致命错误。这不是应用代码的 bug，但应用可以**避开**：
+
+1. **取证**：把 ``screenAdded`` / ``screenRemoved`` / ``primaryScreenChanged``
+   与每块屏的 ``geometryChanged``（＝分辨率真变了）、
+   ``logicalDotsPerInchChanged``（＝缩放变了）接进 crash.log 面包屑。下次再
+   崩，一翻日志就知道屏幕什么时候少、什么时候回来、致命错误落在哪个空档。
+2. **藏匿**：屏幕删到 0 块时把所有可见顶层窗口 ``hide()``（记下清单），屏幕
+   回来时再 ``show()`` 原样恢复。界面藏了用户就点不到 ⇒ 不会新开对话框，
+   qFatal 最主要的入口就没了；Qt 内部自建的窗口（tooltip 之类）管不到，但
+   界面不可见时它们同样没有触发机会。正常改分辨率（屏幕不归零）完全不触发
+   藏匿，用户无感。
+3. **收敛刷新**：屏幕事件停 400ms 后把可见顶层窗口 ``hide + show`` 重新
+   上屏一次，并对 ``QMainWindow`` 重补 ``WS_MINIMIZEBOX`` 样式位——对付
+   stale DPR 的「窗口变小/文字变小/多出不搭小窗口」（2026-12-17 用户实拍）：
+   Qt 重建 ``WS_POPUP`` 主窗的原生窗口后，旧 expose 用的还是缓存 DPR，且
+   ``enable_native_minimize`` 打的样式位随原生窗口重建而丢。
+
+⚠️ 纯观测 + 显隐，不碰任何业务状态；装不上/信号异常都只打一行，绝不拦启动
+（与 ``qt_log`` / ``input_watch`` 同一口径）。
+
+### 模块常量
+
+| 名称 | 值 |
+| --- | --- |
+| _REFRESH_DEBOUNCE_MS | `400` |
+
+### 模块函数
+
+| 函数 | 说明 |
+| --- | --- |
+| `install(app) -> None` | 装上屏幕生命周期守卫（幂等；失败静默，绝不抛）。 |
+| `hidden_count() -> int` | 当前被藏匿的顶层窗口数（自测/排查用）。 |
 
 ---
 

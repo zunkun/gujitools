@@ -132,6 +132,15 @@ def main() -> int:
 
         return cli_main(sys.argv)
 
+    if "--compose-worker" in sys.argv:
+        # 拼版合成的**常驻子进程服务**（GUI 侧包装见
+        # ``desktop/workers/imposition_compose_host.py``）：合成放独立进程，
+        # PIL 编码期间攥 GIL 也不会拖住界面（用户 2026-12-17：拼版不要影响
+        # 前端渲染）。放早分支：服务进程不付 PySide6/qfluentwidgets 的启动费。
+        from desktop.services.imposition.compose_proc import serve
+
+        return serve()
+
     if "--worker" in sys.argv:
         from desktop.worker import main as worker_main
 

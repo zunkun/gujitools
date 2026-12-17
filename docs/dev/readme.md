@@ -14,7 +14,7 @@
 | [io_path_rules.md](io_path_rules.md) | 输入 / 输出路径规则（输出目录解析的唯一权威） |
 | [pdf-render-benchmark.md](pdf-render-benchmark.md) | **PDF 整页渲染引擎与 JPX 提取优化**：多引擎实测、内存回收、JPX 快通道与剩余取舍 |
 | [utils.md](utils.md) | 工具模块算法：Otsu 阈值、印章提取、border 解析、YOLO、PDF 渲染 |
-| [qt-screen-null-patch.md](qt-screen-null-patch.md) | **Windows Qt6Gui 空屏崩溃**（`screenForPosition` 空指针）：根因、上游状态、二进制补丁与启动守卫 |
+| [qt-screen-null-patch.md](qt-screen-null-patch.md) | **崩溃问题台账**：Windows Qt 崩溃的现象/根因/修复（§1–8 空屏访问违例二进制补丁；§9 DPR 翻车与 no-screens qFatal——虚拟屏插拔 + DPI 感知固定） |
 | [refactor-modularity.md](refactor-modularity.md) | 模块化设计：独立任务页（singletask）的由来、已落地项与后续解耦路线图 |
 
 桌面端（7 份）见 [gui/readme.md](gui/readme.md)：架构、技术规范、交互设计、

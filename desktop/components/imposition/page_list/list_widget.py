@@ -330,7 +330,15 @@ class ImpositionPageList(_DragMixin, _MenuMixin, _SelectionMixin, QWidget):
         """左列**当前看得见**的页号闭区间（上下各多算 ``margin`` 条余量）。
 
         宿主的缩略图生成按这个范围筛（只给看得见的页生成实体）。只有
-        **还没有条目**（空清单）才给 ``None``——调用方据此退化成"不筛"。
+        **还没有条目**（空清单）才给**空窗口** ``(0, -1)``——"什么都看不见
+        ⇒ 什么都不生成"。
+
+        ⚠️ 空清单**不能**给 ``None``（2026-12-17 生产复现）：``None`` 的语义
+        是"不筛"，而清空拼版的暂态里左列 0 条目、管理者却还压着上一版清单
+        的整批待办（105 页里没做完的 97 页），"不筛"会把它们一次性全排进
+        后台——每一页都要解码 + 主线程转 QPixmap + 落盘，而左列已经没有任何
+        条目，这批实体永远没人贴，纯粹是掉帧源。 ``(0, -1)`` 让 ``flush``
+        的窗口过滤自然交白卷（"窗口内的页都已就绪"同一条早退）。
 
         ⚠️ **布局还没跑时要给"第一屏"而不是整列**（2026-11-21 实测坑）：刚
         ``set_pages`` 出来的条目几何全是同一个默认值（都叠在 0 处），照几何
@@ -341,7 +349,7 @@ class ImpositionPageList(_DragMixin, _MenuMixin, _SelectionMixin, QWidget):
         显示过）同样按第一屏处理——"算不出来"绝不等于"整本都要"。
         """
         if not self._entries:
-            return None
+            return (0, -1)  # 空清单 = 空窗口（绝不能 None="不筛"，见 docstring）
         first_screen = (0, min(len(self._entries) - 1, margin * 2 + 1))
         viewport = self.list_scroll.viewport()
         if viewport is None or viewport.height() <= 0:

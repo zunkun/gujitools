@@ -52,6 +52,8 @@ class ImpositionPagesHost:
     _load_imposition_enabled: Callable[[], bool]
     _save_imposition_enabled: Callable[[bool], None]
     _on_imposition_enabled_toggled: Callable[[bool], None]
+    # 取消启用时问"是否暂停合成"用的既有终止入口（imposition_layout 分片提供）
+    cancel_imposition_compose: Callable[[], None]
     _imposition_picker_thumb: Callable[[str], Any]
     _imposition_insert_dir: Callable[[], Any]
     _imposition_candidate_pool: Callable[[dict], list]

@@ -23,6 +23,7 @@ from desktop.pages.taskdetail.imposition_layout.constants import (
 from desktop.services.imposition import (
     WHITE_BACKGROUND, is_product_file, page_product_suffix, product_path,
 )
+from desktop.workers.imposition_compose_host import compose_service_enabled
 
 if TYPE_CHECKING:
     from desktop.pages.taskdetail.imposition_layout._host import (
@@ -352,6 +353,37 @@ class ComposeMixin(ImpositionLayoutHost):
             )
         return True
 
+    def _ensure_imposition_compose_process(self):
+        """懒建**常驻合成子进程**并接好信号（每次调用返回同一实例）。
+
+        信号口径与线程 worker（``ImpositionComposeWorker``）完全一致；宿主侧
+        的状态机（进度、签名侧车、单飞/补轮）一行不用改。转发带**身份守卫**：
+        合成跑着时切任务（``_reset_imposition_state`` 把 ``_imposition_compose_
+        worker`` 置 None）之后到达的旧信号一律丢弃，不污染新任务的进度/签名。
+        """
+        from desktop.workers.imposition_compose_host import (
+            ImpositionComposeProcess,
+        )
+
+        process = getattr(self, "_imposition_compose_proc", None)
+        if process is not None:
+            return process
+        process = ImpositionComposeProcess(self)
+        self._imposition_compose_proc = process
+
+        def _mine(method):
+            def forward(*args):
+                # 只认当前这一轮的 worker（切任务/被终止后旧信号忽略）
+                if self._imposition_compose_worker is process:
+                    method(*args)
+            return forward
+
+        process.page_written.connect(_mine(self._on_imposition_page_written))
+        process.page_progress.connect(_mine(self._on_imposition_page_progress))
+        process.finished.connect(_mine(self._on_imposition_composed))
+        process.failed.connect(_mine(self._on_imposition_compose_failed))
+        return process
+
     def _compose_imposition_async(self, force_full: bool = False) -> None:
         """后台合成（不阻塞界面）：拖动版面时会被反复触发。
 
@@ -427,7 +459,6 @@ class ComposeMixin(ImpositionLayoutHost):
         # 流程条上的进度贴给**这一轮真正在写产物**的那个节点（详见
         # ``_sync_imposition_compose_bar``：合成跑着时用户可能切节点）
         self._imposition_compose_node = self.node_of_stage("imposition")
-        from desktop.workers import ImpositionComposeWorker, connect_queued
 
         # 开跑就把"0/共几页"写上屏：第一页要 2s 左右才回进度，先让用户看到
         # "后台确实在跑、总共多少页"，否则点了开始拼版会有一段没任何反馈的静默。
@@ -435,6 +466,18 @@ class ComposeMixin(ImpositionLayoutHost):
         #    "0/0" 的进度纯属噪音。
         if order:
             self._set_imposition_compose_progress(0, len(order))
+
+        if compose_service_enabled():
+            # ---- 子进程服务（默认；2026-12-17 用户：拼版不要影响前端渲染）----
+            # PIL 缩放/编码攥 GIL，进程内线程会让 GUI 主线程抢不到执行权，
+            # 切步骤/建列表全在卡。合成整体挪进独立常驻子进程（GIL 隔离），
+            # 信号口径与线程 worker 完全一致，下面这套状态机原样复用。
+            process = self._ensure_imposition_compose_process()
+            self._imposition_compose_worker = process
+            process.start(doc, str(out_dir), only=only, background=WHITE_BACKGROUND)
+            return
+
+        from desktop.workers import ImpositionComposeWorker, connect_queued
 
         def _make_worker():
             # 成品后缀随**该页源图**走（用户 2026-10-17）：输入 png 出 png、
@@ -482,9 +525,9 @@ class ComposeMixin(ImpositionLayoutHost):
     def cancel_imposition_compose(self) -> None:
         """终止正在进行的后台拼版合成（右栏进度条右侧的图标按钮）。
 
-        不阻塞界面：置取消标记 → ``ImpositionComposeWorker.cancel()``，worker
-        在**当前页**做完、进入下一页之前看到标记就停手（已写出的页是原子落盘、
-        签名也逐页记下了，下次只补剩下没合成的页）。收尾统一走
+        子进程模式（默认）：kill 合成服务——已写出的页是**原子落盘**、签名也
+        逐页记下了，下次只补剩下没合成的页；进程内线程模式（自测）：置取消
+        标记 → ``worker.cancel()``，当前页做完就停。两种模式收尾统一走
         ``_on_imposition_composed``：那边看到取消标记就不再自动补轮。
         """
         if not getattr(self, "_imposition_composing", False):
@@ -504,7 +547,7 @@ class ComposeMixin(ImpositionLayoutHost):
                 cancel()
             except Exception:  # noqa: BLE001 - 终止尽力而为
                 pass
-        self.log_view.append("已请求终止拼版合成（当前页完成后停止）…")
+        self.log_view.append("已请求终止拼版合成（已写页保留，未写页下次补上）…")
         # 状态行改「正在终止」并立即收起终止按钮（防连点）；进度条等
         # worker 收尾时由 _clear_imposition_compose_progress 清
         self._sync_imposition_status()

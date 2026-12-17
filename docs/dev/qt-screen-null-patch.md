@@ -1,5 +1,9 @@
 # Windows Qt6Gui 空屏崩溃（screenForPosition 空指针）与二进制补丁
 
+> ⚠️ **本页是崩溃问题台账**：所有崩溃问题与其解决方案都要写入并更新本页
+> （用户 2026-12-17 要求；新崩溃新增章节、已有章节补现场）。台账目前的两个
+> 章节：空 `QScreen` 访问违例（§1–8）、DPR 翻车与 no-screens qFatal（§9）。
+
 > 一句话：Windows 高 DPI 路径 `WM_NCHITTEST → QWindow::mapFromGlobal →
 > QHighDpiScaling::screenForPosition → QScreen::geometry()` 在显示器重配置瞬间
 > 对空 `QScreen*` 解引用（`Qt6Gui.dll` 访问违例）。**Qt 6.10 / 6.11 / 6.12 /
@@ -189,7 +193,8 @@ python tools/patch_qt_screen_null.py --restore
 
 | 问题 | 平台 | 性质 | 应对 |
 | --- | --- | --- | --- |
-| **本页：`screenForPosition` 空 `QScreen`** | Windows（高 DPI / 多屏） | 原生崩溃（访问违例） | 二进制补丁 + 启动守卫 + 构建期重打 |
+| **本页 §1–8：`screenForPosition` 空 `QScreen`** | Windows（高 DPI / 多屏） | 原生崩溃（访问违例） | 二进制补丁 + 启动守卫 + 构建期重打 |
+| **本页 §9：DPR 翻车 + `no screens` qFatal** | Windows（高 DPI + 虚拟屏插拔） | 窗口 ×0.8 变小/文字变小/碎片 → qFatal 闪退 | 固定系统 DPI 感知 + `screen_watch` 兜底 |
 | `QTBUG-135335` Wayland 冻屏 | Linux 原生 Wayland | 画面不重绘，不崩溃 | 默认 XWayland + expose 兜底（见 `pyside6-version-lock.md` §3） |
 | `QTBUG-128390` `updateDevicePixelRatio` 空指针 | 跨平台 | 原生崩溃，6.7.3/6.8/6.9 已修 | 不在我们路径上 |
 | SpinBox 输入框压成 1px（6.11+） | 跨平台 | 显示问题 | `safecomponents.keep_spin_text_visible` |
@@ -226,6 +231,11 @@ done
 | `tools/patch_qt_screen_null.py` | 命令行外壳（共享 `utils/qt_screen_guard.py`；`--check/--patch/--verify/--restore`） |
 | `build.py` | 构建期「Qt 空屏补丁」步骤（瘦身后、幂等、兼容两种 DLL 落点） |
 | `tests/selftests/safety/qt_screen_null_patch.py` | 工具 + 守卫的自测（23 项） |
+| `desktop/ui/qt_platform.py` | §9：Windows DPI 感知固定为系统感知（`prefer_windows_dpi`，含 `GUJI_DPI_AWARENESS` 开关） |
+| `desktop/ui/screen_watch.py` | §9：屏幕事件取证面包屑 + 空屏藏匿/恢复 + 收敛刷新（重补主窗样式位） |
+| `desktop/app.py` | `_install_crash_forensics`（装取证/看门狗/输入监护/屏幕守卫）+ `main` 里的平台/DPI 选路 |
+| `tests/selftests/ui/qt_platform.py` | §9：DPI 感知选路自测（15 项） |
+| `tests/selftests/safety/screen_watch.py` | §9：屏幕守卫自测（17 项） |
 | `utils/crash_dump.py` / `utils/crash_log.py` | 现场取证（dmp + 栈扫描 + 面包屑） |
 | `docs/dev/pyside6-version-lock.md` | Qt 版本锁定、Wayland 冻屏与升级清单 |
 
@@ -238,3 +248,77 @@ done
 - `QTBUG-128769`（邻近、非同一条）：https://bugreports.qt.io/browse/QTBUG-128769
 - `QTBUG-136252`（邻近、非同一条）：https://bugreports.qt.io/browse/QTBUG-136252
 - `QTBUG-128390`（邻近、已修）：https://bugreports.qt.io/browse/QTBUG-128390
+
+## 9. 2026-12-17：DPR 翻车与「no screens」qFatal（虚拟屏插入/拔出）
+
+### 9.1 现象
+
+用户拼版/生成PDF 来回切换时（清空拼版重选 → 切 PDF排版 → 切回拼版 → 再切
+回），依次出现：
+
+1. **多出一个不搭的小窗口**（可最小化）、比主窗口小、文字也小；
+2. **整个窗口变小、文字变小**（用户实拍描述）；
+3. 页面出现碎片；
+4. 最后闪退。当天 06:44 现场（`crash.log` pid=352 会话）：
+   06:44:28 主窗 expose 连报三条
+   `The cached device pixel ratio value was stale on window expose`，
+   06:44:43 `qt:fatal: Cannot create window: no screens available`——
+   **不是访问违例**（§1–8 的补丁管不到 qFatal），是 Qt 主动中止。
+
+### 9.2 取证与根因
+
+- 用户最初以为是「改了系统分辨率」；**核实系统缩放/分辨率全程没动**
+  （本机 2560×1440 @ 125%，AppliedDPI=120）。但 stale DPR 警告＝Qt 在进程内
+  把窗口挂到了 DPR=1.0 的屏上：整窗与文字一起 ×0.8（=1/1.25）变小、backing
+  store 缩放错配＝碎片——**Qt 6.10 Per-Monitor V2 感知的进程内翻车**。
+- **触发源：本机的虚拟显示适配器自发插拔**（用户 2026-12-17 要求排查"第二块
+  屏/远程桌面"后查实）：
+  - `MuMu Virtual Display Adapter`：EnumDisplayDevices 留下 DISPLAY5–12
+    共 **8 个历史槽位**＝反复激活/停用过；
+  - `GameViewer Virtual Display Adapter` + GameViewer 主程序（12-16 11:53
+    起常驻，覆盖 12-16 两次崩溃与本次崩溃全程）；
+  - 另有成批 "Microsoft Remote Display Adapter"（IDD 间接显示驱动）配置记录。
+  虚拟屏启停（模拟器/串流连接与断开）＝显示器增删重配置，**不写 System /
+  Kernel-PnP 事件日志**——所以"看起来系统什么都没变"。
+- **活证据**：2026-12-17 07:12 复现脚本 Qt 枚举到 800×800 方形主屏（虚拟屏
+  分辨率），3 分钟后同环境变 S2416Q 2048×1152——屏幕集合自发变化被抓现行。
+- 链条：虚拟屏插入/拔出 → Qt `screenAdded`/`screenRemoved` → PMv2 重新推算
+  DPR 时翻车（stale 警告、窗口挂到 DPR=1.0、原生窗口重建后 `WS_MINIMIZEBOX`
+  样式位丢失＝"可最小化的小窗口"）→ 屏幕清零的瞬间创建新原生窗口 →
+  qFatal。远程桌面已排除（只有 console 会话）。
+
+### 9.3 处理
+
+1. **治本：Windows DPI 感知固定为「系统感知」**——
+   `desktop/ui/qt_platform.py::prefer_windows_dpi()` 在 QApplication 之前设
+   `QT_QPA_PLATFORM=windows:dpiawareness=1`（`desktop/app.py::main` 接线）。
+   系统感知下 Windows 对进程恒报系统 DPI（125% 下 DPR 恒 1.25，单屏渲染
+   不变、不模糊），虚拟屏怎么插拔都不会再翻 DPR，整条链失去触发条件。
+   - 开关：`GUJI_DPI_AWARENESS=permonitorv2` 改回 PMv2；设空串＝不动；
+   - 已指定 `QT_QPA_PLATFORM`（含 offscreen 自测）时不抢；
+   - 代价：多屏且缩放不同时非主屏位图拉伸（发虚）——单屏无影响；
+   - 实机验证：`windows:dpiawareness=1` 解析正常（dpr=1.25 恒定）、
+     `GUJI_GUI_SELFTEST=1` 冒烟 exit=0。**打包版需重新 build 生效**。
+2. **兜底：`desktop/ui/screen_watch.py`**（挂在 `app.py::_install_crash_forensics`）：
+   - 取证：`screenAdded`/`Removed`/`primaryScreenChanged` + 每屏
+     `geometryChanged`/`logicalDotsPerInchChanged` 全部进 crash.log 面包屑；
+   - 空屏藏匿：屏幕清零瞬间 hide 全部可见顶层窗口（记清单），屏幕回来 show
+     摆回——绕开 qFatal 的主要入口（用户点不到界面就不会开对话框/tooltip）；
+   - 收敛刷新：屏幕事件停 400ms 后可见顶层窗口 hide+show 重新上屏 +
+     QMainWindow 重补 `enable_native_minimize` 样式位（原生窗口重建后丢失＝
+     "小窗口可最小化"的直接对策）。
+3. **相关性能 bug（同一复现路径必触发）**：清空拼版的暂态（左列 0 条目）
+   缩略图曾被"不筛"放行整批残留待办（~97 页白算＝掉帧源）。修复：
+   `visible_index_range` 空清单改给**空窗口 (0,-1)**、`PageThumbManager`
+   原样接受 last<first（`flush` 交白卷、待办不丢）。用例
+   `imposition_thumb_window`（32 项）。
+
+### 9.4 自测与遗留
+
+- `tests/selftests/ui/qt_platform.py`（15 项，含 `pick_windows_dpi_awareness`
+  边界；顺手修了 `xcb_plugin_available` 只找 `libqxcb.so` 在 Windows 恒假
+  失败——补 `qxcb.dll` 探测 + 按平台断言）；
+- `tests/selftests/safety/screen_watch.py`（17 项：藏匿/恢复/收敛刷新/接线）；
+- 遗留缺口：Qt 内部自建的窗口（tooltip/菜单）不受藏匿保护，极端时序仍可能撞
+  no-screens qFatal——概率已大幅下降，面包屑可取证；若复现，先看
+  crash.log「屏幕事件」时间线再定性。
