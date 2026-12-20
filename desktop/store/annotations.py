@@ -162,6 +162,7 @@ class AnnotationMixin:
         # 宿主 TaskStore（或同级 Mixin）提供：只做类型声明，运行时零副作用。
         artifact: Callable[..., Path]
         task_dir: Callable[[str], Path]
+        state_dir: Callable[[str], Path]
         task_diagram: Callable[[str], Any]
         node_stage_of: Callable[[str, str], str | None]
 
@@ -172,7 +173,7 @@ class AnnotationMixin:
     # ---------- 检测框 boxes.json ----------
     def boxes_path(self, task_id: str, node_id: str | None = None,
                    primary_id: str | None = None) -> Path:
-        """检测框存储文件（主节点：任务目录下的 ``boxes.json``）。
+        """检测框存储文件（主节点：``state/boxes.json``）。
 
         ⚠️ 走 ``artifact("detect", "boxes")``，不写死文件名：落点的唯一真源是
         :data:`desktop.steps.ports.STAGE_LOCATIONS`。此前这里是**第二份真源**
@@ -180,7 +181,7 @@ class AnnotationMixin:
         不会报错——这类"双真源"是下一次数据事故的标准配方。
 
         ⚠️ **按节点隔离**（B 方案，2026-10-17）：同一步骤可以有多个节点，
-        副本节点的检测框落在 ``boxes~<节点>.json``。不隔离两个后果都很硬：
+        副本节点的检测框落在 ``state/boxes~<节点>.json``。不隔离两个后果都很硬：
         ①第二个「检测版框」节点的框会**覆盖**第一个的（同页名直接串味）；
         ②消费者（「图片去底色」）永远只读得到主节点那份，副本节点等于白跑。
         """
@@ -452,7 +453,8 @@ class AnnotationMixin:
     # ---------- 页面尺寸 sizes.json ----------
     def sizes_path(self, task_id: str, node_id: str | None = None,
                    primary_id: str | None = None) -> Path:
-        """页面原始尺寸文件：主节点是 ``sizes.json``，副本是 ``sizes~<节点>.json``。
+        """页面原始尺寸文件：主节点是 ``state/sizes.json``，副本是
+        ``state/sizes~<节点>.json``。
 
         ⚠️ 尺寸是**框坐标与预览映射的坐标系基准**（``boxes.json`` 里的像素
         坐标按它缩放）。同一步骤多个节点若产出的页图尺寸不同（例如两个
@@ -465,7 +467,7 @@ class AnnotationMixin:
         from desktop.steps import ports
 
         name = ports.scoped_name("sizes.json", node_id, primary_id)
-        path = self.task_dir(task_id) / name
+        path = self.state_dir(task_id) / name
         return resolve_shared_scoped_path(
             path, node_id, lambda nid: self.node_stage_of(task_id, nid)
         )

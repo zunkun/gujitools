@@ -123,20 +123,20 @@ GATEWAY_GUARD_STAGE = "imposition"
 #: ``print_output_pdf`` 三个方法里，加一步要新写一个方法。现在加一步只加一行，
 #: 调用方走 :func:`artifact_path`。
 #:
-#: - ``detect`` 的 ``boxes`` 落在**任务根**（``boxes.json``）而不是
+#: - ``detect`` 的 ``boxes`` 落在**任务状态目录**（``state/boxes.json``）而不是
 #:   ``stages/detect/``：它不是一堆图片、是一个坐标文件，第二步的预览标注与
-#:   YOLO 导出都按这个固定名读（``utils.box_geometry`` 的槽位约定也按它对齐）。
+#:   YOLO 导出都按这个固定位置读（``utils.box_geometry`` 的槽位约定也按它对齐）。
 #:   detect 另有一个 ``thumbnails/detect`` 参考缩略图目录，但那**不是产物**
 #:   （只是给界面看的缓存），所以不进这张表。
 STAGE_LOCATIONS: dict[str, dict[str, str]] = {
     "extract": {"pages": "stages/extract"},
     # detect 两个产物分两处（2026-10-22）：
-    #   · ``boxes`` 落在**任务根**（``boxes.json``）——它不是一堆图片、是一个
-    #     坐标文件，第二步预览与 YOLO 导出都按这个固定名读；
+    #   · ``boxes`` 落在**状态目录**（``state/boxes.json``）——它不是一堆图片、
+    #     是一个坐标文件，第二步预览与 YOLO 导出都按它的固定位置读；
     #   · ``pages`` 是「分割图片」逐框裁出来的成品图，落 ``stages/detect``，
     #     给第三步「图片去底色」当输入（未提交 ⇒ 这个目录是空的/不存在，
     #     第三步自然转不过去，正是"提交才算本步完成"的落地方式）。
-    "detect": {"boxes": "boxes.json"},
+    "detect": {"boxes": "state/boxes.json"},
     "detect_submit": {"pages": "stages/detect"},
     # 去底色：单一步动作，整图全局 Otsu 后直接落成品图（白底转透明）。
     "rembg": {"pages": "stages/rembg"},

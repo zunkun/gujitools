@@ -54,6 +54,10 @@ def run(ctx) -> None:
         def task_dir(self, _tid):
             return Path(tmp)
 
+        def state_dir(self, _tid):
+            # 与 TaskStore 同形状：状态侧车放任务目录下的 state/
+            return Path(tmp) / "state"
+
         def task_diagram(self, _tid):
             return _Diagram(self.ids)
 
@@ -62,8 +66,11 @@ def run(ctx) -> None:
 
     store = _Store()
     tid = "t1"
-    boxes = Path(tmp) / "boxes.json"
-    boxes_b = Path(tmp) / "boxes~B.json"
+    # 状态侧车统一落在任务目录的 ``state/`` 下（2026-12-20 布局）
+    state = Path(tmp) / "state"
+    state.mkdir(parents=True, exist_ok=True)
+    boxes = state / "boxes.json"
+    boxes_b = state / "boxes~B.json"
 
     # ---- 1. 写入方写 owner 标记 ----
     store.save_detect_boxes(
@@ -103,10 +110,10 @@ def run(ctx) -> None:
     store.save_pages(tid, [{"file": "a.png"}], node_id="A", primary_id="A")
     store.save_pages(tid, [{"file": "b.png"}], node_id="B", primary_id="A")
     ok("pages.json 带 owner=主节点",
-       read_owner(Path(tmp) / "pages.json") == "A")
+       read_owner(state / "pages.json") == "A")
     store.ids["detect"] = ("B",)
     ok("页清单同样退回自己的 pages~B.json",
-       store.pages_path(tid, "B", "B") == Path(tmp) / "pages~B.json",
+       store.pages_path(tid, "B", "B") == state / "pages~B.json",
        str(store.pages_path(tid, "B", "B")))
     ok("读回的是自己的页（不是旧主人的）",
        store.load_pages(tid, "B", "B") == [{"file": "b.png"}],
@@ -132,46 +139,57 @@ def run(ctx) -> None:
        store.boxes_path(tid, "B") == boxes,
        str(store.boxes_path(tid, "B")))
     ok("无标记时不会凭空造 ~ 文件",
-       not (Path(tmp) / "boxes~B~B.json").exists())
+       not (state / "boxes~B~B.json").exists())
 
     # ---- 5. 无节点上下文的旧调用方不写标记（行为与改造前一致）----
     from tests.common.tmpdir import temp_dir as _temp_dir
 
     tmp2 = _temp_dir("owner_legacy_")
+    (Path(tmp2) / "state").mkdir(parents=True, exist_ok=True)
 
     class _LegacyStore(_Store):
         def task_dir(self, _tid):
             return Path(tmp2)
 
+        def state_dir(self, _tid):
+            return Path(tmp2) / "state"
+
     legacy_store = _LegacyStore()
     legacy_store.save_detect_boxes(tid, "0003", [[1, 1, 2, 2]], origin="manual")
     ok("无 node_id 的旧调用方不产生 owner 标记",
-       (Path(tmp2) / "boxes.json").exists()
-       and not owner_path(Path(tmp2) / "boxes.json").exists(),
+       (Path(tmp2) / "state" / "boxes.json").exists()
+       and not owner_path(Path(tmp2) / "state" / "boxes.json").exists(),
        "旧调用方写出了标记")
 
     # ---- 6. 跨阶段共享（用户 2026-11-03：去底色只显示 2 张）----
     # pages.json / sizes.json 是"每任务一份"：提取写下的 owner 不能让检测/去底色
     # 步骤回退到各自的 pages~<节点>.json 陈旧副本。
     tmp3 = _temp_dir("owner_shared_")
+    (Path(tmp3) / "state").mkdir(parents=True, exist_ok=True)
 
     class _SharedStore(_Store):
         def task_dir(self, _tid):
             return Path(tmp3)
 
+        def state_dir(self, _tid):
+            return Path(tmp3) / "state"
+
     shared = _SharedStore()
     shared.stages.update({"E1": "extract", "D1": "detect"})
     shared.save_pages(tid, [{"file": "1.jpg"}], node_id="E1", primary_id="E1")
     ok("别的阶段的 owner 不会把 pages.json 变成私有副本",
-       shared.pages_path(tid, "D1", "D1") == Path(tmp3) / "pages.json",
+       shared.pages_path(tid, "D1", "D1") == Path(tmp3) / "state" / "pages.json",
        str(shared.pages_path(tid, "D1", "D1")))
     ok("检测步骤读到提取步骤写下的同一份页清单",
        shared.load_pages(tid, "D1", "D1") == [{"file": "1.jpg"}],
        str(shared.load_pages(tid, "D1", "D1")))
     shared.save_image_size(tid, "1", 100, 200, node_id="E1", primary_id="E1")
     ok("sizes.json 同样跨阶段共享（不退回空副本）",
-       shared.sizes_path(tid, "D1", "D1") == Path(tmp3) / "sizes.json"
+       shared.sizes_path(tid, "D1", "D1")
+       == Path(tmp3) / "state" / "sizes.json"
        and shared.image_size(tid, "1", node_id="D1", primary_id="D1")
        == (100, 200),
        f"{shared.sizes_path(tid, 'D1', 'D1')} / "
        f"{shared.image_size(tid, '1', node_id='D1', primary_id='D1')}")
+
+

@@ -177,7 +177,7 @@ def run(ctx) -> None:
        and _alg_args.get("window") == 25
        and abs(float(_alg_args.get("k")) - 0.2) < 1e-9,
        str({key: _alg_args.get(key) for key in ("algorithm", "window", "k")}))
-    _methods = read_json(repo.task_dir(tid) / "rembg_methods.json", {})
+    _methods = read_json(repo.state_dir(tid) / "rembg_methods.json", {})
     ok("执行记录逐页记下去底色算法（otsu）",
        set(_methods) == {p.stem for p in _finals}
        and set(_methods.values()) == {"otsu"},
@@ -328,3 +328,4 @@ def run(ctx) -> None:
     ok("外部插入图透传、丢失的条目被过滤",
        any(e["file"] == str(img) and e["effect"] is None for e in _fx_mix)
        and not any(Path(e["file"]).name == "999-r.png" for e in _fx_mix))
+

@@ -49,6 +49,7 @@ def run(ctx) -> None:
     out_dir = tmp / "groups_task" / "stages" / "rembg"
     boxes_path = tmp / "groups_task" / "boxes.json"
     boxes_path.parent.mkdir(parents=True, exist_ok=True)
+    (boxes_path.parent / "state").mkdir(parents=True, exist_ok=True)
 
     # ---- 1. 分组：计划里同源页的 l/r 合一组；占位标记随组带出 ----
     plan = {
@@ -164,7 +165,9 @@ def run(ctx) -> None:
 
     from desktop.store.json_io import read_json
 
-    methods = read_json(boxes_path.parent / "rembg_methods.json", {})
+    methods = read_json(boxes_path.parent / "state" / "rembg_methods.json", {})
     ok("执行记录侧车按页写下算法",
        set(methods) == set(values) and set(methods.values()) == {"otsu"},
        str(methods))
+
+

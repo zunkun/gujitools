@@ -38,6 +38,7 @@ class RunMixin:
         # 宿主 TaskStore（或同级 Mixin）提供：只做类型声明，运行时零副作用。
         root: Path
         task_dir: Callable[[str], Path]
+        state_dir: Callable[[str], Path]
         task_slots: Callable[[str], Any]
         #: 本任务流程图（``FlowDiagram``）——任务节点查询要按它把老记录
         #: 归属到主节点（见 :meth:`RunMixin._node_primary`）。
@@ -45,7 +46,7 @@ class RunMixin:
 
     def runs_path(self, task_id: str) -> Path:
         """运行历史文件：任务目录下的 runs.json。"""
-        return self.task_dir(task_id) / "runs.json"
+        return self.state_dir(task_id) / "runs.json"
 
     def _load_runs(self, task_id: str) -> dict:
         data = read_json(self.runs_path(task_id), {})
@@ -59,7 +60,10 @@ class RunMixin:
         """
         if not self.task_dir(task_id).exists():
             return
-        write_json(self.runs_path(task_id), runs)
+        path = self.runs_path(task_id)
+        if not path.parent.exists():
+            return
+        write_json(path, runs)
 
     @staticmethod
     def _as_history(value) -> list[dict]:
@@ -375,3 +379,4 @@ class RunMixin:
             pass
         done &= set(AGGREGATE_START_STAGES)
         return [s for s in AGGREGATE_START_STAGES if s in done]
+

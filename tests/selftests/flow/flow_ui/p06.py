@@ -146,7 +146,7 @@ def _check_source_pick_flow(store, pdf, app) -> None:
         probe2.close()
 
         # ---- 新的 PDF：先确认、换了之后指纹写进索引、后续节点数据清空 ----
-        (store.task_dir(tid) / "pages.json").write_text("[]", encoding="utf-8")
+        (store.state_dir(tid) / "pages.json").write_text("[]", encoding="utf-8")
         # 挡住确认框（离屏不许真弹）：用户答"不换"
         probe._confirm_replace_source = lambda source: False
         probe._pending_source = other
@@ -156,7 +156,7 @@ def _check_source_pick_flow(store, pdf, app) -> None:
            store.get_task(tid)["source_path"] != str(other),
            store.get_task(tid)["source_path"])
         ok("用户答「不换」⇒ 旧书的中间产物也还在（没白清）",
-           (store.task_dir(tid) / "pages.json").exists())
+           (store.state_dir(tid) / "pages.json").exists())
         # 用户答"换"
         probe._confirm_replace_source = lambda source: True
         probe._pending_source = other
@@ -169,7 +169,7 @@ def _check_source_pick_flow(store, pdf, app) -> None:
            store.get_task(tid)["source_hash"] == other_hash,
            store.get_task(tid)["source_hash"])
         ok("换了之后后续节点数据全部清空（页清单…）",
-           not (store.task_dir(tid) / "pages.json").exists())
+           not (store.state_dir(tid) / "pages.json").exists())
         ok("换了之后副本落进任务目录（详情页读的是副本）",
            store.source_copy_path(tid) is not None)
         # 算指纹期间按钮是锁着的（免得用户以为没点上）
@@ -194,3 +194,4 @@ def _check_source_pick_flow(store, pdf, app) -> None:
                 pass
         if other.exists():
             other.unlink()
+

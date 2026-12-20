@@ -431,6 +431,16 @@ class Context:
 
         self.tmp = temp_dir("guji_selftest_")
         print(f"工作目录：{self.tmp}")
+        # ⚠️ **数据根也要重定向**（2026-12-20）：独立功能页的缩略图缓存走
+        #    ``desktop.utils.files.guji_data_dir()``，不经过 TaskStore——不
+        #    重定向的话自测会往用户真实的 ``Documents/gujitools/singletask/``
+        #    里写一堆 ``singletask_probe-*`` / ``古籍样例-*`` 缓存（实测已经
+        #    堆了上百个目录）。这里直接改进程内缓存，**不写位置指针文件**
+        #    （不污染用户设置；测试进程退出即失效）。
+        from desktop.utils import files as _files
+
+        _files._data_dir_override = self.tmp  # noqa: SLF001 - 自测专用的进程内重定向
+        _files._data_dir_loaded = True
         self.pdf = make_pdf(self.tmp / "古籍样例.pdf", 6)
         self.big_pdf = make_pdf(self.tmp / "大部头.pdf", 80)
 

@@ -20,6 +20,7 @@ class PageManifestMixin:
     if TYPE_CHECKING:
         # 宿主 TaskStore（或同级 Mixin）提供：只做类型声明，运行时零副作用。
         task_dir: Callable[[str], Path]
+        state_dir: Callable[[str], Path]
         #: 节点 → 运行阶段（``pages.<阶段>.json`` 的命名要用它）
         node_stage_of: Callable[[str, str], str | None]
 
@@ -44,7 +45,7 @@ class PageManifestMixin:
         from desktop.steps import ports
 
         name = ports.scoped_name("pages.json", node_id, primary_id)
-        path = self.task_dir(task_id) / name
+        path = self.state_dir(task_id) / name
         return resolve_shared_scoped_path(
             path, node_id, lambda nid: self.node_stage_of(task_id, nid)
         )
@@ -59,9 +60,9 @@ class PageManifestMixin:
                    node_id: str | None = None,
                    primary_id: str | None = None) -> None:
         """写回页面清单；任务目录已删除时跳过（不重建目录）。"""
-        if not self.task_dir(task_id).exists():
-            return
         path = self.pages_path(task_id, node_id, primary_id)
+        if not path.parent.exists():
+            return
         write_json(path, pages)
         write_owner(path, node_id or primary_id)
 
@@ -97,7 +98,7 @@ class PageManifestMixin:
         from desktop.steps import ports
 
         name = ports.scoped_name("print.json", node_id, primary_id)
-        return resolve_scoped_path(self.task_dir(task_id) / name, node_id)
+        return resolve_scoped_path(self.state_dir(task_id) / name, node_id)
 
     def load_print_doc(self, task_id: str, node_id: str | None = None,
                        primary_id: str | None = None) -> dict | None:
@@ -109,9 +110,9 @@ class PageManifestMixin:
                        node_id: str | None = None,
                        primary_id: str | None = None) -> None:
         """写回 print.json；任务目录已被删除时静默跳过（不重建目录）。"""
-        if not self.task_dir(task_id).exists():
-            return
         path = self.print_pages_path(task_id, node_id, primary_id)
+        if not path.parent.exists():
+            return
         write_json(path, doc)
         write_owner(path, node_id or primary_id)
 
@@ -130,3 +131,4 @@ class PageManifestMixin:
         }
         doc["pages"] = entries
         self.save_print_doc(task_id, doc, node_id, primary_id)
+

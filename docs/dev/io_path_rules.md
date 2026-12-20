@@ -1,4 +1,4 @@
-# Input & Output 路径规则（供开发使用）
+﻿# Input & Output 路径规则（供开发使用）
 
 ## 一、通用前置说明
 
@@ -273,24 +273,28 @@ fn = get_function(
 ```
 tasks/<任务号>/
 ├── flow.bpmn                 流程图（节点 + 连线，含坐标）
-├── pages.json                当前参与处理的页清单
-├── boxes.json                检测框坐标（端口 boxes）
-├── rembg_offsets.json        逐张图片的阈值偏移（黑名单法，只记非 0）
-├── rembg_algorithms.json     逐张图片单独指定的去底色算法（只记用户改过的页）
-├── rembg_methods.json        每页实际使用的去底色算法（执行记录侧车）
-├── rembg_live_params.json    单页实时调整的**参数台账**：{页名: 该页成品是按哪份
-│                             参数算的}。切页据此判断"要不要再算一遍"，跨会话有效；
-│                             整批「图片去底色 / 更新」开始时整表清空
-├── sizes.json                页面图片原始尺寸（框坐标的缩放基准）
-├── print.json                待打印列表 + 页序 + 逐页版面
-├── runs.json                 每个阶段的执行历史（最新在前）
-├── ui.json                   界面状态（上次停留的步骤/节点、YOLO 导出记忆）
+├── <书名>.pdf                 源文件副本
+├── state/                    **全部状态侧车**（任务根不放内部 JSON，2026-12-20）
+│   ├── pages.json            当前参与处理的页清单
+│   ├── boxes.json            检测框坐标（端口 boxes）
+│   ├── sizes.json            页面图片原始尺寸（框坐标的缩放基准）
+│   ├── print.json            待打印列表 + 页序 + 逐页版面
+│   ├── runs.json             每个阶段的执行历史（最新在前）
+│   ├── ui.json               界面状态（上次停留的步骤/节点、YOLO 导出记忆）
+│   ├── rembg_offsets.json    逐张图片的阈值偏移（黑名单法，只记非 0）
+│   ├── rembg_algorithms.json 逐张图片单独指定的去底色算法（只记用户改过的页）
+│   ├── rembg_methods.json    每页实际使用的去底色算法（执行记录侧车）
+│   ├── rembg_live_params.json 单页实时调整的**参数台账**：{页名: 该页成品是按哪份
+│   │                         参数算的}。切页据此判断"要不要再算一遍"，跨会话有效；
+│   │                         整批「图片去底色 / 更新」开始时整表清空
+│   └── *.json.owner          按节点隔离文件的归属标记（跟数据文件同目录）
 ├── .aggregate-pending        聚合任务**正在汇集**成员产物（收尾即删，见第 3 小节）
 ├── drafts/<阶段>.json         用户改过但还没执行的参数暂存
 ├── drafts/imposition.json    拼版版面（选择态 enabled + 逐页 items）
 ├── preview/rembg[~节点]/     去底色实时调整的**草稿图**（只在本步**还没执行过**
 │                             时用；执行过之后，单页调整直接覆盖 `stages/rembg`
 │                             的同名页，拼版 / 第四步同步可见）
+├── runs/                     子进程执行配置（run-*.json）
 └── stages/
     ├── input/                入口图片（用户直接放进来的图）
     ├── extract/              提取出的页面图
@@ -301,6 +305,11 @@ tasks/<任务号>/
     └── print/                生成的 PDF
 ```
 
+> ⚠️ **老任务迁移**：2026-12-20 之前，`boxes.json` / `pages.json` / `runs.json`
+> / `ui.json` / `rembg_*` 都散在任务根。`TaskStore` 构造时调
+> `migrate_state_layout()` 一次性搬进 `state/`（把旁边的 `.owner` 一起搬），
+> 幂等、只搬不删；`flow.bpmn`、源文件副本与用户自己放的文件**不动**。
+
 ### 1. 同类型多节点：主节点沿用旧路径（零迁移）
 
 「图片拼版 / 检测版框 / 图片去底色 / PDF排版」这几个步骤在流程图里**可以有多个
@@ -310,12 +319,12 @@ tasks/<任务号>/
 | 文件/目录        | 主节点（同阶段第一个节点） | 副本节点（第二个及之后）        |
 | ---------------- | -------------------------- | ------------------------------- |
 | 阶段产物目录     | `stages/extract`           | `stages/extract~Node_3`         |
-| 检测框           | `boxes.json`               | `boxes~Node_2.json`             |
-| 逐张阈值偏移     | `rembg_offsets.json`       | `rembg_offsets~Node_2.json`     |
-| 单页参数台账     | `rembg_live_params.json`   | `rembg_live_params~Node_2.json` |
-| 页面尺寸         | `sizes.json`               | `sizes~Node_2.json`             |
-| 页清单           | `pages.json`               | `pages~Node_2.json`             |
-| 待打印列表       | `print.json`               | `print~Node_2.json`             |
+| 检测框           | `state/boxes.json`         | `state/boxes~Node_2.json`       |
+| 逐张阈值偏移     | `state/rembg_offsets.json` | `state/rembg_offsets~Node_2.json` |
+| 单页参数台账     | `state/rembg_live_params.json` | `state/rembg_live_params~Node_2.json` |
+| 页面尺寸         | `state/sizes.json`         | `state/sizes~Node_2.json`       |
+| 页清单           | `state/pages.json`         | `state/pages~Node_2.json`       |
+| 待打印列表       | `state/print.json`         | `state/print~Node_2.json`       |
 | 参数暂存         | `drafts/rembg.json`        | `drafts/rembg~Node_2.json`      |
 | 拼版版面         | `drafts/imposition.json`   | `drafts/imposition~Node_3.json` |
 | 去底色预览草稿   | `preview/rembg`            | `preview/rembg~Node_2`          |
@@ -358,7 +367,7 @@ tasks/<任务号>/
 
 ### 2. 「检测版框」有两个动作（同格），别混
 
-`detect`（检测）只产 `boxes.json`（任务根），`detect_submit`（提交本次任务）
+`detect`（检测）只产 `state/boxes.json`，`detect_submit`（提交本次任务）
 把每个检测框裁成一张图、产 `stages/detect`。**消费方要裁好的图**，所以按图
 解析产出方时统一走 `ports.fold_forward(stage, port)` 折到同格里最靠后的那个
 动作；而"节点自己往哪写"仍取它本阶段的落点。
@@ -445,3 +454,4 @@ total / started_at / finished_at / output_path / error`。`output_path` 记的�
 ---
 
 文档维护：`docs/dev/io_path_rules.md`，随代码同步更新。
+

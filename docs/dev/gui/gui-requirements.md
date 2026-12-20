@@ -1,4 +1,4 @@
-# 桌面端需求文档（与 desktop/ 当前实现对齐）
+﻿# 桌面端需求文档（与 desktop/ 当前实现对齐）
 
 ## 1. 用户角色
 
@@ -127,7 +127,7 @@
       **不补框**。
     ⚠️ 老任务的 `boxes.json` 提交计划里可能还带 `placeholder: true`：读侧
     （`rembg_groups`）保留容错，写侧不再产生。
-  - **作用域＝当前任务**：值落 `tasks/<任务号>/ui.json` 的 `detect_mode` /
+  - **作用域＝当前任务**：值落 `tasks/<任务号>/state/ui.json` 的 `detect_mode` /
     `detect_reuse_prev`（`store.load_detect_mode` / `save_detect_mode` /
     `load_detect_reuse_prev` / `save_detect_reuse_prev`），**不是**按节点分的
     `drafts/<阶段>~<节点>.json`（`drafts.DRAFT_SKIP` 已排除 `mode` / `reuse_prev`）。
@@ -264,3 +264,4 @@
 - **可移植**：数据目录 `~/Documents/guji`；纯 JSON 文件存储，无数据库依赖。
 - **一致**：检测框/区域规则由 `utils/box_geometry.py` 等共享实现单一提供，
   界面预览与 worker 产物不漂移。
+

@@ -50,6 +50,11 @@ core（命令规格、reporter）   →   utils（纯算法：box_geometry、ima
 1. **singletask ≠ taskdetail**：两者只共用渲染组件、参数面板、worker——**数据不相通，
    缓存根各归各，禁止借道**（历史 bug：拼版左列缩略图曾误写进 singletask 缓存区）。
    taskdetail 缓存随 `delete_task` 整体删除，singletask 缓存不随之清理。
+   **任务根只放 `flow.bpmn` / 源副本 / 产物目录**；内部状态 JSON 一律在
+   `tasks/<id>/state/`（`boxes.json`、`pages.json`、`runs.json`、`ui.json`、
+   `rembg_*.json` 及 `*.owner`）。独立功能的缩略图统一在
+   `singletask/<key>/thumbnails/{pages,images,imposition_pages}/`（唯一根，别在
+   调用处另拼目录）。
 2. **公共组件只认「输入目录 + 输出目录」**：执行内核唯一输入形状是
    `StepRequest(source, dest, args)`（`desktop/steps/kernel.py`）；参数面板契约只有
    `get_args/apply_args/reset_to_default`（`desktop/components/panels/base.py`）。

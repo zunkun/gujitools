@@ -43,7 +43,7 @@ def _check_store_derivation(ctx, ok) -> None:
     # ⚠️ 2026-10-22：去底色不再吃 boxes（整图去底色）。坐标文件仍落在任务根，
     #    但那是**检测步骤自己的产物**，按 artifact 取（不再经 rembg 的输入端口）。
     ok("detect 的坐标文件落在任务根",
-       repo.artifact(tid, "detect", "boxes") == task_dir / "boxes.json",
+       repo.artifact(tid, "detect", "boxes") == task_dir / "state" / "boxes.json",
        str(repo.artifact(tid, "detect", "boxes")))
     # 未登记的端口要给一个能看懂的错，而不是 NoneType 崩溃。
     try:
@@ -219,3 +219,4 @@ def _check_detail_metadata(ctx, ok) -> None:
         #    多留一个任务会让它算成 26 条而红，甚至把整条套件带崩。
         repo.delete_task(tid)
         pump(app, times=4)   # 让 deleteLater 真正析构，避免残留线程
+

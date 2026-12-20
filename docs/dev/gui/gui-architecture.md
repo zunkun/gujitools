@@ -314,28 +314,37 @@ class MyPage(StepModulePage):
 singletask 是独立任务，下面有各种独立功能」。
 
 ```
-~/Documents/guji/
-├─ tasks/          任务流程：一个 id = 一本书，四步 + runs/boxes/草稿
+~/Documents/gujitools/
+├─ tasks/          任务流程：一个 id = 一本书，四步 + state/（侧车 JSON）+ 草稿 + 缩略图
 ├─ tasks.json
 └─ singletask/     独立任务：左侧导航那 5 个功能页
    ├─ extract/                       子目录名 = StepSpec.disk_key()（路由键）
-   │  ├─ thumbnails/<书键>/0001.jpg …                 PDF 的页缩略图
-   │  ├─ thumbnails/<书键>/<边长>/0001.jpg + map.json  extract 的口径（边长进目录）
-   │  └─ thumbs/<边长>/<图键>.jpg …                   图片源的缩略图
+   │  ├─ thumbnails/pages/<书键>/0001.jpg …                 PDF 的页缩略图
+   │  ├─ thumbnails/pages/<书键>/<边长>/0001.jpg + map.json  extract 的口径（边长进目录）
+   │  ├─ thumbnails/images/<边长>/<图键>.jpg …              图片源的缩略图
+   │  └─ thumbnails/imposition_pages/                        拼版整页效果图（拼图页）
    └─ imposition/
-      └─ edited/0001.png                              手改过的整页组合（成品口径）
+      ├─ inserted/                   「上传图片」副本（唯一文件名，可重复上传）
+      └─ edited/0001.png              手改过的整页组合（成品口径）
+
+⚠️ **缩略图统一在一个根下**：每个独立功能只有 `thumbnails/` 一个缩略图根，按
+用途分 `pages/`（PDF 页）、`images/`（图片源）、`imposition_pages/`（拼版整页）。
+老的 `thumbs/`、`page_thumbs/`、裸书目录由
+`desktop/utils/files.py::migrate_legacy_singletask_thumbs()` 启动时搬入（幂等、
+只搬不删）。
 
 ⚠️ **singletask ≠ taskdetail，数据不相通（硬规则）**：独立任务页与任务流程只
 共用渲染组件、参数面板与步骤元数据；缓存根各归各——独立页缓存在
-`singletask/<key>/`，任务流程缓存在 `tasks/<id>/thumbnails/{source,print,
-imposition,detect}`。**任何一侧都禁止借道另一侧的缓存区**（历史 bug：拼版左列
-缩略图曾误写进 singletask，由 `tests/selftests/printing/imposition/` 的缓存边界断言
-钉住）。taskdetail 缓存随「删除任务」整体清理；singletask 缓存独立生命周期。
+`singletask/<key>/`，任务流程缓存在 `tasks/<id>/thumbnails/{source,input,print,
+imposition,imposition_pages,detect}`。**任何一侧都禁止借道另一侧的缓存区**
+（历史 bug：拼版左列缩略图曾误写进 singletask，由
+`tests/selftests/printing/imposition/` 的缓存边界断言钉住）。
+taskdetail 缓存随「删除任务」整体清理；singletask 缓存独立生命周期。
 ```
 
 路径入口都在 `desktop/utils/files.py`：`singletask_dir` / `singletask_thumbnails_dir`
 （PDF 按页编号那套）/ `image_thumbs_dir` + `image_thumb_cache_path`（图片源那套）/
-`book_key` / `safe_dirname`。
+`page_thumbs_dir`（拼版整页）/ `book_key` / `safe_dirname`。
 
 - **只放缓存，不放产物**：模块页的输出目录仍然默认在**源文件旁边**
   （`StepSpec.default_output`），别动用户已经习惯的产物位置（用户确认过）；
@@ -617,31 +626,39 @@ PDF 矢量页没有可回写文件，右键菜单干脆不给「编辑图片」�
 数据根目录 `~/Documents/guji`：
 
 ```text
-guji/
+gujitools/
   tasks.json            # 任务索引（id=任务号、名称、源路径、hash、状态、时间…）
   ui.json               # 全局界面状态（last_task + source_hash：上次进入的任务；⚠️ 启动不再自动跳回）
   tasks/<任务号>/
     <源文件名>.pdf      # 导入时复制的源文件副本
-    pages.json          # 页面清单 [{file, label}]
-    runs.json           # 各阶段执行历史（最新在前，≤20 条）
-    boxes.json          # 检测框 {页stem: {boxes:[左,右], origin: auto|manual}}
-    sizes.json          # 页面图片原始尺寸 {页stem: [w, h]}
-    ui.json             # 界面状态（当前只有 last_stage：上次停留的步骤 key）
+    flow.bpmn           # 流程图（唯一真源）
+    state/              # **全部状态侧车**（任务根不放内部 JSON，2026-12-20）
+      pages.json        # 页面清单 [{file, label}]
+      runs.json         # 各阶段执行历史（最新在前，≤20 条）
+      boxes.json        # 检测框 {页stem: {boxes:[左,右], origin: auto|manual}}
+      sizes.json        # 页面图片原始尺寸 {页stem: [w, h]}
+      ui.json           # 界面状态（last_stage / last_node / YOLO 导出记忆）
+      rembg_*.json      # 逐张偏移 / 单独算法 / 参数台账 / 实际算法记录
+      *.json.owner      # 按节点隔离文件的归属标记（跟数据文件同目录）
     drafts/<阶段>.json  # 参数暂存：用户改过但还没执行的阶段参数（进页面时优先回填）
     preview/rembg[~节点]/ # 去底色实时调整的草稿图（仅本步**还没执行过**时；执行过之后单页调整直接覆盖 stages/rembg，下游同步可见）
     inserted/           # 第四步「插入图片」的副本（唯一文件名，可重复插入同一张图）
     runs/               # 子进程执行配置 run-*.json / detect-config.json
     thumbnails/
       source/0001.jpg…  # 源 PDF 页缩略图（256px，导入即生成，永不清理）
+      input/            # 入口图片缩略图（按图键）
       detect/           # 检测预览缩略图
       print/            # 输出 PDF 预览缩略图（print 成功后重建）
+      print_manage/     # PDF排版「管理图片」弹窗缓存
       imposition/       # 拼版左列缩略图（⚠️ 只在这里，禁止写 singletask/）
+      imposition_pages/ # 拼版合成后的整页效果图
     stages/
       extract/          # 提取图片（1.jpg…，直接平铺）
       rembg/            # 去底色整页结果（1.png…）
       imposition/       # 拼版成品（可选拼版节点启用时）
       print/print.pdf
   singletask/<key>/     # 独立任务缓存区（与 tasks/ 各归各，禁止借道，见 2.3）
+    thumbnails/pages|images|imposition_pages/   # 统一缩略图根
 ```
 
 所有 JSON 读写统一走 `store/json_io.py`：

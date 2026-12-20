@@ -588,10 +588,16 @@ def main() -> int:
     # 不搬就等于丢了（"明明改过版面，重新打开又变回原样"）。放在字体引导
     # 之后、建窗口之前：失败只记日志，不拦启动（见函数 docstring）。
     try:
-        from desktop.utils.files import migrate_legacy_singletask_dirs
+        from desktop.utils.files import (
+            migrate_legacy_singletask_dirs,
+            migrate_legacy_singletask_thumbs,
+        )
 
         for line in migrate_legacy_singletask_dirs():
             print(f"[guji] singletask 目录迁移：{line}")
+        # 缩略图缓存收进统一的 thumbnails/<用途>/（2026-12-20 用户要求）
+        for line in migrate_legacy_singletask_thumbs():
+            print(f"[guji] singletask 缩略图迁移：{line}")
     except Exception as exc:  # noqa: BLE001 —— 迁移绝不该挡住进主界面
         print(f"[guji] singletask 目录迁移跳过：{exc}")
 

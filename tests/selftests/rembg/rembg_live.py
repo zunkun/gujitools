@@ -102,7 +102,7 @@ def run(ctx) -> None:
 
     thumb = repo.rembg_thumbnails_dir(tid, node) / f"{stem}.jpg"
     pages_before = sorted(p.name for p in list_stage_images(out_dir))
-    methods_path = repo.task_dir(tid) / "rembg_methods.json"
+    methods_path = repo.state_dir(tid) / "rembg_methods.json"
     methods_before = read_json(methods_path, {})
     # 清掉可能残留的逐张偏移，保证起点是 0（黑名单法：0 = 无记录）。
     scope = d._node_scope(d.current_node())
@@ -445,3 +445,4 @@ def run(ctx) -> None:
     d._reset_rembg_live()
     repo.clear_rembg_preview(tid, node)
     repo.clear_rembg_live_params(tid, **scope)
+

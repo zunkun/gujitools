@@ -78,6 +78,7 @@ class UIStateMixin:
         # 宿主 TaskStore（或同级 Mixin）提供：Mixin 本体不持有，只做类型声明，
         # 运行时零副作用（与 taskdetail 侧 Mixin 同一套路）。
         task_dir: Callable[[str], Path]
+        state_dir: Callable[[str], Path]
         get_task: Callable[[str], Any]
 
     # ---------- 全局：上次停留的任务（记录；不再当启动入口） ----------
@@ -128,7 +129,7 @@ class UIStateMixin:
     # ---------- 任务级：上次停留的步骤 ----------
     def ui_state_path(self, task_id: str) -> Path:
         """任务界面状态文件：``tasks/<任务号>/ui.json``。"""
-        return self.task_dir(task_id) / "ui.json"
+        return self.state_dir(task_id) / "ui.json"
 
     def load_last_stage(self, task_id: str) -> str | None:
         """上次停留的步骤 key；没有记录/格式不对返回 None。"""
@@ -160,9 +161,9 @@ class UIStateMixin:
         """
         if not task_id or not stage:
             return False
-        if not self.task_dir(task_id).exists():
-            return False
         path = self.ui_state_path(task_id)
+        if not path.parent.exists():
+            return False
         data = read_json(path, None)
         doc = dict(data) if isinstance(data, dict) else {}
         doc["last_stage"] = str(stage)
@@ -201,9 +202,9 @@ class UIStateMixin:
         """
         if not task_id or not directory:
             return False
-        if not self.task_dir(task_id).exists():
-            return False
         path = self.ui_state_path(task_id)
+        if not path.parent.exists():
+            return False
         data = read_json(path, None)
         doc = dict(data) if isinstance(data, dict) else {}
         doc[YOLO_EXPORT_NAME_KEY] = str(name or "")
@@ -251,11 +252,12 @@ class UIStateMixin:
         """
         if not task_id:
             return False
-        if not self.task_dir(task_id).exists():
-            return False
         path = self.ui_state_path(task_id)
+        if not path.parent.exists():
+            return False
         data = read_json(path, None)
         doc = dict(data) if isinstance(data, dict) else {}
         doc[key] = value
         write_json(path, doc)
         return True
+

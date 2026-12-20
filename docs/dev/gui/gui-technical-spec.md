@@ -1,4 +1,4 @@
-# 桌面端技术规范（与 desktop/ 当前实现对齐）
+﻿# 桌面端技术规范（与 desktop/ 当前实现对齐）
 
 ## 1. Worker 消息协议（JSON Lines）
 
@@ -53,7 +53,7 @@ GUI 侧用「最近一次 progress」在 `finish_stage` 时补齐最终计数。
 `{"max_allocated": 20}` —— 曾分配过的最大任务号。它只为了让"删除不回收任务号"
 成立：任务被删后索引与目录都不再含那个号，只有这份水位记得它被用过。
 
-**runs.json**（任务目录）：`{stage: [record…]}` 最新在前，每阶段 ≤20 条：
+**state/runs.json**（任务状态目录）：`{stage: [record…]}` 最新在前，每阶段 ≤20 条：
 
 ```json
 {"extract": [{"run_id": "...", "status": "success", "parameters": {"resume": false,
@@ -61,21 +61,21 @@ GUI 侧用「最近一次 progress」在 `finish_stage` 时补齐最终计数。
   "finished_at": ..., "output_path": "..."}]}
 ```
 
-**boxes.json**：`{页stem: {"boxes": [左框, 右框], "origin": "auto"|"manual",
+**state/boxes.json**：`{页stem: {"boxes": [左框, 右框], "origin": "auto"|"manual",
 "updated_at": ...}}`。缺失一侧为 `null`（保留左右身份）；坐标为原始图片像素
 `[x1, y1, x2, y2]`。manual 优先：自动结果不覆盖手动框。
 
-**sizes.json**：`{页stem: [width, height]}`（extract 渲染时上报）。
+**state/sizes.json**：`{页stem: [width, height]}`（extract 渲染时上报）。
 所有框坐标与预览映射均以该尺寸为坐标系基准，与显示缩放无关。
 
-**pages.json**：`[{"file": "…/stages/extract/1.jpg", "label": "1"}]`（自然排序）。
+**state/pages.json**：`[{"file": "…/stages/extract/1.jpg", "label": "1"}]`（自然排序）。
 
 **竖排分段**：`utils.page_layout.vertical_runs(text) -> [(片段, 是否旋转)]`。
 汉字/全角等宽字符每字一格；ASCII 可打印字符连成一段，预览与成品各用
 `painter.rotate(90)` / `pdf.rotation(-90, x, y)` 把该段旋转 90°（字头朝右、
 自上而下读）。竖排高度用 `vertical_extent_mm`（拉丁段按 0.55 字宽折算）。
 
-**ui.json**：`{"last_stage": "rembg"}`——任务级界面状态，目前只有一项：用户
+**state/ui.json**：`{"last_stage": "rembg"}`——任务级界面状态，目前只有一项：用户
 **上次在详情页停留的步骤**。打开任务时 `_initial_stage_index()` 把 key 映射回
 当前流程里的下标（`_stage_index_of`），匹配不上（key 认不出、或「图片拼版」
 这个条件节点当前不在流程里）就回第一步。⚠️ **记 key 不记下标**：步骤会增减，
@@ -471,3 +471,4 @@ uploaded_candidates` 扫上传目录得来），判据只有一条"没被任何�
 
 护栏：`tests/selftests/printing/imposition/`（88 条，含"真实白底透明 PNG 也能出缩略图"、
 "无纸张：产出按外接框紧裁"、"拖动/缩放不设范围限制"）。
+

@@ -901,11 +901,13 @@ def run(ctx) -> None:
     ok("模块页/自测的临时目录不生成 rembg_methods 侧车",
        rembg_methods_path(Path(ctx.tmp) / "rembg_out") is None)
     task_layout = Path(ctx.tmp) / "task" / "stages" / "rembg"
-    ok("任务目录的侧车落在任务根目录",
-       rembg_methods_path(task_layout) == Path(ctx.tmp) / "task" / "rembg_methods.json",
+    ok("任务目录的侧车落在任务状态目录",
+       rembg_methods_path(task_layout) == Path(ctx.tmp) / "task" / "state" / "rembg_methods.json",
        str(rembg_methods_path(task_layout)))
     node_layout = Path(ctx.tmp) / "task" / "stages" / "rembg~Node_2"
     ok("副本节点的侧车带节点后缀",
        rembg_methods_path(node_layout)
-       == Path(ctx.tmp) / "task" / "rembg_methods~Node_2.json",
+       == Path(ctx.tmp) / "task" / "state" / "rembg_methods~Node_2.json",
        str(rembg_methods_path(node_layout)))
+
+

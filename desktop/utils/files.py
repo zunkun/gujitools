@@ -542,11 +542,125 @@ def migrate_legacy_singletask_dirs() -> list[str]:
     return moved
 
 
+def migrate_legacy_singletask_thumbs() -> list[str]:
+    """把各独立功能散落的缩略图缓存搬进统一的 ``thumbnails/<用途>/``。
+
+    用户要求「缩略图目录统一在一个大的目录下面，然后大的目录下面有子目录」。
+    旧布局（2026-12-20 之前）是三种各写各的：
+
+    - ``singletask/<功能>/thumbs/<边长>/`` → ``thumbnails/images/<边长>/``
+    - ``singletask/<功能>/page_thumbs/`` → ``thumbnails/imposition_pages/``
+    - ``singletask/<功能>/thumbnails/<书>/`` → ``thumbnails/pages/<书>/``
+
+    **幂等、只搬不删**：目标已存在就跳过；单个目录搬不动（占用/权限）就留在
+    原地，下次启动再试。返回搬动清单（给日志/自测用）。
+
+    ⚠️ 这里搬的都是**缓存**（删了也能重生成），所以即使某个目录搬不过去也
+    不会丢用户数据；真正要紧的 ``edited/``、``inserted/``、``preview/`` 不
+    在搬迁范围内（它们是独立功能的工作文件，不是缩略图）。
+    """
+    base = guji_data_dir() / SINGLETASK_DIRNAME
+    if not base.is_dir():
+        return []
+    moved: list[str] = []
+
+    def _merge_into(src: Path, dst: Path) -> bool:
+        """把 ``src`` 目录**并进** ``dst``（同名跳过、子目录递归），空了就删。
+
+        为什么不是简单的"目标存在就跳过"：真实用户的机器上，新目录可能已经被
+        新版写过（``thumbnails/images`` 已存在），而旧的 ``thumbs/`` 里还留着
+        更早的缓存。只跳过就等于把旧目录永久留在那儿——用户要的"整洁"没做到。
+        这里逐个搬、只搬目标没有的，搬空后删掉旧目录；缓存内容冲突时以新目录
+        为准（缓存丢了会重生成，绝不覆盖新数据）。
+        """
+        if not src.is_dir():
+            return False
+        moved_any = False
+        try:
+            dst.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            return False
+        for child in list(src.iterdir()):
+            target = dst / child.name
+            if target.exists():
+                if child.is_dir() and target.is_dir():
+                    _merge_into(child, target)
+                    try:
+                        if not any(child.iterdir()):
+                            child.rmdir()
+                    except OSError:
+                        pass
+                else:
+                    # 同名缓存：**以新目录为准**（都是可重生成的缩略图；
+                    # 留着旧副本只会让用户看到两份/多占磁盘）
+                    try:
+                        child.unlink()
+                    except OSError:
+                        pass
+                continue
+            try:
+                child.rename(target)
+            except OSError:
+                continue
+            moved_any = True
+        try:
+            if not any(src.iterdir()):
+                src.rmdir()
+        except OSError:
+            pass
+        return moved_any
+
+    def _move(src: Path, dst: Path, label: str) -> None:
+        if not src.is_dir():
+            return
+        if dst.exists():
+            if _merge_into(src, dst):
+                moved.append(f"{label}（并入已存在的目标）")
+            return
+        try:
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            src.rename(dst)
+        except OSError:
+            return
+        moved.append(label)
+
+    for func_dir in sorted(base.iterdir()):
+        if not func_dir.is_dir():
+            continue
+        name = func_dir.name
+        _move(func_dir / "thumbs", func_dir / "thumbnails" / "images",
+              f"{name}/thumbs → thumbnails/images")
+        _move(func_dir / "page_thumbs", func_dir / "thumbnails" / "imposition_pages",
+              f"{name}/page_thumbs → thumbnails/imposition_pages")
+        legacy_pages = func_dir / "thumbnails"
+        if not legacy_pages.is_dir():
+            continue
+        for child in sorted(legacy_pages.iterdir()):
+            if child.name in {"pages", "images", "imposition_pages"}:
+                continue
+            if not child.is_dir():
+                continue  # 散落的文件不管（不是旧布局的产物）
+            _move(child, legacy_pages / "pages" / child.name,
+                  f"{name}/thumbnails/{child.name} → thumbnails/pages/{child.name}")
+    return moved
+
+
 def singletask_thumbnails_dir(func_key: str, book: str | Path | None = None) -> Path:
-    """独立功能的**页缩略图缓存**：``singletask/<独立功能>/thumbnails[/<书>]``。
+    """独立功能的**页缩略图缓存**：``singletask/<独立功能>/thumbnails/pages[/<书>]``。
 
     导入 PDF 时**立刻**渲染到这里（用户 2026-10-03："从上一层导入PDF，没有立即
     提取缩略图"）。命中即复用，缺页才渲染——所以第二次打开同一本书几乎不花时间。
+
+    ## 统一缩略图根（2026-12-20）
+
+    用户要求「缩略图目录统一在一个大的目录下面，然后大的目录下面有子目录」。
+    现在每个独立功能的缩略图都收在**一个** ``thumbnails/`` 下，按用途分子目录：
+
+    ======================  ==========================================
+    ``thumbnails/pages/``   PDF 整页渲染（按书分目录，按页号命名）
+    ``thumbnails/images/``  图片源的单张缩略图（按边长分目录，按图键命名）
+    ``thumbnails/imposition_pages/``  拼版合成后的整页效果图
+    ======================  ==========================================
 
     ⚠️⚠️ **必须带 ``book`` 分一层目录**（2026-10-03 自测当场逮到）：缩略图文件名是
     **页号**（``0001.jpg``…），而这个缓存目录是**所有书共用**的。不按书分开，A 书
@@ -560,7 +674,7 @@ def singletask_thumbnails_dir(func_key: str, book: str | Path | None = None) -> 
     （:meth:`desktop.steps.spec.StepSpec.default_output`），别把用户已经习惯的
     产物位置改掉。
     """
-    base = singletask_dir(func_key) / "thumbnails"
+    base = singletask_dir(func_key) / "thumbnails" / "pages"
     if book is None:
         return base
     return base / safe_dirname(book_key(book))
@@ -631,7 +745,7 @@ def image_thumb_cache_path(
 
 
 def image_thumbs_dir(func_key: str, edge: int = THUMBNAIL_EDGE) -> Path:
-    """一批**图片源**的缩略图缓存**目录**：``singletask/<独立功能>/thumbs/<边长>``。
+    """一批**图片源**的缩略图缓存**目录**：``singletask/<独立功能>/thumbnails/images/<边长>``。
 
     与 :func:`image_thumb_cache_path` 是同一套规则的两种用法：那个给**单张图**
     的缓存文件路径，这个给**目录**（一批图共用、或宿主需要"重渲一张"时交给
@@ -641,11 +755,12 @@ def image_thumbs_dir(func_key: str, edge: int = THUMBNAIL_EDGE) -> Path:
     指纹，拿它当目录名既很长，也会让"同一张图被编辑后尺寸变了"直接换目录
     （旧缓存全成孤儿）。⚠️ 边长必须进目录名（``decode_edge`` 随 dpr 变）。
     """
-    return singletask_dir(func_key) / "thumbs" / str(int(edge))
+    return singletask_dir(func_key) / "thumbnails" / "images" / str(int(edge))
 
 
 def page_thumbs_dir(func_key: str) -> Path:
-    """独立拼图页的**页面效果缩略图实体**目录：``singletask/<独立功能>/page_thumbs/``。
+    """独立拼图页的**页面效果缩略图实体**目录：
+    ``singletask/<独立功能>/thumbnails/imposition_pages/``。
 
     与 :func:`image_thumbs_dir`（页内**单张源图**的缩略图）各归各：这里放
     按版面合成的**整页**实体——``page1.jpg`` 从第一页起数，映射数据（页号
@@ -655,7 +770,7 @@ def page_thumbs_dir(func_key: str) -> Path:
     ``tasks/<id>/thumbnails/imposition_pages/``，两边不共用（2026-10-04
     「singletask 和 taskdetail 不是一回事」）。
     """
-    return singletask_dir(func_key) / "page_thumbs"
+    return singletask_dir(func_key) / "thumbnails" / "imposition_pages"
 
 
 # ---------------------------------------------------------------- 序号口径的缩略图

@@ -93,23 +93,34 @@ singletask 与 taskdetail 功能相似是**设计结果**而非耦合：同一�
 根目录 `~/Documents/gujitools/`（`desktop/utils/files.py::guji_data_dir`）：
 
 ```
-guji/
+gujitools/
 ├── tasks/                     ← 任务流程专区（taskdetail）
 │   └── <任务号>/
 │       ├── <书名>.pdf           源副本
+│       ├── flow.bpmn            流程图（唯一真源）
+│       ├── state/               全部状态侧车：boxes / pages / print / sizes /
+│       │                        runs / ui / rembg_*（按节点副本带 ~<节点>，
+│       │                        旁边是同名 .owner 归属标记）
 │       ├── stages/<stage>/      各步骤产物（落点表：steps/ports.py STAGE_LOCATIONS）
-│       ├── thumbnails/          缩略图缓存：source / print / imposition / detect
+│       ├── thumbnails/          缩略图缓存：source / input / print / imposition /
+│       │                        imposition_pages / print_manage / detect
 │       ├── drafts/<stage>.json  拼版等交互草稿
 │       ├── preview/rembg[~节点]/ 去底色实时调整草稿（只在本步还没执行过时用；执行过的单页调整直接覆盖 stages/rembg）
-│       ├── boxes.json           检测框（detect 页交付格式与独立页一致）
-│       ├── runs/                历史执行记录
-│       └── ui.json              上次停留的步骤等界面状态
+│       └── runs/                子进程执行配置（run-*.json）
 └── singletask/                ← 独立任务专区（singletask）
     └── <key>/                   key = StepSpec.disk_key()（路由键，非界面文案）
-        ├── thumbnails/           PDF 页缩略图（按书分目录，防跨书撞页号）
-        ├── thumbs/               图片源缩略图（<边长>/<book_key>.jpg）
-        └── …                     只放缓存不放产物；产物在源文件旁
+        ├── thumbnails/pages/            PDF 页缩略图（按书分目录，防跨书撞页号）
+        ├── thumbnails/images/<边长>/    图片源缩略图（<book_key>.jpg）
+        ├── thumbnails/imposition_pages/ 拼版合成后的整页效果图
+        └── …                           只放缓存不放产物；产物在源文件旁
 ```
+
+- 任务根**不放内部 JSON**：状态侧车全部在 `state/`（用户 2026-12-20：
+  「希望程序任务目录整洁，文件和目录都整洁」）。老任务由
+  `TaskStore.migrate_state_layout()` 一次性搬入（幂等、只搬不删）。
+- 独立功能的缩略图**统一在一个 `thumbnails/` 下按用途分子目录**；老布局
+  （`thumbs/`、`page_thumbs/`、裸书目录）由
+  `migrate_legacy_singletask_thumbs()` 搬入。
 
 - 两棵子树**互不引用**。taskdetail 的缓存随「删除任务」整体删除；
   singletask 的缓存独立生命周期。

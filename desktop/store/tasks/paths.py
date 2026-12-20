@@ -35,6 +35,75 @@ class TaskLayoutMixin(TaskMixinBase):
     #: 合法任务号的形状：四位以上纯数字（由 `_next_task_no` 生成，如 0007）。
     _TASK_ID_RE = re.compile(r"^[0-9]{4,}$")
 
+    #: 任务**状态侧车**目录（任务根下）名。
+    #:
+    #: 任务根以前散着十几个 ``*.json``（boxes/pages/print/sizes/runs/ui/
+    #: rembg_*）+ 同名 ``.owner`` 标记，用户打开任务目录看到的第一屏全是
+    #: 内部文件名（用户 2026-12-20：「希望程序任务目录整洁，文件和目录都
+    #: 整洁」）。现在全部收进 ``state/``，任务根只留**看得懂的东西**：
+    #: ``flow.bpmn``、源文件副本，以及 ``stages/`` 等产物目录。
+    STATE_DIRNAME = "state"
+
+    #: 需要搬进 ``state/`` 的侧车名（不含扩展名；按节点副本 ``~<节点>``
+    #: 由 glob 一并覆盖）。``flow.bpmn`` 与源文件副本**不在此列**。
+    _STATE_JSON_STEMS = (
+        "boxes", "pages", "print", "sizes", "runs", "ui",
+        "rembg_offsets", "rembg_algorithms", "rembg_live_params",
+        "rembg_methods",
+    )
+
+    def state_dir(self, task_id: str) -> Path:
+        """任务**状态侧车**目录：``tasks/<任务号>/state/``。
+
+        ⚠️ **不自动创建**：任务目录被删掉后仍在跑的子进程回调不该把目录复活
+        （与 ``write_json`` 的同一条纪律）。建任务 / 迁移时负责创建它。
+        """
+        return self.task_dir(task_id) / self.STATE_DIRNAME
+
+    def state_path(self, task_id: str, name: str) -> Path:
+        """某个状态侧车文件的路径：``tasks/<任务号>/state/<name>``。"""
+        return self.state_dir(task_id) / name
+
+    def migrate_state_layout(self) -> list[str]:
+        """把散在任务根的旧侧车 JSON 搬进 ``state/``（**幂等**、只搬不删）。
+
+        老任务（2026-12-20 之前建）的 ``boxes.json`` 等都在任务根。这里逐任务
+        搬一次，返回搬动清单（给日志/自测用）：
+
+        - 目标已存在 ⇒ 跳过（不覆盖；旧文件留在原地，用户确认后自己清）；
+        - 搬 JSON 的同时把旁边的 ``*.owner`` 标记一起搬（它们是元数据，留下
+          会变成根目录下的孤儿文件）；
+        - 单个文件搬不动（占用/权限）⇒ 跳过，下次启动再试，绝不半途删。
+        """
+        moved: list[str] = []
+        tasks_root = self.root / "tasks"
+        if not tasks_root.is_dir():
+            return moved
+        for task_dir in sorted(tasks_root.iterdir()):
+            if not task_dir.is_dir() or not self._TASK_ID_RE.match(task_dir.name):
+                continue
+            state = task_dir / self.STATE_DIRNAME
+            try:
+                state.mkdir(parents=True, exist_ok=True)
+            except OSError:
+                continue
+            sources: list[Path] = []
+            for stem in self._STATE_JSON_STEMS:
+                sources.extend(task_dir.glob(f"{stem}.json"))
+                sources.extend(task_dir.glob(f"{stem}~*.json"))
+                sources.extend(task_dir.glob(f"{stem}.json.owner"))
+                sources.extend(task_dir.glob(f"{stem}~*.json.owner"))
+            for source in sources:
+                target = state / source.name
+                if not source.is_file() or target.exists():
+                    continue
+                try:
+                    source.rename(target)
+                except OSError:
+                    continue
+                moved.append(f"{task_dir.name}/{source.name}")
+        return moved
+
     def task_dir(self, task_id: str) -> Path:
         """任务根目录：tasks/<任务号>。
 
@@ -112,7 +181,7 @@ class TaskLayoutMixin(TaskMixinBase):
             items = self.task_diagram(task_id).node_ids_of("rembg")
             primary_id = primary_id or (items[0] if items else None)
         name = ports.scoped_name("rembg_offsets.json", node_id, primary_id)
-        return resolve_scoped_path(self.task_dir(task_id) / name, node_id)
+        return resolve_scoped_path(self.state_dir(task_id) / name, node_id)
 
     def load_rembg_offsets(self, task_id: str, node_id: str | None = None,
                            primary_id: str | None = None) -> dict[str, int]:
@@ -162,7 +231,7 @@ class TaskLayoutMixin(TaskMixinBase):
             except OSError:
                 pass
             return
-        if self.task_dir(task_id).exists():
+        if path.parent.exists():
             write_json(path, data)
             write_owner(path, node_id or primary_id)
 
@@ -179,7 +248,7 @@ class TaskLayoutMixin(TaskMixinBase):
             items = self.task_diagram(task_id).node_ids_of("rembg")
             primary_id = primary_id or (items[0] if items else None)
         name = ports.scoped_name("rembg_algorithms.json", node_id, primary_id)
-        return resolve_scoped_path(self.task_dir(task_id) / name, node_id)
+        return resolve_scoped_path(self.state_dir(task_id) / name, node_id)
 
     def load_rembg_algorithms(self, task_id: str, node_id: str | None = None,
                               primary_id: str | None = None) -> dict[str, str]:
@@ -217,7 +286,7 @@ class TaskLayoutMixin(TaskMixinBase):
         path = self.rembg_algorithms_path(task_id, node_id, primary_id)
         data = self.load_rembg_algorithms(task_id, node_id, primary_id)
         data[str(image_key)] = str(algorithm)
-        if self.task_dir(task_id).exists():
+        if path.parent.exists():
             write_json(path, data)
             write_owner(path, node_id or primary_id)
 
@@ -264,7 +333,7 @@ class TaskLayoutMixin(TaskMixinBase):
             items = self.task_diagram(task_id).node_ids_of("rembg")
             primary_id = primary_id or (items[0] if items else None)
         name = ports.scoped_name("rembg_live_params.json", node_id, primary_id)
-        return resolve_scoped_path(self.task_dir(task_id) / name, node_id)
+        return resolve_scoped_path(self.state_dir(task_id) / name, node_id)
 
     def load_rembg_live_params(self, task_id: str, node_id: str | None = None,
                                primary_id: str | None = None) -> dict[str, dict]:
@@ -303,7 +372,7 @@ class TaskLayoutMixin(TaskMixinBase):
             path = self.rembg_live_params_path(task_id, node_id, primary_id)
             data = self.load_rembg_live_params(task_id, node_id, primary_id)
             data[str(image_key)] = cleaned
-            if self.task_dir(task_id).exists():
+            if path.parent.exists():
                 write_json(path, data)
                 write_owner(path, node_id or primary_id)
         except (OSError, TypeError, ValueError):
@@ -541,3 +610,5 @@ class TaskLayoutMixin(TaskMixinBase):
             return self.copy_source_to_task(task_id, source)
         except OSError:
             return None
+
+

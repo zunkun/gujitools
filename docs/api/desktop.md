@@ -4,7 +4,7 @@
 
 桌面端：GUI 主进程、worker 子进程、存储、界面系统
 
-覆盖 383 个模块、330 个公开类、1686 个公开函数/方法（生成于 2026-12-20）。
+覆盖 383 个模块、330 个公开类、1690 个公开函数/方法（生成于 2026-12-20）。
 
 > 生成命令：`python tools/gen_api_docs.py`。签名与说明均直接取自源码，表格中标注 _—_ 表示该符号尚未编写 docstring。
 
@@ -317,7 +317,7 @@
 | [`desktop.store.tasks.base`](#desktopstoretasksbase) | 1 | 0 |
 | [`desktop.store.tasks.diagram`](#desktopstoretasksdiagram) | 1 | 5 |
 | [`desktop.store.tasks.inputs`](#desktopstoretasksinputs) | 1 | 15 |
-| [`desktop.store.tasks.paths`](#desktopstoretaskspaths) | 1 | 37 |
+| [`desktop.store.tasks.paths`](#desktopstoretaskspaths) | 1 | 40 |
 | [`desktop.store.tasks.readiness`](#desktopstoretasksreadiness) | 1 | 4 |
 | [`desktop.store.tasks.records`](#desktopstoretasksrecords) | 1 | 12 |
 | [`desktop.store.tasks.scheduling`](#desktopstoretasksscheduling) | 1 | 5 |
@@ -364,7 +364,7 @@
 | [`desktop.ui.widgets.stack`](#desktopuiwidgetsstack) | 1 | 3 |
 | [`desktop.ui.widgets.text`](#desktopuiwidgetstext) | 1 | 6 |
 | [`desktop.ui.window_size`](#desktopuiwindow_size) | 0 | 3 |
-| [`desktop.utils.files`](#desktoputilsfiles) | 0 | 35 |
+| [`desktop.utils.files`](#desktoputilsfiles) | 0 | 36 |
 | [`desktop.utils.icon`](#desktoputilsicon) | 0 | 3 |
 | [`desktop.utils.image_rotate`](#desktoputilsimage_rotate) | 0 | 1 |
 | [`desktop.utils.image_scaling`](#desktoputilsimage_scaling) | 0 | 1 |
@@ -15224,8 +15224,8 @@ bpmn.io 里能把它改成任意字符串——拼进路径前必须洗一道，
 
 去底色「每页用了哪种算法」的侧车文件路径（worker / 实时预览共用）。
 
-落点与 ``rembg_offsets[~节点].json`` 同级，都在**任务根目录**：
-``tasks/<任务号>/rembg_methods[~节点].json``，值是 ``{页名: 算法 key}``。
+落点与 ``rembg_offsets[~节点].json`` 同级，都在**任务状态目录**：
+``tasks/<任务号>/state/rembg_methods[~节点].json``，值是 ``{页名: 算法 key}``。
 
 只在 ``stages/`` 下的真实任务产物目录返回路径；模块页/自测的临时输出目录
 （父目录不叫 ``stages``）返回 ``None``——那里不该凭空长出一个任务侧车文件。
@@ -16156,7 +16156,7 @@ boxes.json / sizes.json 读写。
 
 | 方法 | 说明 |
 | --- | --- |
-| `boxes_path(task_id: str, node_id: str \| None=None, primary_id: str \| None=None) -> Path` | 检测框存储文件（主节点：任务目录下的 ``boxes.json``）。 |
+| `boxes_path(task_id: str, node_id: str \| None=None, primary_id: str \| None=None) -> Path` | 检测框存储文件（主节点：``state/boxes.json``）。 |
 | `detect_boxes_entry(task_id: str, image_key: str, node_id: str \| None=None, primary_id: str \| None=None) -> tuple[list, str] \| None` | 返回 (boxes, origin)；无记录时返回 None。origin: 'auto' \| 'manual'。 |
 | `boxes_entry_at(path: Path \| None, image_key: str) -> tuple[list, str] \| None` | 读**指定文件**里某页的 ``(boxes, origin)``；文件为空/无该页返回 None。 |
 | `detect_boxes_all(task_id: str, node_id: str \| None=None, primary_id: str \| None=None) -> dict[str, tuple[list, str]]` | 整份 boxes.json：``image_key → (boxes, origin)``，**一次读盘**。 |
@@ -16170,14 +16170,14 @@ boxes.json / sizes.json 读写。
 | `save_detect_plans(task_id: str, plans: dict[str, dict], node_id: str \| None=None, primary_id: str \| None=None) -> None` | 批量写入提交计划（**一次读改写**，与检测框同一位写者）。 |
 | `save_detect_boxes_batch(task_id: str, entries: dict[str, list], node_id: str \| None=None, primary_id: str \| None=None, extra: dict[str, dict] \| None=None) -> None` | 批量写入某阶段的检测框（origin=auto）：**一次读改写**。 |
 | `save_image_sizes_batch(task_id: str, entries: dict[str, tuple[int, int]], node_id: str \| None=None, primary_id: str \| None=None) -> None` | 批量写入页面原始尺寸：一次读改写（理由同 save_detect_boxes_batch）。 |
-| `sizes_path(task_id: str, node_id: str \| None=None, primary_id: str \| None=None) -> Path` | 页面原始尺寸文件：主节点是 ``sizes.json``，副本是 ``sizes~<节点>.json``。 |
+| `sizes_path(task_id: str, node_id: str \| None=None, primary_id: str \| None=None) -> Path` | 页面原始尺寸文件：主节点是 ``state/sizes.json``，副本是 |
 | `save_image_size(task_id: str, image_key: str, width: int, height: int, node_id: str \| None=None, primary_id: str \| None=None) -> None` | 记录某页图片的原始像素尺寸，作为框坐标与预览映射的坐标系基准。 |
 | `image_size(task_id: str, image_key: str, node_id: str \| None=None, primary_id: str \| None=None) -> tuple[int, int] \| None` | 返回某页原始像素尺寸 (width, height)；无记录时返回 None。 |
 | `image_sizes_all(task_id: str, node_id: str \| None=None, primary_id: str \| None=None) -> dict[str, tuple[int, int]]` | 整份 ``sizes.json``：``image_key → (width, height)``，**一次读盘**。 |
 
 ##### `boxes_path(task_id: str, node_id: str | None=None, primary_id: str | None=None) -> Path`
 
-检测框存储文件（主节点：任务目录下的 ``boxes.json``）。
+检测框存储文件（主节点：``state/boxes.json``）。
 
 ⚠️ 走 ``artifact("detect", "boxes")``，不写死文件名：落点的唯一真源是
 :data:`desktop.steps.ports.STAGE_LOCATIONS`。此前这里是**第二份真源**
@@ -16185,7 +16185,7 @@ boxes.json / sizes.json 读写。
 不会报错——这类"双真源"是下一次数据事故的标准配方。
 
 ⚠️ **按节点隔离**（B 方案，2026-10-17）：同一步骤可以有多个节点，
-副本节点的检测框落在 ``boxes~<节点>.json``。不隔离两个后果都很硬：
+副本节点的检测框落在 ``state/boxes~<节点>.json``。不隔离两个后果都很硬：
 ①第二个「检测版框」节点的框会**覆盖**第一个的（同页名直接串味）；
 ②消费者（「图片去底色」）永远只读得到主节点那份，副本节点等于白跑。
 
@@ -16286,7 +16286,8 @@ boxes.json / sizes.json 读写。
 
 ##### `sizes_path(task_id: str, node_id: str | None=None, primary_id: str | None=None) -> Path`
 
-页面原始尺寸文件：主节点是 ``sizes.json``，副本是 ``sizes~<节点>.json``。
+页面原始尺寸文件：主节点是 ``state/sizes.json``，副本是
+``state/sizes~<节点>.json``。
 
 ⚠️ 尺寸是**框坐标与预览映射的坐标系基准**（``boxes.json`` 里的像素
 坐标按它缩放）。同一步骤多个节点若产出的页图尺寸不同（例如两个
@@ -16767,10 +16768,15 @@ TaskStore：任务、阶段、页面标注的统一文件存储入口。
 统一读写文件存储。
 
 数据根目录下含 tasks/（每任务一子目录）及各 JSON 清单
-（tasks.json/runs.json/boxes.json/sizes.json/pages.json/print.json）；
-每任务目录下另有 drafts/<阶段>.json（用户改过但未执行的参数暂存）、
-drafts/imposition.json（图片拼版的选择态 + 逐页版面）与 ui.json
-（上次停留的步骤，用于再次打开任务时回到那一步）。
+（tasks.json 等）。每个任务目录下：``flow.bpmn``、源文件副本、``state/``
+（全部状态侧车 JSON：boxes/pages/print/sizes/runs/ui/rembg_*，按节点副本
+带 ``~<节点>``，旁边是同名 ``.owner`` 标记）、``stages/``（产物）、
+``drafts/``（用户改过但未执行的参数暂存 + ``drafts/imposition.json``）、
+``preview/``（实时预览草稿）与 ``thumbnails/``（全部缩略图缓存）。
+
+⚠️ **任务根不放内部 JSON**（用户 2026-12-20：「希望程序任务目录整洁，
+文件和目录都整洁」）。老任务在 :meth:`~TaskMixin.migrate_state_layout`
+里一次性搬进 ``state/``。
 
 ⚠️ 索引里 ``source_path`` **可以是空串**（创建任务时 PDF 非必需，
 用户 2026-10-06）——那种任务叫「空壳任务」，之后用
@@ -16788,8 +16794,8 @@ drafts/imposition.json（图片拼版的选择态 + 逐页版面）与 ui.json
 初始化数据根。
 
 root 省略时默认用 guji_data_dir()（默认 ~/Documents/gujitools，可在设置页
-改）；传入自定义 root 主要用于测试隔离。构造时只确保 tasks/ 存在——
-存储一直是纯 JSON 文件，没有旧数据（SQLite）需要迁移。
+改）；传入自定义 root 主要用于测试隔离。构造时确保 tasks/ 存在，并把
+老任务散在根上的状态侧车搬进 ``state/``（幂等、失败只跳过）。
 
 ---
 
@@ -17117,6 +17123,9 @@ TaskMixin 的共享状态：数据根、流程图/开关读盘缓存与跨 Mixin
 
 | 方法 | 说明 |
 | --- | --- |
+| `state_dir(task_id: str) -> Path` | 任务**状态侧车**目录：``tasks/<任务号>/state/``。 |
+| `state_path(task_id: str, name: str) -> Path` | 某个状态侧车文件的路径：``tasks/<任务号>/state/<name>``。 |
+| `migrate_state_layout() -> list[str]` | 把散在任务根的旧侧车 JSON 搬进 ``state/``（**幂等**、只搬不删）。 |
 | `task_dir(task_id: str) -> Path` | 任务根目录：tasks/<任务号>。 |
 | `stage_dir(task_id: str, stage: str) -> Path` | 某阶段的输出目录：tasks/<任务号>/stages/<阶段>。 |
 | `artifact(task_id: str, stage: str, port: str='pages') -> Path` | 某阶段某端口的产物绝对路径（**落点的唯一入口**）。 |
@@ -17154,6 +17163,25 @@ TaskMixin 的共享状态：数据根、流程图/开关读盘缓存与跨 Mixin
 | `copy_source_to_task(task_id: str, source_path: Path) -> Path` | 导入时在任务目录下保留一份源文件副本（原子落地）。 |
 | `source_copy_path(task_id: str) -> Path \| None` | 任务目录里的 PDF 备份路径；没有备份返回 None。 |
 | `ensure_source_copy(task_id: str) -> Path \| None` | 保证任务目录里有 PDF 备份；缺了就按索引里的 source_path 补一份。 |
+
+##### `state_dir(task_id: str) -> Path`
+
+任务**状态侧车**目录：``tasks/<任务号>/state/``。
+
+⚠️ **不自动创建**：任务目录被删掉后仍在跑的子进程回调不该把目录复活
+（与 ``write_json`` 的同一条纪律）。建任务 / 迁移时负责创建它。
+
+##### `migrate_state_layout() -> list[str]`
+
+把散在任务根的旧侧车 JSON 搬进 ``state/``（**幂等**、只搬不删）。
+
+老任务（2026-12-20 之前建）的 ``boxes.json`` 等都在任务根。这里逐任务
+搬一次，返回搬动清单（给日志/自测用）：
+
+- 目标已存在 ⇒ 跳过（不覆盖；旧文件留在原地，用户确认后自己清）；
+- 搬 JSON 的同时把旁边的 ``*.owner`` 标记一起搬（它们是元数据，留下
+  会变成根目录下的孤儿文件）；
+- 单个文件搬不动（占用/权限）⇒ 跳过，下次启动再试，绝不半途删。
 
 ##### `task_dir(task_id: str) -> Path`
 
@@ -17506,7 +17534,7 @@ exist_ok=False``，被抢就顺延），所以并发/历史残留时**实际拿�
 新建任务并返回任务号（四位零填充）。
 
 任务号取当前最大号 +1，同时参考索引与磁盘目录；若两者不一致导致号被
-占用则继续顺延。创建时会预建 stages/runs/thumbnails/source
+占用则继续顺延。创建时会预建 stages/runs/state/thumbnails/source
 子目录，但不复制源文件（由 copy_source_to_task 负责）。
 
 ``diagram`` 是**自定义流程图**（创建任务页传进来，见 ``docs/tasks/bpm.md``）：
@@ -20290,11 +20318,12 @@ Qt 的 ``QStackedWidget`` 把**所有**页（包括当前隐藏的）的最小�
 | `updates_dir() -> Path` | 程序更新目录：``<数据根>/updates``（安装包与"待安装"记录）。 |
 | `pending_install_file() -> Path` | 「下好但还没装」的安装包记录：``updates/pending.json``。 |
 | `migrate_legacy_singletask_dirs() -> list[str]` | 把按旧标题建的 ``singletask/<中文名>/`` 搬到新名（见 ``_LEGACY_SINGLETASK_DIRS``）。 |
-| `singletask_thumbnails_dir(func_key: str, book: str \| Path \| None=None) -> Path` | 独立功能的**页缩略图缓存**：``singletask/<独立功能>/thumbnails[/<书>]``。 |
+| `migrate_legacy_singletask_thumbs() -> list[str]` | 把各独立功能散落的缩略图缓存搬进统一的 ``thumbnails/<用途>/``。 |
+| `singletask_thumbnails_dir(func_key: str, book: str \| Path \| None=None) -> Path` | 独立功能的**页缩略图缓存**：``singletask/<独立功能>/thumbnails/pages[/<书>]``。 |
 | `book_key(book: str \| Path) -> str` | 一本书在缓存目录里的唯一名字：``<文件名去后缀>-<大小>-<路径指纹前8位>``。 |
 | `image_thumb_cache_path(func_key: str, image: str \| Path, edge: int=THUMBNAIL_EDGE) -> Path` | 一张**源图片**在 singletask 缓存里的缩略图路径。 |
-| `image_thumbs_dir(func_key: str, edge: int=THUMBNAIL_EDGE) -> Path` | 一批**图片源**的缩略图缓存**目录**：``singletask/<独立功能>/thumbs/<边长>``。 |
-| `page_thumbs_dir(func_key: str) -> Path` | 独立拼图页的**页面效果缩略图实体**目录：``singletask/<独立功能>/page_thumbs/``。 |
+| `image_thumbs_dir(func_key: str, edge: int=THUMBNAIL_EDGE) -> Path` | 一批**图片源**的缩略图缓存**目录**：``singletask/<独立功能>/thumbnails/images/<边长>``。 |
+| `page_thumbs_dir(func_key: str) -> Path` | 独立拼图页的**页面效果缩略图实体**目录： |
 | `extract_thumbs_dir(func_key: str, book: str \| Path, edge: int=THUMBNAIL_EDGE) -> Path` | 某个独立功能下**一本书**的序号口径缩略图目录。 |
 | `extract_thumb_path(func_key: str, book: str \| Path, seq: int, edge: int=THUMBNAIL_EDGE) -> Path` | 第 ``seq`` 页（1 起始）的缩略图路径：``<序号4位补零>.jpg``。 |
 | `thumb_map_path(func_key: str, book: str \| Path) -> Path` | 序号 ↔ 产物的映射表：``singletask/<独立功能>/thumbnails/<书>/map.json``。 |
@@ -20436,12 +20465,41 @@ GUI 数据根目录：默认 ``~/Documents/gujitools``，可在设置页改成�
 
 返回实际搬动过的目录名（给自测与日志用）。
 
+#### `migrate_legacy_singletask_thumbs() -> list[str]`
+
+把各独立功能散落的缩略图缓存搬进统一的 ``thumbnails/<用途>/``。
+
+用户要求「缩略图目录统一在一个大的目录下面，然后大的目录下面有子目录」。
+旧布局（2026-12-20 之前）是三种各写各的：
+
+- ``singletask/<功能>/thumbs/<边长>/`` → ``thumbnails/images/<边长>/``
+- ``singletask/<功能>/page_thumbs/`` → ``thumbnails/imposition_pages/``
+- ``singletask/<功能>/thumbnails/<书>/`` → ``thumbnails/pages/<书>/``
+
+**幂等、只搬不删**：目标已存在就跳过；单个目录搬不动（占用/权限）就留在
+原地，下次启动再试。返回搬动清单（给日志/自测用）。
+
+⚠️ 这里搬的都是**缓存**（删了也能重生成），所以即使某个目录搬不过去也
+不会丢用户数据；真正要紧的 ``edited/``、``inserted/``、``preview/`` 不
+在搬迁范围内（它们是独立功能的工作文件，不是缩略图）。
+
 #### `singletask_thumbnails_dir(func_key: str, book: str | Path | None=None) -> Path`
 
-独立功能的**页缩略图缓存**：``singletask/<独立功能>/thumbnails[/<书>]``。
+独立功能的**页缩略图缓存**：``singletask/<独立功能>/thumbnails/pages[/<书>]``。
 
 导入 PDF 时**立刻**渲染到这里（用户 2026-10-03："从上一层导入PDF，没有立即
 提取缩略图"）。命中即复用，缺页才渲染——所以第二次打开同一本书几乎不花时间。
+
+## 统一缩略图根（2026-12-20）
+
+用户要求「缩略图目录统一在一个大的目录下面，然后大的目录下面有子目录」。
+现在每个独立功能的缩略图都收在**一个** ``thumbnails/`` 下，按用途分子目录：
+
+======================  ==========================================
+``thumbnails/pages/``   PDF 整页渲染（按书分目录，按页号命名）
+``thumbnails/images/``  图片源的单张缩略图（按边长分目录，按图键命名）
+``thumbnails/imposition_pages/``  拼版合成后的整页效果图
+======================  ==========================================
 
 ⚠️⚠️ **必须带 ``book`` 分一层目录**（2026-10-03 自测当场逮到）：缩略图文件名是
 **页号**（``0001.jpg``…），而这个缓存目录是**所有书共用**的。不按书分开，A 书
@@ -20485,7 +20543,7 @@ GUI 数据根目录：默认 ``~/Documents/gujitools``，可在设置页改成�
 
 #### `image_thumbs_dir(func_key: str, edge: int=THUMBNAIL_EDGE) -> Path`
 
-一批**图片源**的缩略图缓存**目录**：``singletask/<独立功能>/thumbs/<边长>``。
+一批**图片源**的缩略图缓存**目录**：``singletask/<独立功能>/thumbnails/images/<边长>``。
 
 与 :func:`image_thumb_cache_path` 是同一套规则的两种用法：那个给**单张图**
 的缓存文件路径，这个给**目录**（一批图共用、或宿主需要"重渲一张"时交给
@@ -20497,7 +20555,8 @@ GUI 数据根目录：默认 ``~/Documents/gujitools``，可在设置页改成�
 
 #### `page_thumbs_dir(func_key: str) -> Path`
 
-独立拼图页的**页面效果缩略图实体**目录：``singletask/<独立功能>/page_thumbs/``。
+独立拼图页的**页面效果缩略图实体**目录：
+``singletask/<独立功能>/thumbnails/imposition_pages/``。
 
 与 :func:`image_thumbs_dir`（页内**单张源图**的缩略图）各归各：这里放
 按版面合成的**整页**实体——``page1.jpg`` 从第一页起数，映射数据（页号

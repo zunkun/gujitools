@@ -365,7 +365,7 @@ class ManifestSourcePickMixin:
         assert task_id is not None, "产物检查只会在任务态出现"
         try:
             names = ("pages.json", "runs.json", "boxes.json", "sizes.json")
-            root = self.store.task_dir(task_id)
+            root = self.store.state_dir(task_id)
             for name in names:
                 if (root / name).exists():
                     return True
@@ -380,7 +380,7 @@ class ManifestSourcePickMixin:
             ):
                 if next(root.glob(pattern), None) is not None:
                     return True
-            stages = root / "stages"
+            stages = self.store.task_dir(task_id) / "stages"
             if stages.is_dir() and any(stages.iterdir()):
                 return True
         except OSError:
@@ -400,6 +400,7 @@ class ManifestSourcePickMixin:
 
         # ⚠️ 调用方 _apply_source 已保证有任务在身
         task_dir = self.store.task_dir(self.task_id)  # type: ignore[reportArgumentType]
+        state_dir = self.store.state_dir(self.task_id)  # type: ignore[reportArgumentType]
         for name in (
             "pages.json",
             "runs.json",
@@ -408,12 +409,13 @@ class ManifestSourcePickMixin:
             "print.json",
         ):
             try:
-                (task_dir / name).unlink(missing_ok=True)
+                (state_dir / name).unlink(missing_ok=True)
+                (state_dir / f"{name}.owner").unlink(missing_ok=True)
             except OSError:
                 pass
         # ⚠️ **副本节点的同名副本一起删**（B 方案）：``pages~Node_3.json`` /
-        #    ``boxes~Node_2.json`` / ``print~Node_2.json`` 都在任务**根**下，
-        #    下面 rmtree 的 ``stages``/``drafts`` 收不到它们——留着就是"换完源
+        #    ``boxes~Node_2.json`` / ``print~Node_2.json`` 都在任务的 ``state/``
+        #    下，下面 rmtree 的 ``stages``/``drafts`` 收不到它们——留着就是"换完源
         #    文件，旧书的页清单与检测框在副本节点上复活"。
         for pattern in (
             "pages~*.json",
@@ -425,9 +427,10 @@ class ManifestSourcePickMixin:
             "rembg_algorithms*.json",
             "rembg_methods*.json",
         ):
-            for stale in task_dir.glob(pattern):
+            for stale in state_dir.glob(pattern):
                 try:
                     stale.unlink(missing_ok=True)
+                    stale.with_name(f"{stale.name}.owner").unlink(missing_ok=True)
                 except OSError:
                     pass
         for sub in (

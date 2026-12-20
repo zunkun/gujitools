@@ -104,8 +104,8 @@ def run(ctx) -> None:
            repo.draft_path(plain, "print") == task_dir / "drafts" / "print.json",
            str(repo.draft_path(plain, "print")))
         ok("主节点沿用旧检测框/页清单路径",
-           repo.boxes_path(plain) == task_dir / "boxes.json"
-           and repo.pages_path(plain) == task_dir / "pages.json")
+           repo.boxes_path(plain) == task_dir / "state" / "boxes.json"
+           and repo.pages_path(plain) == task_dir / "state" / "pages.json")
     finally:
         page.shutdown_all_workers()
         page.deleteLater()
@@ -214,12 +214,12 @@ def run(ctx) -> None:
            str(repo.draft_path(tid, "print", "pr2", "pr1")))
         ok("页清单按节点分",
            repo.pages_path(tid, "ex2", "ex1")
-           == task_dir / "pages~ex2.json",
+           == task_dir / "state" / "pages~ex2.json",
            str(repo.pages_path(tid, "ex2", "ex1")))
         ok("检测框按节点分（主节点仍是 boxes.json）",
            repo.boxes_path(tid, "de2", "de1")
-           == task_dir / "boxes~de2.json"
-           and repo.boxes_path(tid, "de1", "de1") == task_dir / "boxes.json",
+           == task_dir / "state" / "boxes~de2.json"
+           and repo.boxes_path(tid, "de1", "de1") == task_dir / "state" / "boxes.json",
            f"{repo.boxes_path(tid, 'de2', 'de1')}")
         repo.save_detect_boxes(tid, "0001", [[1, 2, 3, 4], None],
                                node_id="de2", primary_id="de1")
@@ -651,3 +651,5 @@ def _click_optional(bar, page, app, order: int) -> int:
     bar.optional_nodes[order].clicked.emit()
     pump(app, times=6)
     return int(page.step_bar._current)
+
+

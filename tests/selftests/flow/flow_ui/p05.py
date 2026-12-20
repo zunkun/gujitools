@@ -262,15 +262,15 @@ def _check_shell_task(store, pdf, app) -> None:
         ok("空壳任务没有任何产物 ⇒ 换源文件不必问（静默换）",
            probe._source_replace_is_blocked(pdf) is False)
         # 造一点产物出来 ⇒ 该问
-        (store.task_dir(empty_tid) / "pages.json").write_text("[]",
+        (store.state_dir(empty_tid) / "pages.json").write_text("[]",
                                                               encoding="utf-8")
         ok("有中间产物时换源文件需要确认（会清掉旧产物）",
            probe._source_replace_is_blocked(pdf) is True)
         ok("有产物判定看得见：_has_task_artifacts 能认出 pages.json",
            probe._has_task_artifacts() is True)
-        (store.task_dir(empty_tid) / "pages.json").unlink()
+        (store.state_dir(empty_tid) / "pages.json").unlink()
         # 换源文件会清产物
-        (store.task_dir(empty_tid) / "runs.json").write_text("[]",
+        (store.state_dir(empty_tid) / "runs.json").write_text("[]",
                                                              encoding="utf-8")
         # ⚠️ 造两个"待写"标记：set_task 开头的 flush 会把它们落盘。若换源
         #    只删文件不清标记，旧书的参数暂存/检测框就复活了。
@@ -281,7 +281,7 @@ def _check_shell_task(store, pdf, app) -> None:
         probe._pending_boxes = {"0001.jpg": [[0, 0, 5, 5]]}
         probe._reset_artifacts_for_new_source()
         ok("换源文件清掉旧书的中间产物（否则界面混着两本书的结果）",
-           not (store.task_dir(empty_tid) / "runs.json").exists()
+           not (store.state_dir(empty_tid) / "runs.json").exists()
            and probe.pages == [] and probe.pdf_page_count == 0)
         ok("换源文件连**待写标记**一起清（否则 set_task 的 flush 把旧书数据写回来）",
            probe._draft_dirty == {} and probe._pending_sizes == {}
@@ -491,3 +491,4 @@ def _check_source_prompt_cycle(store, pdf, app) -> None:
                 store.delete_task(extra)
             except OSError:
                 pass
+

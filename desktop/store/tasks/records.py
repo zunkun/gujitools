@@ -192,7 +192,7 @@ class TaskRecordMixin(TaskMixinBase):
         新建任务并返回任务号（四位零填充）。
 
         任务号取当前最大号 +1，同时参考索引与磁盘目录；若两者不一致导致号被
-        占用则继续顺延。创建时会预建 stages/runs/thumbnails/source
+        占用则继续顺延。创建时会预建 stages/runs/state/thumbnails/source
         子目录，但不复制源文件（由 copy_source_to_task 负责）。
 
         ``diagram`` 是**自定义流程图**（创建任务页传进来，见 ``docs/tasks/bpm.md``）：
@@ -224,7 +224,7 @@ class TaskRecordMixin(TaskMixinBase):
         now = time.time()
         task_id, task_dir = self._allocate_task_dir()
 
-        for sub in ("stages", "runs", "thumbnails/source"):
+        for sub in ("stages", "runs", "state", "thumbnails/source"):
             (task_dir / sub).mkdir(parents=True, exist_ok=True)
 
         # 把**本任务自己的流程图**落成 flow.bpmn（BPM 驱动的载体）。
@@ -364,7 +364,7 @@ class TaskRecordMixin(TaskMixinBase):
         now = time.time()
         task_id, task_dir = self._allocate_task_dir()
 
-        for sub in ("stages", "runs", "thumbnails/source"):
+        for sub in ("stages", "runs", "state", "thumbnails/source"):
             (task_dir / sub).mkdir(parents=True, exist_ok=True)
 
         # 聚合任务没有源 PDF，thumbnails/source 是空目录占位（与空壳任务
@@ -559,3 +559,5 @@ class TaskRecordMixin(TaskMixinBase):
                     return False
                 time.sleep(delay)
         return False
+
+
