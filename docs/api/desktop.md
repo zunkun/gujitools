@@ -4,7 +4,7 @@
 
 桌面端：GUI 主进程、worker 子进程、存储、界面系统
 
-覆盖 378 个模块、327 个公开类、1670 个公开函数/方法（生成于 2026-12-17）。
+覆盖 383 个模块、330 个公开类、1686 个公开函数/方法（生成于 2026-12-20）。
 
 > 生成命令：`python tools/gen_api_docs.py`。签名与说明均直接取自源码，表格中标注 _—_ 表示该符号尚未编写 docstring。
 
@@ -21,7 +21,7 @@
 | [`desktop.components.bpmn_editor.editor`](#desktopcomponentsbpmn_editoreditor) | 1 | 18 |
 | [`desktop.components.bpmn_editor_panel`](#desktopcomponentsbpmn_editor_panel) | 1 | 6 |
 | [`desktop.components.bpmn_palette`](#desktopcomponentsbpmn_palette) | 0 | 4 |
-| [`desktop.components.bpmn_view`](#desktopcomponentsbpmn_view) | 1 | 17 |
+| [`desktop.components.bpmn_view`](#desktopcomponentsbpmn_view) | 1 | 18 |
 | [`desktop.components.common.safecomponents`](#desktopcomponentscommonsafecomponents) | 6 | 13 |
 | [`desktop.components.create_task_dialog`](#desktopcomponentscreate_task_dialog) | 2 | 22 |
 | [`desktop.components.detect_stats`](#desktopcomponentsdetect_stats) | 1 | 8 |
@@ -31,7 +31,7 @@
 | [`desktop.components.imposition.canvas.widget`](#desktopcomponentsimpositioncanvaswidget) | 1 | 15 |
 | [`desktop.components.imposition.confirm_delete`](#desktopcomponentsimpositionconfirm_delete) | 1 | 1 |
 | [`desktop.components.imposition.page_list.list_widget`](#desktopcomponentsimpositionpage_listlist_widget) | 1 | 12 |
-| [`desktop.components.imposition.page_thumb`](#desktopcomponentsimpositionpage_thumb) | 1 | 20 |
+| [`desktop.components.imposition.page_thumb`](#desktopcomponentsimpositionpage_thumb) | 1 | 19 |
 | [`desktop.components.imposition.panel`](#desktopcomponentsimpositionpanel) | 1 | 7 |
 | [`desktop.components.imposition.picker.constants`](#desktopcomponentsimpositionpickerconstants) | 0 | 0 |
 | [`desktop.components.imposition.picker.dialog`](#desktopcomponentsimpositionpickerdialog) | 1 | 15 |
@@ -52,6 +52,7 @@
 | [`desktop.components.panels.print_text_layout`](#desktopcomponentspanelsprint_text_layout) | 1 | 0 |
 | [`desktop.components.panels.rembg_panel`](#desktopcomponentspanelsrembg_panel) | 1 | 2 |
 | [`desktop.components.panels.rembg_params_memory`](#desktopcomponentspanelsrembg_params_memory) | 0 | 4 |
+| [`desktop.components.preview_windows`](#desktopcomponentspreview_windows) | 1 | 5 |
 | [`desktop.components.print_insert_dialog`](#desktopcomponentsprint_insert_dialog) | 1 | 3 |
 | [`desktop.components.print_manage_dialog.constants`](#desktopcomponentsprint_manage_dialogconstants) | 0 | 0 |
 | [`desktop.components.print_manage_dialog.helpers`](#desktopcomponentsprint_manage_dialoghelpers) | 0 | 1 |
@@ -250,8 +251,10 @@
 | [`desktop.services.font_catalog`](#desktopservicesfont_catalog) | 1 | 11 |
 | [`desktop.services.imposition.auto`](#desktopservicesimpositionauto) | 0 | 3 |
 | [`desktop.services.imposition.compose`](#desktopservicesimpositioncompose) | 0 | 6 |
+| [`desktop.services.imposition.compose_proc`](#desktopservicesimpositioncompose_proc) | 0 | 2 |
 | [`desktop.services.imposition.constants`](#desktopservicesimpositionconstants) | 0 | 0 |
 | [`desktop.services.imposition.document`](#desktopservicesimpositiondocument) | 0 | 11 |
+| [`desktop.services.imposition.fingerprint`](#desktopservicesimpositionfingerprint) | 0 | 1 |
 | [`desktop.services.imposition.images`](#desktopservicesimpositionimages) | 0 | 4 |
 | [`desktop.services.imposition.layout`](#desktopservicesimpositionlayout) | 0 | 8 |
 | [`desktop.services.imposition.sources`](#desktopservicesimpositionsources) | 0 | 3 |
@@ -358,6 +361,7 @@
 | [`desktop.ui.widgets.header`](#desktopuiwidgetsheader) | 2 | 4 |
 | [`desktop.ui.widgets.help`](#desktopuiwidgetshelp) | 1 | 1 |
 | [`desktop.ui.widgets.indicators`](#desktopuiwidgetsindicators) | 4 | 27 |
+| [`desktop.ui.widgets.stack`](#desktopuiwidgetsstack) | 1 | 3 |
 | [`desktop.ui.widgets.text`](#desktopuiwidgetstext) | 1 | 6 |
 | [`desktop.ui.window_size`](#desktopuiwindow_size) | 0 | 3 |
 | [`desktop.utils.files`](#desktoputilsfiles) | 0 | 35 |
@@ -370,6 +374,7 @@
 | [`desktop.workers.data_package_worker`](#desktopworkersdata_package_worker) | 3 | 8 |
 | [`desktop.workers.hash_worker`](#desktopworkershash_worker) | 1 | 2 |
 | [`desktop.workers.image_list_worker`](#desktopworkersimage_list_worker) | 1 | 3 |
+| [`desktop.workers.imposition_compose_host`](#desktopworkersimposition_compose_host) | 1 | 5 |
 | [`desktop.workers.imposition_page_thumb_worker`](#desktopworkersimposition_page_thumb_worker) | 1 | 3 |
 | [`desktop.workers.imposition_worker`](#desktopworkersimposition_worker) | 2 | 5 |
 | [`desktop.workers.pdf_render_service.api`](#desktopworkerspdf_render_serviceapi) | 0 | 6 |
@@ -1172,6 +1177,7 @@ BPMN 流程图**渲染控件**：照着 :class:`FlowDiagram` 画出标准的 BPM
 | END_EVENT_BORDER | `3.0` |
 | LABEL_GAP | `5.0` |
 | SELECTED_EDGE_WIDTH | `3.4` |
+| ORIGIN_PAD | `24.0` |
 | EDGE_COLOR | `"#9AA2AE"` |
 | INK | `"#1F2328"` |
 | FAINT | `"#6B7280"` |
@@ -1196,16 +1202,24 @@ BPMN 流程图**渲染控件**：照着 :class:`FlowDiagram` 画出标准的 BPM
 | `selected() -> str \| None` | — |
 | `set_selected_flow(flow_id: str \| None) -> None` | 选中一条**连线**（与选中节点互斥：调用方负责清另一边）。 |
 | `selected_flow() -> str \| None` | — |
-| `content_size() -> tuple[float, float]` | 内容尺寸（含留白）：包围盒的宽高（**节点 + 注释框**）。 |
+| `content_size() -> tuple[float, float]` | 内容尺寸（含留白）：**控件坐标**下的包围盒右/下边界 + 留白。 |
 | `sizeHint()` | Qt 覆写：建议尺寸。 |
 | `minimumSizeHint()` | Qt 覆写：最小建议尺寸。 |
 | `rect_of(node_id: str) -> QRectF` | 节点的绘制矩形（文件坐标 + 偏移）。 |
 | `node_at(point: QPointF) -> str \| None` | 命中测试：从**后往前**找（后画的在上层，符合视觉直觉）。 |
 | `note_at(point: QPointF) -> str \| None` | 命中测试：点到哪条**文字注释**上（同样从后往前找）。 |
+| `wheelEvent(event) -> None` | 滚轮**交给外层的滚动容器**（画布自身不缩放、不消耗滚轮）。 |
 | `mouseMoveEvent(event) -> None` | Qt 事件覆写：移动（拖拽 / 缩放中的实时更新）。 |
 | `mousePressEvent(event) -> None` | Qt 事件覆写：按下（选中 / 开始拖拽或绘制）。 |
 | `paintEvent(_event) -> None` | Qt 事件覆写：自绘控件外观（本项目控件不走样式表）。 |
 | `note_rect_of(note_id: str) -> QRectF` | 注释框的绘制矩形（文件坐标 + 偏移）。 |
+
+##### `content_size() -> tuple[float, float]`
+
+内容尺寸（含留白）：**控件坐标**下的包围盒右/下边界 + 留白。
+
+与固定原点配套：拖动节点只在右/下扩内容，尺寸只增不减（删节点后由
+宿主重设下限再收缩），不会在拖动过程中反复改尺寸。
 
 ##### `note_at(point: QPointF) -> str | None`
 
@@ -1214,6 +1228,21 @@ BPMN 流程图**渲染控件**：照着 :class:`FlowDiagram` 画出标准的 BPM
 与 :meth:`node_at` 的分工：节点画在注释**之上**（见 ``paintEvent`` 的
 绘制顺序），所以调用方要**先问节点、再问注释**——重叠处点到的该是
 看得见的那一个。
+
+##### `wheelEvent(event) -> None`
+
+滚轮**交给外层的滚动容器**（画布自身不缩放、不消耗滚轮）。
+
+为什么自己转发（2026-12-20）：创建任务页的画布是"整张铺开、外层页面
+滚动"的（``BpmnEditorPanel(scroll=False)``），而流程弹窗/流程页里画布
+外面又是 ``QScrollArea``。画布本身没有任何滚轮行为，一旦某条事件链上
+没人接（焦点/嵌套布局/平台差异），用户就会看到"图超出范围却怎么滚
+都动不了"。这里显式找到最近的 ``QAbstractScrollArea`` 并滚它：
+
+- 纵向滚不动（已经到底 / 页面根本不需要纵向滚动）时改滚横向
+  ——横向超宽的流程图用普通滚轮也能看全，不必去够底部的滚动条；
+- ``Shift+滚轮`` 统一走横向（与常见编辑器一致）；
+- 两个方向都滚不动才把事件放回给祖先，不吞事件。
 
 ---
 
@@ -2298,18 +2327,10 @@ worker）→ 连 :attr:`page_ready` 把生成好的那条贴回左列。版面/�
 
 | 函数 | 说明 |
 | --- | --- |
-| `page_signature(page: dict) -> str \| None` | 一页拼版缩略图实体的**内容签名**；空页/不可修复页返回 ``None``。 |
 | `compose_page_thumb_from_files(page: dict, edge: int=256) -> QImage \| None` | 一页拼版 → **页面效果**缩略图实体（白底 QImage，从全尺寸源图合成）。 |
 | `thumb_file_name(page_index: int) -> str` | 页号（0 基）→ 实体文件名：``page1.jpg`` 从第一页起数（用户口径）。 |
 | `load_page_index(out_dir: Path, edge: int) -> dict[int, str]` | 读映射数据：``{页号(0基): 签名}``；没有/坏档/边长不符给空表。 |
 | `write_page_index(out_dir: Path, mapping: dict[int, str], edge: int) -> bool` | 把映射数据原子落盘；失败返回 False（实体文件还在，下次重写即可）。 |
-
-#### `page_signature(page: dict) -> str | None`
-
-一页拼版缩略图实体的**内容签名**；空页/不可修复页返回 ``None``。
-
-签名覆盖：页内**有哪些文件**（含文件指纹）、版面（rect/rotation）。
-任何一件变了签名就变——管理者的"命中/重生成"判据就这一个。
 
 #### `compose_page_thumb_from_files(page: dict, edge: int=256) -> QImage | None`
 
@@ -3610,6 +3631,54 @@ print 面板「位置」「文字方向」的固定取值（由 PrintFormMixin �
 
 返回是否写盘成功。值非法（窗口/灵敏度越界）或算法未登记时按 ``None``
 处理，免得把脏值记成"用户的最优"。
+
+---
+
+## `desktop.components.preview_windows`
+
+源码：[`desktop/components/preview_windows.py`](../../desktop/components/preview_windows.py)
+
+子任务**非模态预览窗**的开关集合（创建任务页与任务流程页共用）。
+
+## 为什么抽出来
+
+两个页面各有一份一模一样的四十行：开窗 / 已开就前置 / 关窗后从字典摘掉 /
+离开页面全部关掉。复制粘贴的代价不是行数，而是**规则会分叉**——例如
+"同一任务不重复开""关掉的窗口不要留在字典里""离开页面别让窗飘着"，改一边
+忘一边就会变成两个页面行为不一致（历史 bug：创建页关了窗，流程页还留着）。
+
+## 边界（为什么工厂是参数不是 import）
+
+本组件**不 import 任何页面**：打开什么窗口由宿主给 ``factory``（
+``Callable[[任务号], QWidget]``）。这样 ``components`` 不会反向依赖
+``pages``，创建页与流程页共用同一份实现，将来 BPM 里别的页面也能直接用。
+
+### `class PreviewWindowManager`
+
+按任务号管理一批非模态预览窗。
+
+:param factory: ``task_id -> 窗口对象``。窗口需支持 ``show`` / ``isVisible``
+    / ``raise_`` / ``activateWindow`` / ``close``（``QWidget`` 子类即可）。
+    ⚠️ 窗口必须 ``WA_DeleteOnClose``（项目里的 ``TaskPreviewDialog`` 已是），
+    本类靠 ``destroyed`` 信号把它从字典里摘掉。
+:param parent_widget: 交给 ``destroyed`` 槽做"宿主还活着吗"的判据。
+
+#### 方法
+
+| 方法 | 说明 |
+| --- | --- |
+| `__init__(factory: Callable[[str], Any], parent_widget: Any=None)` | — |
+| `windows() -> dict[str, Any]` | 当前开着（或已创建）的窗口快照（``{任务号: 窗口}``）。 |
+| `get(task_id: str)` | — |
+| `open(task_id: str)` | 开（或前置）窗口；任务号为空返回 ``None``。 |
+| `close_all() -> None` | 关掉全部窗口（离开宿主页面 / 重置表单时用）。 |
+
+##### `open(task_id: str)`
+
+开（或前置）窗口；任务号为空返回 ``None``。
+
+- 已经开着 ⇒ ``raise_`` + ``activateWindow``，**不**叠第二个窗口；
+- 底层对象已被销毁（关窗后 ``WA_DeleteOnClose``）⇒ 当没有，重开一个。
 
 ---
 
@@ -9065,10 +9134,11 @@ detect/rembg/print 直接把**原图**塞进查看器（缩略图条每次现解
   住父窗口，"点到被挡的地方"就是那声「当当」的来源（见 ``confirm_dialog``
   纪律）；
 - **同一任务不重复开**：已经开着就前置它，而不是叠出第二个窗口；
-- 关窗后从 ``self._previews`` 里摘掉（窗口是 ``WA_DeleteOnClose``）。
+- 关窗后自动从登记表里摘掉（窗口是 ``WA_DeleteOnClose``）。
 
 窗口实现见 :class:`desktop.pages.taskdetail.preview.TaskPreviewDialog`
 （延迟导入：详情页整包很重，创建页不需要在启动时就吃进来）。
+开关规则与任务流程页共用 :class:`~desktop.components.preview_windows.PreviewWindowManager`。
 
 ##### `default_name() -> str`
 
@@ -9575,9 +9645,9 @@ label 记身份，而下游文件名可能跨版本不一致（计划无后缀�
 
 终止正在进行的后台拼版合成（右栏进度条右侧的图标按钮）。
 
-不阻塞界面：置取消标记 → ``ImpositionComposeWorker.cancel()``，worker
-在**当前页**做完、进入下一页之前看到标记就停手（已写出的页是原子落盘、
-签名也逐页记下了，下次只补剩下没合成的页）。收尾统一走
+子进程模式（默认）：kill 合成服务——已写出的页是**原子落盘**、签名也
+逐页记下了，下次只补剩下没合成的页；进程内线程模式（自测）：置取消
+标记 → ``worker.cancel()``，当前页做完就停。两种模式收尾统一走
 ``_on_imposition_composed``：那边看到取消标记就不再自动补轮。
 
 ---
@@ -11935,6 +12005,56 @@ PDF 侧 ``functions/print._load_image`` 压平到白纸；编辑器/预览按 RG
 
 ---
 
+## `desktop.services.imposition.compose_proc`
+
+源码：[`desktop/services/imposition/compose_proc.py`](../../desktop/services/imposition/compose_proc.py)
+
+拼版合成的**子进程服务**（无 Qt；GUI 侧包装见
+``desktop/workers/imposition_compose_host.py``）。
+
+为什么有它（用户 2026-12-17）：
+
+> 「拼版功能不要影响前端界面渲染，后端执行。」
+
+合成此前已经放进后台线程（``ImpositionComposeWorker``），但 PIL 缩放/旋转/
+编码期间**攥着 GIL**，整本合成的几分钟里 GUI 主线程抢不到 Python 执行权——
+切步骤、建列表、重绘全在卡（"切换到 PDF排版页面不丝滑"的真因）。把它挪进
+**独立子进程**（与阶段 worker / PDF 渲染服务同一思路），GIL 隔离才真的成立。
+
+协议（stdin 一行一个请求、stdout 一行一个事件，JSON Lines / UTF-8）：
+
+- 请求 ``{"id": n, "doc": {...}, "out_dir": "…", "only": [0,3] | null,
+  "background": [r,g,b,a] | null, "suffix_source": true|false}``
+- 事件 ``{"id": n, "event": "progress", "done": d, "total": t}``
+       ``{"id": n, "event": "written", "index": i, "signature": "…"}`
+       ``{"id": n, "event": "finished", "count": c}``
+       ``{"id": n, "event": "failed", "message": "…"}``
+
+GUI 侧一次只放一个请求（单飞由 ``imposition_layout.compose`` 维护），服务
+**串行**处理。进程被 kill 也安全：成品逐页**原子落盘**（``write_bytes_atomic``），
+已写页的 ``written`` 事件早已送达 GUI 并记进签名侧车，下次增量自愈。
+启动方式：源码 ``python desktop.py --compose-worker``、打包 ``guji.exe
+--compose-worker``（路由见 ``desktop/entry.py``）。GUI 把它当**常驻服务**：
+进程活着就一直复用（省掉每轮 1~2s 的解释器/依赖导入），取消 = kill，下次
+请求再惰性拉起。
+
+### 模块函数
+
+| 函数 | 说明 |
+| --- | --- |
+| `handle_request(request: dict, emit) -> None` | 执行一个合成请求并把事件流交给 ``emit``（纯函数，自测可直接调用）。 |
+| `serve() -> int` | 子进程主循环：stdin 逐行收请求 → 合成 → stdout 逐行发事件。 |
+
+#### `handle_request(request: dict, emit) -> None`
+
+执行一个合成请求并把事件流交给 ``emit``（纯函数，自测可直接调用）。
+
+``emit`` 收一个 dict（事件）。事件顺序：``written`` / ``progress`` 逐页
+交错（与 ``compose_doc`` 的回调口径一致），最后恰一个 ``finished`` 或
+``failed``。
+
+---
+
 ## `desktop.services.imposition.constants`
 
 源码：[`desktop/services/imposition/constants.py`](../../desktop/services/imposition/constants.py)
@@ -12042,6 +12162,36 @@ PDF 侧 ``functions/print._load_image`` 压平到白纸；编辑器/预览按 RG
 
 「删除」是黑名单（``removed``，弹窗里用户主动移出选择范围的图），
 不是删文件——恢复后重新回到候选范围。
+
+---
+
+## `desktop.services.imposition.fingerprint`
+
+源码：[`desktop/services/imposition/fingerprint.py`](../../desktop/services/imposition/fingerprint.py)
+
+拼版页的**内容签名**（纯函数，无 Qt）。
+
+从 ``desktop/components/imposition/page_thumb.py`` 抽出（2026-12-17）：签名不
+只是缩略图实体在用——后台合成的增量判据（``_stale_imposition_pages``）、子进程
+合成服务（``services.imposition.compose_proc``）都靠同一份签名回答"这一页的内
+容变过没有"。子进程不该为算个 sha1 拉起 PySide6，所以签名本体必须住在**无
+Qt** 的模块里；``page_thumb`` 原地 re-export，既有 ``from … page_thumb import
+page_signature`` 全部照旧。
+
+### 模块函数
+
+| 函数 | 说明 |
+| --- | --- |
+| `page_signature(page: dict) -> str \| None` | 一页拼版缩略图实体/成品页的**内容签名**；空页/不可修复页返回 ``None``。 |
+
+#### `page_signature(page: dict) -> str | None`
+
+一页拼版缩略图实体/成品页的**内容签名**；空页/不可修复页返回 ``None``。
+
+签名覆盖：页内**有哪些文件**（含文件指纹）、版面（rect/rotation）。
+任何一件变了签名就变——"要不要重算这一页"的判据就这一个。
+⚠️ 唯一实现在这里：缩略图实体、成品增量合成、子进程合成服务都必须用
+同一份函数，两边口径一岔就会出现"永远重算"或"永远不重算"。
 
 ---
 
@@ -19913,6 +20063,36 @@ qfluent 的 ``enableTransparentBackground()`` 帮不上忙——它必须在
 
 ---
 
+## `desktop.ui.widgets.stack`
+
+源码：[`desktop/ui/widgets/stack.py`](../../desktop/ui/widgets/stack.py)
+
+只按**当前页**报尺寸的 ``QStackedWidget``。
+
+## 为什么需要
+
+Qt 的 ``QStackedWidget`` 把**所有**页（包括当前隐藏的）的最小尺寸取最大值
+作为自己的 ``minimumSizeHint``。于是「创建任务」页里"常规任务 / 聚合任务"
+切换面板时，常规任务的滚动高度被更高的聚合任务页撑住：图上早就没内容了，
+页面还能往下滚一大段空白；反过来切到聚合任务也拿不到它自己该有的高度。
+
+这个控件在切换页时把隐藏页的尺寸贡献摘掉（只报当前页），并在
+``currentChanged`` 时 ``updateGeometry()``，让外层滚动区的高度跟着当前页走。
+
+### `class CurrentPageStack(QStackedWidget)`
+
+``QStackedWidget`` + 「最小/建议尺寸只看当前页」。
+
+#### 方法
+
+| 方法 | 说明 |
+| --- | --- |
+| `__init__(parent: QWidget \| None=None)` | — |
+| `sizeHint() -> QSize` | Qt 覆写：建议尺寸。 |
+| `minimumSizeHint() -> QSize` | Qt 覆写：最小建议尺寸。 |
+
+---
+
 ## `desktop.ui.widgets.text`
 
 源码：[`desktop/ui/widgets/text.py`](../../desktop/ui/widgets/text.py)
@@ -20869,6 +21049,63 @@ paths 为目标图片；edge 为缩略图最长边（默认 96）。effects/crop
 
 逐图缩略图是长循环；不能中断的话 ``QThread.wait()`` 必然超时、线程
 被摘出，退出时仍在跑就有被析构的风险（见 worker_host）。
+
+---
+
+## `desktop.workers.imposition_compose_host`
+
+源码：[`desktop/workers/imposition_compose_host.py`](../../desktop/workers/imposition_compose_host.py)
+
+拼版合成**子进程服务**的 GUI 侧包装（``ImpositionComposeProcess``）。
+
+把 ``desktop/services/imposition/compose_proc.py`` 那个常驻子进程包装成
+信号嘴脸，让 ``imposition_layout.compose``（``_compose_imposition_async``）
+在"后台线程 worker"与"子进程服务"之间按环境开关切换时，其余代码一行不用改：
+
+- :attr:`page_written` / :attr:`page_progress` / :attr:`finished` /
+  :attr:`failed` 与 ``ImpositionComposeWorker`` 的信号**同名同参**
+  （``finished(out_dir, count)``）；唯一差别是取消语义——
+- ``cancel()``：进程内 worker 是"当前页做完就停"（协作标记），子进程这里是
+  **直接 kill**。安全性靠两条既有保证：成品逐页**原子落盘**（写一半被杀不留
+  半张 PNG——临时文件不叫 ``NNNN.png``，不会被第四步捡走）；每写完一页
+  ``written`` 事件已即时送达 GUI 记进签名侧车，已写页下次不必重算。
+
+服务是**常驻**的：进程活着就跨轮复用（整本合成动辄上百页、轮次频繁，每轮
+重付 1~2s 解释器导入不值得）；kill 后下次 ``start()`` 惰性拉起。GUI 退出时
+作业对象（``utils/proc_job``）连带收走子进程，``shutdown_all_workers`` 另有
+显式 kill 兜底。
+
+### 模块常量
+
+| 名称 | 值 |
+| --- | --- |
+| ENV_SERVICE | `"GUJI_COMPOSE_SERVICE"` |
+
+### `class ImpositionComposeProcess(QObject)`
+
+一个常驻拼版合成子进程：起进程、写请求、解析事件流、取消。
+
+#### 方法
+
+| 方法 | 说明 |
+| --- | --- |
+| `__init__(parent=None)` | — |
+| `start(doc: dict, out_dir: str, only=None, background=None) -> None` | 发一个合成请求；服务没活着就先拉起（惰性）。 |
+| `cancel() -> None` | 终止合成：kill 子进程（成品原子写 + 签名逐页已记，安全）。 |
+| `shutdown() -> None` | 彻底收摊（关窗/退出）：kill 并释放进程对象。 |
+
+##### `start(doc: dict, out_dir: str, only=None, background=None) -> None`
+
+发一个合成请求；服务没活着就先拉起（惰性）。
+
+上一轮还在跑时（GUI 侧单飞失守才会走到）：旧请求作废——直接重启
+进程比等它收敛更可控（kill 不留坏数据，见模块 docstring）。
+
+### 模块函数
+
+| 函数 | 说明 |
+| --- | --- |
+| `compose_service_enabled() -> bool` | 拼版合成是否走子进程服务（默认开；环境变量可整体关掉）。 |
 
 ---
 

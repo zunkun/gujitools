@@ -31,7 +31,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import (QColor, QFont, QPainter, QPolygonF, QPen)
-from PySide6.QtWidgets import QSizePolicy, QWidget
+from PySide6.QtWidgets import QAbstractScrollArea, QSizePolicy, QWidget
 
 from desktop.steps.bpmn_diagram import (
     KIND_END, KIND_EXCLUSIVE, KIND_PARALLEL, KIND_START, DiagramFlow,
@@ -52,6 +52,10 @@ END_EVENT_BORDER = 3.0
 LABEL_GAP = 5.0
 #: 连线**选中**时的线宽（比常态粗一圈，一眼能看出选的是哪条）
 SELECTED_EDGE_WIDTH = 3.4
+#: 内容包围盒到控件左/上边缘的留白（文件坐标 → 控件坐标的固定原点）
+ORIGIN_PAD = 24.0
+#: 内容右/下侧额外留白（边上的标签、网关上方的名字可能超出包围盒）
+CONTENT_MARGIN = 24.0 + LABEL_GAP * 8
 
 EDGE_COLOR = "#9AA2AE"
 INK = "#1F2328"
@@ -78,8 +82,14 @@ class BpmnView(QWidget):
         #: 选中的**连线** id（节点与连线是两套选中，互斥，见各 set_selected*）
         self._selected_flow: str | None = None
         self._hovered: str | None = None
+        #: 文件坐标 → 控件坐标的**固定原点**（换图/重排版时重算，平时不动）。
+        #: ⚠️ 不能每次绘制都按"当前包围盒最小值"现算：那样拖动最左/最上的
+        #:    节点会连着原点一起搬，整张图在鼠标下整体漂移（元素移动的抖动
+        #:    根源），而且 ``rect_of`` 每次都要扫一遍全部框（绘制期 O(n²)）。
+        self._origin: tuple[float, float] = (0.0, 0.0)
         self.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Minimum)
         self.setMouseTracking(True)
+        self._rebase_origin()
         self._update_size()
 
     # ------------------------------------------------------------ 数据
@@ -89,6 +99,7 @@ class BpmnView(QWidget):
         self._selected = None
         self._selected_flow = None
         self._hovered = None
+        self._rebase_origin()
         self._update_size()
         self.update()
 
@@ -123,42 +134,61 @@ class BpmnView(QWidget):
             n.id for n in self._diagram.notes
         ]
 
-    def _offset(self) -> tuple[float, float]:
-        """内容左上角的负偏移（把包围盒挪到 (PADDING, PADDING)）。"""
+    def _rebase_origin(self) -> None:
+        """按**当前**内容包围盒重设固定原点（换图 / 整图重排版后调用）。
+
+        平时（拖动单个节点）**不要**调：原点跟着包围盒走会让整张图在鼠标下
+        漂移。拖动只在右/下方向扩内容，原点保持不变就不会抖。
+        """
         ids = [i for i in self._sized_ids() if i in self._diagram.boxes]
         if not ids:
-            return 0.0, 0.0
+            self._origin = (0.0, 0.0)
+            return
         left = min(self._diagram.boxes[i][0] for i in ids)
         top = min(self._diagram.boxes[i][1] for i in ids)
-        pad = 24.0
-        return pad - left, pad - top
+        self._origin = (ORIGIN_PAD - left, ORIGIN_PAD - top)
+
+    def _offset(self) -> tuple[float, float]:
+        """文件坐标 → 控件坐标的偏移（把包围盒左上角摆到 ``ORIGIN_PAD``）。
+
+        常量取值（O(1)）；重算时机见 :meth:`_rebase_origin`。
+        """
+        return self._origin
 
     def _update_size(self) -> None:
         width, height = self.content_size()
+        w, h = int(width), int(height)
         # ⚠️ 尺寸策略 Minimum/Fixed + 显式 resize（与 flow_view 同一套理由）：
         # 只设 policy 父容器不会替我们收尺寸；只 resize 又会被父布局按
         # sizeHint 重新分配。三件套一起做才稳定。
+        # 拖动时每次鼠标移动都会走到这里：**尺寸没变就早退**，否则每帧都在
+        # 让整页布局失效（滚动条抖动、掉帧）。
+        if (self.minimumWidth(), self.minimumHeight()) == (w, h) \
+                and self.maximumWidth() == w and self.maximumHeight() == h:
+            return
         self.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
-        self.setMinimumSize(1, 1)
-        self.setMaximumSize(int(width), int(height))
-        if self.width() != int(width) or self.height() != int(height):
-            self.resize(int(width), int(height))
+        self.setMinimumSize(w, h)
+        self.setMaximumSize(w, h)
+        if self.width() != w or self.height() != h:
+            self.resize(w, h)
         self.update()
 
     def content_size(self) -> tuple[float, float]:
-        """内容尺寸（含留白）：包围盒的宽高（**节点 + 注释框**）。"""
+        """内容尺寸（含留白）：**控件坐标**下的包围盒右/下边界 + 留白。
+
+        与固定原点配套：拖动节点只在右/下扩内容，尺寸只增不减（删节点后由
+        宿主重设下限再收缩），不会在拖动过程中反复改尺寸。
+        """
         ids = [i for i in self._sized_ids() if i in self._diagram.boxes]
         if not ids:
             return 48.0, 48.0
-        left = min(self._diagram.boxes[i][0] for i in ids)
-        top = min(self._diagram.boxes[i][1] for i in ids)
+        ox, oy = self._origin
         right = max(self._diagram.boxes[i][0] + self._diagram.boxes[i][2]
-                    for i in ids)
+                    for i in ids) + ox
         bottom = max(self._diagram.boxes[i][1] + self._diagram.boxes[i][3]
-                     for i in ids)
-        # 边上的标签、网关上方的名字、注释框外侧的文字可能超出，多留一点
-        pad = 24.0 + LABEL_GAP * 4
-        return (right - left + pad * 2, bottom - top + pad * 2)
+                     for i in ids) + oy
+        return (max(right, 0.0) + CONTENT_MARGIN,
+                max(bottom, 0.0) + CONTENT_MARGIN)
 
     def sizeHint(self):  # noqa: N802
         from PySide6.QtCore import QSize
@@ -203,6 +233,70 @@ class BpmnView(QWidget):
         return None
 
     # ------------------------------------------------------------ 交互
+    def wheelEvent(self, event) -> None:  # noqa: N802
+        """滚轮**交给外层的滚动容器**（画布自身不缩放、不消耗滚轮）。
+
+        为什么自己转发（2026-12-20）：创建任务页的画布是"整张铺开、外层页面
+        滚动"的（``BpmnEditorPanel(scroll=False)``），而流程弹窗/流程页里画布
+        外面又是 ``QScrollArea``。画布本身没有任何滚轮行为，一旦某条事件链上
+        没人接（焦点/嵌套布局/平台差异），用户就会看到"图超出范围却怎么滚
+        都动不了"。这里显式找到最近的 ``QAbstractScrollArea`` 并滚它：
+
+        - 纵向滚不动（已经到底 / 页面根本不需要纵向滚动）时改滚横向
+          ——横向超宽的流程图用普通滚轮也能看全，不必去够底部的滚动条；
+        - ``Shift+滚轮`` 统一走横向（与常见编辑器一致）；
+        - 两个方向都滚不动才把事件放回给祖先，不吞事件。
+        """
+        try:
+            if not self._scroll_enclosing_area(event):
+                super().wheelEvent(event)
+        except Exception:  # noqa: BLE001 - 滚轮异常绝不能冒泡（会丢用户的图）
+            event.ignore()
+
+    def _enclosing_scroll_area(self) -> QAbstractScrollArea | None:
+        """最近的滚动容器（画布自己的父链上）。"""
+        parent = self.parentWidget()
+        while parent is not None:
+            if isinstance(parent, QAbstractScrollArea):
+                return parent
+            parent = parent.parentWidget()
+        return None
+
+    def _scroll_enclosing_area(self, event) -> bool:
+        """按滚轮增量滚动最近容器；滚到了返回 ``True`` 并接受事件。"""
+        area = self._enclosing_scroll_area()
+        if area is None:
+            return False
+        pixel = event.pixelDelta()
+        angle = event.angleDelta()
+        if pixel.isNull() and angle.isNull():
+            return False
+        if not pixel.isNull():
+            dx, dy, pixel_mode = pixel.x(), pixel.y(), True
+        else:
+            dx, dy, pixel_mode = angle.x(), angle.y(), False
+        if dx == 0 and dy == 0:
+            return False
+        if event.modifiers() & Qt.KeyboardModifier.ShiftModifier and dx == 0:
+            dx, dy = dy, 0
+        vbar = area.verticalScrollBar()
+        hbar = area.horizontalScrollBar()
+        # 主方向：|dy| >= |dx| 先纵向、否则先横向；主方向滚不动就试另一个方向
+        primary, secondary = ((vbar, hbar) if abs(dy) >= abs(dx)
+                              else (hbar, vbar))
+        delta = dy if abs(dy) >= abs(dx) else dx
+        if _scroll_bar_by(primary, delta, pixel_mode):
+            event.accept()
+            return True
+        # 换向时用量取"另一个轴上的分量"，没有分量就用主方向（横向超宽图）
+        alt = dx if primary is vbar else dy
+        if alt == 0:
+            alt = delta
+        if _scroll_bar_by(secondary, alt, pixel_mode):
+            event.accept()
+            return True
+        return False
+
     def mouseMoveEvent(self, event) -> None:  # noqa: N802
         hovered = self.node_at(event.position())
         if hovered != self._hovered:
@@ -480,6 +574,25 @@ class BpmnView(QWidget):
 def _border_of(item: DiagramNode) -> str:
     """节点边框色：网关用主题蓝，其余用墨色（与 bpmn.io 观感接近）。"""
     return GATEWAY_COLOR if item.is_gateway else INK
+
+
+def _scroll_bar_by(bar, delta: int, pixel_mode: bool) -> bool:
+    """按滚轮增量滚一条滚动条；真的移动了返回 ``True``。
+
+    - 触摸板给的 ``pixelDelta`` 本来就是像素，直接用；
+    - 普通滚轮给 ``angleDelta``（每格 120），折算成"3 行"（Qt 的默认观感）。
+    """
+    if bar.maximum() <= bar.minimum():
+        return False
+    amount = float(delta) if pixel_mode else float(delta) / 120.0 * bar.singleStep() * 3
+    if amount == 0.0:
+        return False
+    target = int(round(bar.value() - amount))
+    target = max(bar.minimum(), min(bar.maximum(), target))
+    if target == bar.value():
+        return False
+    bar.setValue(target)
+    return True
 
 
 __all__ = ["BpmnView"]

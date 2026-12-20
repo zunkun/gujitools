@@ -147,6 +147,11 @@ class BpmnEditor(_DialogMixin, _InteractionMixin, BpmnView):
         width, height = self.content_size()
         w = int(max(width, self._floor[0]))
         h = int(max(height, self._floor[1]))
+        # ⚠️ 拖动时每帧都会调到这里：尺寸没变就**早退**，否则每帧都在
+        #    setMinimumSize/setMaximumSize，整页布局反复失效（滚动条抖、掉帧）。
+        if (self.minimumWidth(), self.minimumHeight()) == (w, h) \
+                and self.maximumWidth() == w and self.maximumHeight() == h:
+            return
         self.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
         self.setMinimumSize(w, h)
         self.setMaximumSize(w, h)
@@ -465,6 +470,10 @@ class BpmnEditor(_DialogMixin, _InteractionMixin, BpmnView):
             self.diagram().relayout()
         except Exception:  # noqa: BLE001 - 排版失败也别丢用户的图
             return
+        # ⚠️ 整图重排是"大搬家"：坐标整体可能挪很远，固定原点必须跟着重算，
+        #    否则用户点了「自动排版」看到的是一张偏到边上的图（旧原点还在按
+        #    排版前的包围盒算）。单个节点拖动**不要**重算（会抖，见 BpmnView）。
+        self._rebase_origin()
         self._update_size()
         self.diagram_changed.emit()
         self.update()

@@ -56,6 +56,7 @@ from qfluentwidgets import (
 
 from desktop import ui
 from desktop.components.flow_dialog import FlowPanel
+from desktop.components.preview_windows import PreviewWindowManager
 from desktop.ui import theme as T
 
 #: 路由键（壳层反查用）
@@ -80,9 +81,15 @@ class TaskFlowPage(QWidget):
         self._panel: FlowPanel | None = None
         #: 聚合任务用的面板（``None`` = 当前不是聚合任务）
         self._aggregate_panel = None
-        #: 成员「详情」开出来的预览窗：``{任务号: 窗口}``（同一任务不重复开）
-        self._previews: dict[str, object] = {}
+        #: 成员「详情」开出来的预览窗（与创建页共用同一套开关规则）
+        self._previews = PreviewWindowManager(self._make_preview, self)
         self._build_chrome()
+
+    def _make_preview(self, task_id: str):
+        """预览窗工厂（延迟导入：详情页整包很重）。"""
+        from desktop.pages.taskdetail.preview import TaskPreviewDialog
+
+        return TaskPreviewDialog(self.store, task_id, self)
 
 
     # ------------------------------------------------------------------ UI
@@ -139,6 +146,8 @@ class TaskFlowPage(QWidget):
         diagram = self.store.task_diagram(task_id)
         if not diagram.nodes:
             return False
+        # 换任务时把上一个任务开着的成员预览窗一起关掉（它们只对本页有效）
+        self._close_previews()
         self._task_id = task_id
         self._aggregate_panel = None
         name = str(record.get("name") or task_id)
@@ -172,6 +181,7 @@ class TaskFlowPage(QWidget):
             diagram = derive_aggregate_diagram(start_stage)
         if not diagram.nodes:
             return False
+        self._close_previews()
         self._task_id = task_id
         self._panel = None
         name = str(record.get("name") or task_id)
@@ -214,35 +224,11 @@ class TaskFlowPage(QWidget):
     # ------------------------------------------------------- 成员详情预览
     def _open_member_preview(self, task_id: str):
         """开（或前置）子任务的**非模态详情预览窗**（与创建页同一套口径）。"""
-        if not task_id:
-            return None
-        existing = self._previews.get(task_id)
-        if existing is not None:
-            try:
-                if existing.isVisible():
-                    existing.raise_()
-                    existing.activateWindow()
-                    return existing
-            except RuntimeError:      # 底层对象已被销毁：当没有，重开一个
-                self._previews.pop(task_id, None)
-        from desktop.pages.taskdetail.preview import TaskPreviewDialog
-
-        dialog = TaskPreviewDialog(self.store, task_id, self)
-        self._previews[task_id] = dialog
-        dialog.destroyed.connect(
-            lambda *_args, _tid=task_id: self._previews.pop(_tid, None)
-        )
-        dialog.show()
-        return dialog
+        return self._previews.open(task_id)
 
     def _close_previews(self) -> None:
         """关掉全部预览窗（离开本页时用，别让旧任务的窗口飘着）。"""
-        for dialog in list(self._previews.values()):
-            try:
-                dialog.close()
-            except RuntimeError:      # 已经销毁
-                pass
-        self._previews.clear()
+        self._previews.close_all()
 
     def _current_diagram(self):
         """本页画布上的当前图（普通任务取 FlowPanel，聚合任务取聚合面板）。"""
@@ -267,12 +253,14 @@ class TaskFlowPage(QWidget):
         task_id = self._task_id
         if ok and task_id:
             diagram = self._current_diagram()
+            # 聚合任务（普通任务时为 None）；先取一次局部变量，后面的分支
+            # 才能被类型检查收窄，不必每处再判 None。
+            aggregate = self._aggregate_panel
             # 聚合任务按**当前起始节点**校验（硬规则 ⑦：用户可能刚改过起点、
             # 又在画布上把别的步骤挪到了它前面——校验先拦，别让用户确认完
             # 「历史数据作废」才发现流程本身不合法）。
             aggregate_start = (
-                self._aggregate_panel.current_stage()
-                if self._aggregate_panel is not None else ""
+                aggregate.current_stage() if aggregate is not None else ""
             )
             flow_warnings: tuple[str, ...] = ()
             if diagram is not None:
@@ -286,12 +274,11 @@ class TaskFlowPage(QWidget):
                     return
                 flow_warnings = result.warnings
             stage_changed = (
-                self._aggregate_panel is not None
-                and self._aggregate_panel.stage_changed()
+                aggregate is not None and aggregate.stage_changed()
             )
-            if stage_changed:
-                old = self._aggregate_panel.record_stage()
-                new = self._aggregate_panel.current_stage()
+            if stage_changed and aggregate is not None:
+                old = aggregate.record_stage()
+                new = aggregate.current_stage()
                 if not self._confirm_start_change(old, new):
                     # 取消：不落盘、不切页，用户留在本页（可以改回去再保存）
                     return
@@ -301,17 +288,19 @@ class TaskFlowPage(QWidget):
                                "；".join(flow_warnings))
                 # ⚠️ 起点先落 record 再落流程图：详情页一进来就按 `member_stage`
                 #    找起点节点，两处必须是"同一次保存"的结果。
-                if stage_changed:
+                if stage_changed and aggregate is not None:
                     self.store.set_aggregate_start(
-                        task_id, self._aggregate_panel.current_stage()
+                        task_id, aggregate.current_stage()
                     )
-                    self._aggregate_panel.mark_stage_saved()
+                    aggregate.mark_stage_saved()
                 self.store.save_task_diagram(task_id, diagram)
                 if stage_changed:
                     # ⚠️ **先**发这一条：壳层据此立刻起"重新汇集"（详情页马上
                     #    进入「正在汇集」态），再发 ``flow_saved`` 切回详情页时
                     #    看到的就是真话，而不是"这一步没有输入"。
                     self.aggregate_start_changed.emit(task_id)
+                # 保存后要离开本页：成员预览窗不该跟到详情页上
+                self._close_previews()
                 self.flow_saved.emit(task_id)
                 return
         self._close_previews()

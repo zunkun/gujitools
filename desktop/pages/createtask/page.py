@@ -83,7 +83,7 @@ from pathlib import Path
 
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
-    QFrame, QHBoxLayout, QScrollArea, QStackedWidget, QVBoxLayout, QWidget,
+    QFrame, QHBoxLayout, QScrollArea, QVBoxLayout, QWidget,
 )
 from qfluentwidgets import (
     BodyLabel, CaptionLabel, FluentIcon as FIF, LineEdit, MessageBox,
@@ -93,8 +93,9 @@ from qfluentwidgets import (
 from desktop import ui
 from desktop.components.aggregate_create_panel import AggregateCreatePanel
 from desktop.components.create_task_dialog import CreateTaskPanel
+from desktop.components.preview_windows import PreviewWindowManager
 from desktop.ui import theme as T
-from desktop.ui.widgets import CONTROL_HEIGHT, CheckBoxGroup
+from desktop.ui.widgets import CONTROL_HEIGHT, CheckBoxGroup, CurrentPageStack
 
 #: 路由键（在 :class:`desktop.shell.ModuleShell` 里反查用）
 ROUTE_CREATE = "create"
@@ -148,9 +149,16 @@ class CreateTaskPage(QWidget):
         super().__init__(parent)
         self.store = store
         self._busy = False
-        #: 成员「详情」开出来的预览窗：``{任务号: 窗口}``（同一任务不重复开）
-        self._previews: dict[str, object] = {}
+        #: 成员「详情」预览窗（同一任务不重复开、离开页面一起关）。
+        #: 实现与任务流程页共用 :class:`PreviewWindowManager`，别再各写一份。
+        self._previews = PreviewWindowManager(self._make_preview, self)
         self._build_ui()
+
+    def _make_preview(self, task_id: str):
+        """预览窗工厂（延迟导入：详情页整包很重，创建页不必启动时就吃进来）。"""
+        from desktop.pages.taskdetail.preview import TaskPreviewDialog
+
+        return TaskPreviewDialog(self.store, task_id, self)
 
     # ------------------------------------------------------------------ UI
     def _build_ui(self) -> None:
@@ -161,12 +169,14 @@ class CreateTaskPage(QWidget):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
-        self.scroll = QScrollArea(self)
-        self.scroll.setWidgetResizable(True)
-        self.scroll.setFrameShape(QFrame.Shape.NoFrame)
+        # ⚠️ 属性名**不能**叫 ``scroll``：QWidget 自带 ``scroll(dx, dy)`` 方法，
+        #    同名赋值会被类型检查当成覆盖方法（pylance 报错），也容易让人误用。
+        self.page_scroll = QScrollArea(self)
+        self.page_scroll.setWidgetResizable(True)
+        self.page_scroll.setFrameShape(QFrame.Shape.NoFrame)
         content = QWidget()
-        self.scroll.setWidget(content)
-        outer.addWidget(self.scroll)
+        self.page_scroll.setWidget(content)
+        outer.addWidget(self.page_scroll)
         #: 滚动内容（页面真正的边距/排版都在它身上；测试量对齐也看它）
         self.content = content
 
@@ -236,7 +246,10 @@ class CreateTaskPage(QWidget):
         self.name_hint.setWordWrap(True)
         root.addWidget(self.name_hint)
 
-        self._stack = QStackedWidget(self)
+        # ⚠️ 用 CurrentPageStack 而不是 QStackedWidget：Qt 默认把所有页（含隐藏
+        #    页）的最小尺寸取最大值，聚合任务页更高，常规任务页就会被撑出一大
+        #    段空白、滚动条也按最大页算（页面切换时的"滚不到底/空滚"来源）。
+        self._stack = CurrentPageStack(self)
         root.addWidget(self._stack, 1)
 
         # ---- 常规任务（面板原样搬过来，自带标题、流程图、按钮行）----
@@ -308,40 +321,17 @@ class CreateTaskPage(QWidget):
           住父窗口，"点到被挡的地方"就是那声「当当」的来源（见 ``confirm_dialog``
           纪律）；
         - **同一任务不重复开**：已经开着就前置它，而不是叠出第二个窗口；
-        - 关窗后从 ``self._previews`` 里摘掉（窗口是 ``WA_DeleteOnClose``）。
+        - 关窗后自动从登记表里摘掉（窗口是 ``WA_DeleteOnClose``）。
 
         窗口实现见 :class:`desktop.pages.taskdetail.preview.TaskPreviewDialog`
         （延迟导入：详情页整包很重，创建页不需要在启动时就吃进来）。
+        开关规则与任务流程页共用 :class:`~desktop.components.preview_windows.PreviewWindowManager`。
         """
-        if not task_id:
-            return None
-        existing = self._previews.get(task_id)
-        if existing is not None:
-            try:
-                if existing.isVisible():
-                    existing.raise_()
-                    existing.activateWindow()
-                    return existing
-            except RuntimeError:      # 底层对象已被销毁：当没有，重开一个
-                self._previews.pop(task_id, None)
-        from desktop.pages.taskdetail.preview import TaskPreviewDialog
-
-        dialog = TaskPreviewDialog(self.store, task_id, self)
-        self._previews[task_id] = dialog
-        dialog.destroyed.connect(
-            lambda *_args, _tid=task_id: self._previews.pop(_tid, None)
-        )
-        dialog.show()
-        return dialog
+        return self._previews.open(task_id)
 
     def _close_previews(self) -> None:
         """关掉全部预览窗（离开本页/重置时用，别让旧任务的窗口飘着）。"""
-        for dialog in list(self._previews.values()):
-            try:
-                dialog.close()
-            except RuntimeError:      # 已经销毁
-                pass
-        self._previews.clear()
+        self._previews.close_all()
 
     # ------------------------------------------------------------- 名称联动
     def _on_pdf_cleared(self, previous) -> None:

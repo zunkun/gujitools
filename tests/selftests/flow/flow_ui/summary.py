@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from . import p01, p02, p03, p04, p05, p06, p07, p08, p09, p10
+from . import p01, p02, p03, p04, p05, p06, p07, p08, p09, p10, p11
 
 NAME = "flow_ui"
 DEPENDS: list[str] = ["tasklist"]
@@ -29,6 +29,7 @@ PARTS = (
     (p08, "14 / 15. 保存刷新步骤条 / 选文件夹导入"),
     (p09, "16 / 17. 输入入口红框 / 提示层选目录"),
     (p10, "18 / 19. 源PDF 成对删除 / 结束事件级联"),
+    (p11, "20. 画布滚动 / 元素移动不漂 / 图变小缩回"),
 )
 
 
@@ -40,6 +41,23 @@ def run(ctx) -> None:
     st.app = app
     st.page = page
     st.w = w
+
+    # ⚠️ ``ctx.d`` 是**跨模块共享**的详情页：别的模块可能把它指向自己的任务、
+    #    清场时又把那个任务删掉（aggregate_task 就干过）。本模块多处直接用
+    #    ``ctx.d.task_id``，先确保它指向一个**仍然存在**的任务，否则组合跑
+    #    （``--only flow_ui,aggregate_task``）会拿到已删除的任务号。
+    detail = getattr(ctx, "d", None)
+    store = getattr(ctx, "repo", None)
+    tid = getattr(ctx, "tid", None)
+    try:
+        alive = bool(detail is not None and detail.task_id
+                     and store is not None and store.get_task(detail.task_id))
+    except Exception:  # noqa: BLE001 - 夹具兜底，不能反过来打断自测
+        alive = False
+    if not alive and detail is not None and store is not None and tid \
+            and store.get_task(tid):
+        detail.set_task(tid)
+        app.processEvents()
 
     try:
         for part, _title in PARTS:

@@ -139,8 +139,10 @@ class BpmnEditorPanel(QWidget):
             # 由外层页面负责。⚠️ 画布自身的 sizePolicy 是 Minimum/Fixed 且
             # min=max，所以这里给多少它就画多少，不会把页面撑出多余空白。
             root.addWidget(self._canvas, 0)
-            if self._editable:
-                self._canvas.set_canvas_floor(*self._canvas_floor())
+            # 只有编辑态才有 set_canvas_floor（只读画布按内容自动定高）
+            floor_editor = self.editor()
+            if floor_editor is not None:
+                floor_editor.set_canvas_floor(*self._canvas_floor())
 
         self.status = CaptionLabel("")
         ui.apply_to(self.status, T.SIZE_CAPTION, color=T.INK_FAINT)
@@ -268,6 +270,11 @@ class BpmnEditorPanel(QWidget):
         self.diagram_changed.emit()
 
     def _on_changed(self) -> None:
+        # ⚠️ 不滚动模式（创建任务页）里画布下限 = 内容尺寸：删节点/换图后
+        #    必须重设下限，否则画布只增不减（图上早没东西了，页面还留着一大块
+        #    空白，滚动条也按旧高度算）。滚动模式的下限是视口，不用动。
+        if not self._scrollable:
+            self._sync_floor()
         self._sync_status()
         self.diagram_changed.emit()
 

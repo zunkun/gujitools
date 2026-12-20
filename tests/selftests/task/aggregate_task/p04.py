@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+﻿# -*- coding: utf-8 -*-
 """分页条位置（用户 2026-11-18：分页应该在右边，不是挤在中间） / 勾 0 条不算错误（用户 2026-11-18）：落回空勾选 ⇒ 成员原样保留 / 成员表格：高度自适应 + 10 条/页分页（用户 2026-11-18） / 5. 创建页：任务类型 + 名称 / 单选语义 + 切类型换内容（用户 2026-11-17 第 3 条） / 成员「详情」＝**非模态预览窗**（用户 2026-11-17：不跳转、不挡页面、 / 6. 列表页建聚合任务 + 标记 / 后台汇集：成员产物按顺序拼进聚合任务，详情页自动重载 / 重新汇集（成员重跑之后）：页面上那个按钮走的就是这条链路"""
 
 from typing import Any
@@ -224,7 +224,7 @@ def run(st: Any) -> None:
     # 用户 2026-11-18：整页纵向滚动；底部流程图**不再自带滚动条**，整张铺开
     ok(
         "创建页：整页外层是可纵向滚动的 QScrollArea",
-        isinstance(st.page.scroll, QScrollArea) and st.page.scroll.widgetResizable(),
+        isinstance(st.page.page_scroll, QScrollArea) and st.page.page_scroll.widgetResizable(),
         str(type(getattr(st.page, "scroll", None)).__name__),
     )
     _ep = st.page.panel._editor_panel
@@ -235,7 +235,7 @@ def run(st: Any) -> None:
     )
     st.page.resize(1200, 520)
     pump(st.app)
-    _vbar = st.page.scroll.verticalScrollBar()
+    _vbar = st.page.page_scroll.verticalScrollBar()
     ok(
         "创建页：内容比窗口高时出现纵向滚动（滚轮能翻）",
         _vbar.maximum() > 0,
@@ -439,4 +439,5 @@ def run(st: Any) -> None:
         not st.w.detail_page.aggregate_refresh_button.isHidden(),
         str(st.w.detail_page.aggregate_refresh_button.isHidden()),
     )
+
 

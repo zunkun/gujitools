@@ -216,9 +216,11 @@ class _InteractionMixin(_Host):
         ox, oy = self._offset()
         x = point.x() - self._drag_offset.x() - ox
         y = point.y() - self._drag_offset.y() - oy
-        # 夹在留白之内，别拖到负坐标（会被当作"图外"看不见）
-        x = max(x, 4.0)
-        y = max(y, 4.0)
+        # 夹住"视图坐标 ≥ 4"（画布可见区内），而不是夹文件坐标：
+        # 固定原点可能把文件坐标整体平移（模板首节点常常在 x≈126），只夹
+        # 文件坐标会让节点被拖到控件左边缘之外（看不见、也拖不回来）。
+        x = max(x, 4.0 - ox)
+        y = max(y, 4.0 - oy)
         diagram.boxes[node_id] = (float(x), float(y), box[2], box[3])
         # ⚠️ 挂在它身上的**注释跟着走**（用户 2026-10-08）：注释是写在节点旁的
         #    说明，节点挪了而注释留在原地，虚线就会横穿整张图、还压在别的节点上。
@@ -266,10 +268,11 @@ class _InteractionMixin(_Host):
             return
         diagram = self.diagram()
         box = diagram.note_box(note_id)
-        # ⚠️ 与 :meth:`_move_node` 同一条：视图坐标 → 文件坐标要减掉画布偏移
+        # ⚠️ 与 :meth:`_move_node` 同一条：视图坐标 → 文件坐标要减掉画布偏移，
+        #    夹紧也按**视图坐标**（固定原点下文件坐标可能是负的）。
         ox, oy = self._offset()
-        x = max(point.x() - self._drag_note_offset.x() - ox, 4.0)
-        y = max(point.y() - self._drag_note_offset.y() - oy, 4.0)
+        x = max(point.x() - self._drag_note_offset.x() - ox, 4.0 - ox)
+        y = max(point.y() - self._drag_note_offset.y() - oy, 4.0 - oy)
         diagram.boxes[note_id] = (float(x), float(y), box[2], box[3])
         self._update_size()
         self.update()
