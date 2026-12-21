@@ -14,10 +14,45 @@ from desktop.services.imposition.constants import (
     SOURCE_LEFT,
     SOURCE_RIGHT,
 )
+from desktop.services.imposition.images import image_size
 from desktop.services.imposition.layout import make_page, make_single_page
 from desktop.services.imposition.sources import (
     _role_page_key, classify_source, source_page_number,
 )
+
+
+def _sequential_pair_pages(files: list) -> list[dict]:
+    """「忽略图片左右相关性」的顺序配对（用户 2026-12-21）。
+
+    与 :func:`auto_impose_pages` 主路径的区别：不看文件名侧别、不看页号、
+    不看提交计划角色——候选顺序就是唯一依据，两两硬配（序号在前的进右槽）。
+    尺寸读不到的图**直接跳过**，不占配对位次（下一张顶上来），与主路径
+    「不产出残页」同一口径。
+    """
+    usable: list[str] = []
+    for raw in files:
+        file = str(raw)
+        width, height = image_size(file)
+        if width <= 0 or height <= 0:
+            continue
+        usable.append(file)
+    pages: list[dict] = []
+    for index in range(0, len(usable), 2):
+        pair = usable[index:index + 2]
+        if len(pair) == 2:
+            page = make_page(pair)
+            if page is not None:
+                pages.append(page)
+                continue
+            # make_page 理论上不会失败（上面已验过尺寸）；兜底各自单独成页
+        single = make_single_page(pair[0])
+        if single is not None:
+            pages.append(single)
+        if len(pair) == 2:
+            single = make_single_page(pair[1])
+            if single is not None:
+                pages.append(single)
+    return pages
 
 
 def expand_role_aliases(roles: dict[str, str]) -> dict[str, str]:
@@ -75,7 +110,8 @@ def source_kind(path, role_for=None) -> str:
             return kind
     return classify_source(path)
 
-def auto_impose_pages(files: list, role_for=None) -> list[dict]:
+def auto_impose_pages(files: list, role_for=None,
+                      ignore_sides: bool = False) -> list[dict]:
     """自动拼版（用户 2026-09-30 规则，**唯一实现**）：
 
     1. **默认两张半栏拼一页**：配对必须是「前一个左半幅 + 当前右半幅」
@@ -97,9 +133,17 @@ def auto_impose_pages(files: list, role_for=None) -> list[dict]:
     ``role_for``：``(路径文本) -> role | None``，任务详情页用它把
     ``boxes.json`` 提交计划里的角色喂进来；``None`` = 只看文件名后缀。
 
+    ``ignore_sides``（用户 2026-12-21，「忽略图片左右相关性」二级选项）：
+    勾上后**完全无视**文件名侧别标记、页号连续性与提交计划角色，从起始
+    那张起按**列表顺序**两两硬配——第 1 张进右槽、第 2 张进左槽，依次
+    下去（``make_page`` 的口径：序号在前的进右槽），末尾落单的一张单独
+    一页。整幅图也参与配对（用户确认：该模式下不再单独成页）。尺寸读
+    不到的图跳过，不占配对位次。默认 ``False`` = 走上面的规则，行为不变。
     遍历按源清单顺序（``natural_sort_key``：同页号 r 在前），产出的
     页清单顺序即 PDF 页序。尺寸读不到的图跳过（不产出残页）。
     """
+    if ignore_sides:
+        return _sequential_pair_pages(files)
     pages: list[dict] = []
     pending: str | None = None   # 等待配对的上一张（右槽候选）
     pending_no: int | None = None  # pending 的页号（连续性判据）

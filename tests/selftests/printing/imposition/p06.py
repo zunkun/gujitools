@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""「从这张图片开始自动拼版」复选框（用户 2026-10-01：恰好勾 1 张 / 用户 2026-11-16：**取消\"删除图片/删除恢复\"整套** / 真实产物形态：第三步提交产物是「白底透明」的 1bit 调色板 PNG / 6. 详情页接线：取图来源切换 / 启用开关的可用性跟着**流程图**走（2026-10-05 口径） / 自定义流程：拼版在去底色**之前**，选图只看连线（2026-11-03）"""
+"""「从这张图片开始自动拼版」复选框（用户 2026-10-01：恰好勾 1 张 / 用户 2026-11-16：**取消\"删除图片/删除恢复\"整套** / 真实产物形态：第三步提交产物是「白底透明」的 1bit 调色板 PNG / 6. 详情页接线：取图来源切换 / 启用开关的可用性跟着**流程图**走（2026-10-05 口径） / 自定义流程：拼版在去底色**之前**，选图只看连线（2026-11-03） / 「忽略图片左右相关性」二级选项：红字提示 + 无检测步骤时宿主预勾（2026-12-21）"""
 
 from typing import Any
 
@@ -67,6 +67,69 @@ def run(st: Any) -> None:
         and st.dialog.ok_button.isEnabled(),
     )
     st.dialog.deleteLater()
+
+    # 「忽略图片左右相关性」二级选项（用户 2026-12-21）
+    ig = ImpositionPickerDialog([st.a, st.b, st.c])
+    ok(
+        "二级选项默认隐藏且未勾（主复选框没勾时不出现）",
+        not ig.auto_ignore_checkbox.isVisibleTo(ig)
+        and not ig.auto_ignore_checkbox.isChecked()
+        and not ig.auto_ignore_hint.isVisibleTo(ig),
+    )
+    ig.cards[0].toggle()
+    ig.auto_checkbox.setChecked(True)
+    ok(
+        "主复选框勾上：二级选项出现（仍未勾、红字未出现）",
+        ig.auto_ignore_checkbox.isVisibleTo(ig)
+        and not ig.auto_ignore_checkbox.isChecked()
+        and not ig.auto_ignore_hint.isVisibleTo(ig),
+    )
+    ig.auto_ignore_checkbox.setChecked(True)
+    ok(
+        "勾上二级选项：下一行红字提示出现",
+        ig.auto_ignore_hint.isVisibleTo(ig)
+        and ig.auto_ignore_hint.text()
+        == "忽略图片左右位置相关，只按照图片排序自动拼版",
+        ig.auto_ignore_hint.text(),
+    )
+    ok("勾上二级选项后 auto_ignore_side() = True", ig.auto_ignore_side())
+    ig.auto_ignore_checkbox.setChecked(False)
+    ok(
+        "取消二级勾选：红字消失、auto_ignore_side() = False",
+        not ig.auto_ignore_hint.isVisibleTo(ig) and not ig.auto_ignore_side(),
+    )
+    ig.cards[1].toggle()
+    ok(
+        "勾到 2 张离开自动拼版状态：二级勾选与红字一并复位",
+        not ig.auto_ignore_checkbox.isChecked()
+        and not ig.auto_ignore_hint.isVisibleTo(ig),
+    )
+    ig.deleteLater()
+
+    pre = ImpositionPickerDialog([st.a], auto_ignore_default=True)
+    ok(
+        "auto_ignore_default=True：宿主预勾藏在二级选项里（主复选框未勾时不可见但已勾）",
+        pre.auto_ignore_checkbox.isChecked()
+        and not pre.auto_ignore_checkbox.isVisibleTo(pre)
+        and not pre.auto_ignore_hint.isVisibleTo(pre),
+    )
+    pre.cards[0].toggle()
+    pre.auto_checkbox.setChecked(True)
+    ok(
+        "主复选框勾上后：预勾的二级选项露出、红字出现、auto_ignore_side() = True",
+        pre.auto_ignore_checkbox.isVisibleTo(pre)
+        and pre.auto_ignore_checkbox.isChecked()
+        and pre.auto_ignore_hint.isVisibleTo(pre)
+        and pre.auto_ignore_side(),
+    )
+    pre.auto_checkbox.setChecked(False)
+    ok(
+        "主复选框取消：预勾值保留（下次勾上仍生效），红字随之隐藏",
+        pre.auto_ignore_checkbox.isChecked()
+        and not pre.auto_ignore_hint.isVisibleTo(pre),
+    )
+    pre.deleteLater()
+    pump(st.ctx.app, times=4)
 
     # 勾 3 张：可以勾，但「开始拼版」不可点（用户 2026-09-30：最多 2 张）
     third = ImpositionPickerDialog([st.a, st.b, st.c])
@@ -423,4 +486,75 @@ def run(st: Any) -> None:
         def picked_files(self):
             return self.files[:1]
     st._FakeOneDialog = _FakeOneDialog
+
+    # 「忽略图片左右相关性」宿主预勾（用户 2026-12-21）：流程里喂给拼版
+    # 的链路上**没有「检测版框」**→ 打开「选择拼版」弹窗时自动勾上；
+    # 有检测版框（默认流程）→ 保持默认不勾。
+    recorded: list = []
+
+    class _RecordingDialog(st._FakeDialog):
+        """替身弹窗：只记录构造参数（真实弹窗是模态的，测试里不能 exec）。"""
+
+        def __init__(self, files, parent=None, mode="pick",
+                     thumb_provider=None, **kwargs):
+            super().__init__(files, parent, mode, thumb_provider, **kwargs)
+            recorded.append(bool(kwargs.get("auto_ignore_default")))
+
+    real_picker = _ipick.ImpositionPickerDialog
+    _ipick.ImpositionPickerDialog = _RecordingDialog
+    hasd_page = nodef_page = None
+    try:
+        hasd_task = st.repo.create_task(
+            st.pdf, "imposition-has-detect", "拼版有检测"
+        )
+        hasd_page = TaskDetailPage(st.repo)
+        hasd_page.resize(1080, 720)
+        hasd_page.show()
+        pump(st.ctx.app, times=12)
+        hasd_page.set_task(hasd_task)
+        pump(st.ctx.app, times=8)
+        hasd_page._on_imposition_add_requested()
+        nodef_task = st.repo.create_task(
+            st.pdf, "imposition-no-detect", "拼版无检测"
+        )
+        st.repo.save_task_diagram(
+            nodef_task,
+            FlowDiagram(
+                nodes=tuple(
+                    DiagramNode(f"n{i}", KIND_TASK, name)
+                    for i, name in enumerate(("提取图片", "图片拼版", "PDF排版"))
+                ),
+                flows=tuple(
+                    DiagramFlow(f"nf{i}", f"n{i - 1}", f"n{i}")
+                    for i in range(1, 3)
+                ),
+            ),
+        )
+        nodef_page = TaskDetailPage(st.repo)
+        nodef_page.resize(1080, 720)
+        nodef_page.show()
+        pump(st.ctx.app, times=12)
+        nodef_page.set_task(nodef_task)
+        pump(st.ctx.app, times=8)
+        nodef_page._on_imposition_add_requested()
+    finally:
+        _ipick.ImpositionPickerDialog = real_picker
+        if hasd_page is not None:
+            hasd_page.deleteLater()
+        if nodef_page is not None:
+            nodef_page.deleteLater()
+        pump(st.ctx.app, times=4)
+    ok(
+        "默认流程（拼版上游有检测版框）：弹窗不预勾「忽略左右相关性」",
+        len(recorded) == 2 and recorded[0] is False,
+        str(recorded),
+    )
+    ok(
+        "流程里拼版之前没有「检测版框」：弹窗自动预勾「忽略左右相关性」",
+        recorded[1] is True,
+        str(recorded[1]),
+    )
+    st.repo.delete_task(hasd_task)
+    st.repo.delete_task(nodef_task)
+    pump(st.ctx.app, times=4)
 

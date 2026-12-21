@@ -3,4 +3,4 @@
 当前仅暴露 VERSION（程序版本号）。
 """
 
-VERSION = "2.2.3"
+VERSION = "2.2.4"

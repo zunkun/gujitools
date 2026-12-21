@@ -135,6 +135,10 @@ class PickerMixin(ImpositionPagesHost):
             # 候选图走**预生成小图**（上一节点成品小图 / 入口图片小图），
             # 不再每张整幅解码源图（用户 2026-10-17）
             thumb_provider=self._imposition_picker_thumb,
+            # 流程里喂给拼版的链路上没有「检测版框」→ 图片没有可靠的左右
+            # 标记，自动勾上「忽略图片左右相关性」（用户 2026-12-21；
+            # 判据复用 ``_upstream_detect_node``，用户仍可手动取消勾选）。
+            auto_ignore_default=self._upstream_detect_node() is None,
         )
         if not dialog.exec():
             return
@@ -144,18 +148,25 @@ class PickerMixin(ImpositionPagesHost):
         auto_file = dialog.auto_mode_file()
         auto_log: str | None = None
         if auto_file is not None:
-            # 提交计划里的产物角色（``boxes.json``）：单栏书 / 窄页产出的
-            # 无后缀半幅靠它才能与相邻页配对（用户 2026-10-23）。
-            roles = self.imposition_role_map()
+            # 「忽略图片左右相关性」（用户 2026-12-21）：勾上 = 不喂提交
+            # 计划角色、不看文件名侧别与页号，从起始那张起按列表顺序两两
+            # 硬配（序号在前的进右槽）；规则唯一实现在 auto_impose_pages
+            # 的 ignore_sides 分支。
+            ignore_sides = dialog.auto_ignore_side()
+            roles = self.imposition_role_map() if not ignore_sides else {}
             new_pages = auto_impose_pages(
                 dialog.auto_sequence(),
                 role_for=lambda text: roles.get(Path(str(text)).stem),
+                ignore_sides=ignore_sides,
             )
             if new_pages:
                 auto_log = (
                     f"已从「{auto_file.stem}」起自动拼版：新增 {len(new_pages)} 页"
-                    "（半幅按「前一左＋后一右」且页号连续配对；"
-                    "无后缀半幅按两张连续页配对；整幅与落单图各自单独一页）。"
+                    + ("（忽略左右相关性：按列表顺序两两配对，"
+                       "序号在前的排右侧，落单独成一页）。"
+                       if ignore_sides else
+                       "（半幅按「前一左＋后一右」且页号连续配对；"
+                       "无后缀半幅按两张连续页配对；整幅与落单图各自单独一页）。")
                 )
         else:
             # 手动勾选（用户 2026-09-30 定的三种形态）：**1 张 → 单独一页**；

@@ -212,6 +212,9 @@ def run(st: Any) -> None:
         def auto_mode_file(self):
             return self.files[0]
 
+        def auto_ignore_side(self):
+            return False
+
         def auto_sequence(self):
             return list(self.files)
 

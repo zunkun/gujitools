@@ -85,6 +85,19 @@ class _StatusMixin(_Host):
         if not auto_available and self.auto_checkbox.isChecked():
             # 选项只在恰好勾 1 张时有意义：离开该状态就复位，避免残留旧勾选
             self.auto_checkbox.setChecked(False)
+        # 二级选项「忽略图片左右相关性」（用户 2026-12-21）：只在自动拼版
+        # 可用**且被勾上**时出现；离开该状态复位，不留旧勾选。⚠️ 宿主预勾
+        # 的默认值（``_auto_ignore_default``，流程里没有检测版框时）豁免——
+        # 它要在主复选框被勾上之前藏住这份勾选。
+        ignore_available = auto_available and self.auto_checkbox.isChecked()
+        self.auto_ignore_checkbox.setVisible(ignore_available)
+        if (not ignore_available and self.auto_ignore_checkbox.isChecked()
+                and not self._auto_ignore_default):
+            self.auto_ignore_checkbox.setChecked(False)
+        # 红字说明与二级勾选同起同落（勾上即在下一行提示）
+        self.auto_ignore_hint.setVisible(
+            ignore_available and self.auto_ignore_checkbox.isChecked()
+        )
         self.ok_button.setEnabled(len(picked) in ((1,) if append_mode else (1, 2)))
         uploaded = len(self._uploads)
         self.upload_hint.setText(
@@ -108,7 +121,9 @@ class _StatusMixin(_Host):
                 f"从剩余未拼版的 {self.count()} 张图片中勾选："
                 "1 张单独成一页，2 张拼成一页（序号在前的排在右侧）；"
                 "只勾 1 张图片时可勾选下方「从这张图片开始自动拼版」，"
-                "从那张图起自动拼完。也可以拖入/上传自己的图片。"
+                "从那张图起自动拼完（图片没有可靠左右标记时，可再勾选"
+                "「忽略图片左右相关性」按顺序硬配）。"
+                "也可以拖入/上传自己的图片。"
             )
         self.status.setStyleSheet(f"color:{T.INK_SOFT};")
         count = len(picked)

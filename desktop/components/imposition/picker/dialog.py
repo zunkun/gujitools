@@ -94,7 +94,8 @@ class ImpositionPickerDialog(_FillMixin, _StatusMixin, FramelessDialog):
 
     def __init__(self, files: list, parent=None, mode: str = "pick",
                  thumb_provider=None, position: str = "after",
-                 current_row: int = -1, total: int = 0):
+                 current_row: int = -1, total: int = 0,
+                 auto_ignore_default: bool = False):
         super().__init__(parent)
         self._mode = mode if mode in ("insert", "append") else "pick"
         #: 候选图的**预生成缩略图**来源：``(path_text) -> Path | None``。
@@ -178,6 +179,9 @@ class ImpositionPickerDialog(_FillMixin, _StatusMixin, FramelessDialog):
         # 剩余候选按自动拼版规则（整幅单独一页、左半幅+右半幅配对）全部拼完。
         # ⚠️ 只在 pick 模式出现：插入是"插到某个位置的 1~2 页"，从某张起把
         # 后面全部拼完与"插入"的语义冲突。
+        # 「忽略图片左右相关性」（用户 2026-12-21）是它的**二级选项**：默认
+        # 不勾 = 现有规则（按文件名/计划侧别配对）；勾上 = 无视侧别与页号，
+        # 从勾选那张起按列表顺序两两硬配（第 1 张右槽、第 2 张左槽）。
         self.auto_checkbox = CheckBox("从这张图片开始自动拼版", self)
         self.auto_checkbox.setToolTip(
             "只勾选 1 张图片时可用：从这张图起，把剩余未拼版的图片按顺序"
@@ -186,7 +190,40 @@ class ImpositionPickerDialog(_FillMixin, _StatusMixin, FramelessDialog):
         )
         self.auto_checkbox.toggled.connect(self._update_status)
         self.auto_checkbox.hide()
-        column.addWidget(self.auto_checkbox)
+        self.auto_ignore_checkbox = CheckBox("忽略图片左右相关性", self)
+        self.auto_ignore_checkbox.setToolTip(
+            "默认不勾：按文件名的 -l/-r 标记（或提交计划）判左右配对。\n"
+            "勾上后无视文件名与左右标记：从勾选的那张图起，按列表顺序"
+            "两两配对——第 1 张排在右侧、第 2 张排在左侧，依次下去，"
+            "最后落单的一张单独一页（整幅图也参与配对）。"
+        )
+        self.auto_ignore_checkbox.toggled.connect(self._update_status)
+        self.auto_ignore_checkbox.hide()
+        # 流程里拼版之前没有「检测版框」时由宿主传 True：图片没有可靠的
+        # 左右标记，自动拼版默认就走顺序硬配（用户仍可手动取消勾选）。
+        # ⚠️ 预勾值必须**藏得住**：主复选框还没勾时二级选项是隐藏的，
+        # ``_update_status`` 的"离开状态复位"不能把这份预勾抹掉——记下
+        # 默认值，复位逻辑对它豁免（见 ``status._update_status``）。
+        # ⚠️ 真正 setChecked 放到 __init__ 收尾（``_populate`` 之前）：
+        #     勾选会立刻触发 ``_update_status``，那时按钮/红字还没建齐。
+        self._auto_ignore_default = bool(auto_ignore_default)
+        self.auto_row = QWidget(self)
+        auto_row = QHBoxLayout(self.auto_row)
+        auto_row.setContentsMargins(0, 0, 0, 0)
+        auto_row.setSpacing(T.SPACE_MD)
+        auto_row.addWidget(self.auto_checkbox)
+        auto_row.addWidget(self.auto_ignore_checkbox)
+        auto_row.addStretch(1)
+        column.addWidget(self.auto_row)
+
+        # 勾上「忽略图片左右相关性」时的红字说明（下一行，用户 2026-12-21）：
+        # 与二级勾选同起同落——不勾不出现，勾上立刻提示。
+        self.auto_ignore_hint = QLabel(
+            "忽略图片左右位置相关，只按照图片排序自动拼版", self
+        )
+        apply_to(self.auto_ignore_hint, T.SIZE_CAPTION, color=T.DANGER)
+        self.auto_ignore_hint.hide()
+        column.addWidget(self.auto_ignore_hint)
 
         buttons = QHBoxLayout()
         buttons.addStretch(1)
@@ -201,6 +238,10 @@ class ImpositionPickerDialog(_FillMixin, _StatusMixin, FramelessDialog):
         buttons.addWidget(self.ok_button)
         column.addLayout(buttons)
 
+        # 宿主预勾「忽略图片左右相关性」（控件已齐，勾选触发的
+        # _update_status 能在完整状态下跑）
+        if self._auto_ignore_default:
+            self.auto_ignore_checkbox.setChecked(True)
         self._populate()
 
     # -------------------------------------------------------------- 标题栏
@@ -298,6 +339,17 @@ class ImpositionPickerDialog(_FillMixin, _StatusMixin, FramelessDialog):
         if len(picked) != 1 or picked[0].uploaded:
             return None
         return picked[0].path
+
+    def auto_ignore_side(self) -> bool:
+        """「忽略图片左右相关性」是否生效。
+
+        前提与 :meth:`auto_mode_file` 完全一致（自动拼版本身生效 + 恰好
+        勾 1 张非上传图），再叠加二级勾选框被勾上；否则恒 False——宿主
+        据此决定走顺序配对还是常规自动拼版规则。
+        """
+        return self.auto_mode_file() is not None and (
+            self.auto_ignore_checkbox.isChecked()
+        )
 
     def auto_sequence(self) -> list[Path]:
         """自动拼版的图片序列：从勾选那张起到**列表末尾**（列表顺序）。

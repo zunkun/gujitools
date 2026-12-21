@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""2b. 并发合成（用户 2026-10-03 报「程序容易跑崩溃」） / 3. 剩余未选清单 / 3b. 自动拼版规则（用户 2026-09-30） / 3b-2. 无侧半幅（提交计划 role，用户 2026-10-23） / 3b-3. 计划与下游文件名写法不一致（0004）"""
+"""2b. 并发合成（用户 2026-10-03 报「程序容易跑崩溃」） / 3. 剩余未选清单 / 3b. 自动拼版规则（用户 2026-09-30） / 3b-2. 无侧半幅（提交计划 role，用户 2026-10-23） / 3b-3. 计划与下游文件名写法不一致（0004） / 3b-4. 忽略图片左右相关性（顺序硬配，用户 2026-12-21）"""
 
 from typing import Any
 
@@ -338,5 +338,59 @@ def run(st: Any) -> None:
         str(st._page_shapes(S.auto_impose_pages(
             [stale_l, stale_r], legacy_role_for,
         ))),
+    )
+
+    # 3b-4. 忽略图片左右相关性（用户 2026-12-21）：顺序两两硬配
+    ok(
+        "ignore_sides：无视侧别与页号，按列表顺序两两配对（序号在前的进右槽）",
+        st._page_shapes(S.auto_impose_pages(
+            [st.a, st.b, st.c, st.d], ignore_sides=True,
+        )) == [("1-r.png", "1-l.png"), ("2-r.png", "2-l.png")],
+        str(st._page_shapes(S.auto_impose_pages(
+            [st.a, st.b, st.c, st.d], ignore_sides=True,
+        ))),
+    )
+    ok(
+        "ignore_sides：默认 False 时仍是旧规则（1-r 单独、1-l+2-r 配对）",
+        st._page_shapes(S.auto_impose_pages([st.a, st.b, st.c, st.d]))
+        == [("1-r.png",), ("1-l.png", "2-r.png"), ("2-l.png",)],
+        str(st._page_shapes(S.auto_impose_pages([st.a, st.b, st.c, st.d]))),
+    )
+    ok(
+        "ignore_sides：整幅图也参与配对，不再单独成页",
+        st._page_shapes(S.auto_impose_pages(
+            [st.full, st.a, st.b], ignore_sides=True,
+        )) == [("3.png", "1-r.png"), ("1-l.png",)],
+        str(st._page_shapes(S.auto_impose_pages(
+            [st.full, st.a, st.b], ignore_sides=True,
+        ))),
+    )
+    ok(
+        "ignore_sides：页号不连续 / 同侧别也硬配（旧规则下这两张绝不配对）",
+        st._page_shapes(S.auto_impose_pages([st.a, e], ignore_sides=True))
+        == [("1-r.png", "5-r.png")],
+        str(st._page_shapes(S.auto_impose_pages([st.a, e], ignore_sides=True))),
+    )
+    ok(
+        "ignore_sides：末尾落单的一张单独一页",
+        st._page_shapes(S.auto_impose_pages(
+            [st.a, st.b, st.c], ignore_sides=True,
+        )) == [("1-r.png", "1-l.png"), ("2-r.png",)],
+        str(st._page_shapes(S.auto_impose_pages(
+            [st.a, st.b, st.c], ignore_sides=True,
+        ))),
+    )
+    ok(
+        "ignore_sides：读不到尺寸的图跳过、不占配对位次",
+        st._page_shapes(S.auto_impose_pages(
+            [st.tmp / "missing.png", st.a, st.b], ignore_sides=True,
+        )) == [("1-r.png", "1-l.png")],
+        str(st._page_shapes(S.auto_impose_pages(
+            [st.tmp / "missing.png", st.a, st.b], ignore_sides=True,
+        ))),
+    )
+    ok(
+        "ignore_sides：空清单 = 空页清单",
+        S.auto_impose_pages([], ignore_sides=True) == [],
     )
 

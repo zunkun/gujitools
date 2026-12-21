@@ -4,7 +4,7 @@
 
 桌面端：GUI 主进程、worker 子进程、存储、界面系统
 
-覆盖 383 个模块、330 个公开类、1690 个公开函数/方法（生成于 2026-12-20）。
+覆盖 383 个模块、330 个公开类、1691 个公开函数/方法（生成于 2026-12-21）。
 
 > 生成命令：`python tools/gen_api_docs.py`。签名与说明均直接取自源码，表格中标注 _—_ 表示该符号尚未编写 docstring。
 
@@ -34,7 +34,7 @@
 | [`desktop.components.imposition.page_thumb`](#desktopcomponentsimpositionpage_thumb) | 1 | 19 |
 | [`desktop.components.imposition.panel`](#desktopcomponentsimpositionpanel) | 1 | 7 |
 | [`desktop.components.imposition.picker.constants`](#desktopcomponentsimpositionpickerconstants) | 0 | 0 |
-| [`desktop.components.imposition.picker.dialog`](#desktopcomponentsimpositionpickerdialog) | 1 | 15 |
+| [`desktop.components.imposition.picker.dialog`](#desktopcomponentsimpositionpickerdialog) | 1 | 16 |
 | [`desktop.components.imposition.view`](#desktopcomponentsimpositionview) | 1 | 19 |
 | [`desktop.components.log_panel`](#desktopcomponentslog_panel) | 1 | 10 |
 | [`desktop.components.missing_source_prompt`](#desktopcomponentsmissing_source_prompt) | 1 | 7 |
@@ -2488,7 +2488,7 @@ worker）→ 连 :attr:`page_ready` 把生成好的那条贴回左列。版面/�
 
 | 方法 | 说明 |
 | --- | --- |
-| `__init__(files: list, parent=None, mode: str='pick', thumb_provider=None, position: str='after', current_row: int=-1, total: int=0)` | — |
+| `__init__(files: list, parent=None, mode: str='pick', thumb_provider=None, position: str='after', current_row: int=-1, total: int=0, auto_ignore_default: bool=False)` | — |
 | `showEvent(event) -> None` | 留一条面包屑：这个弹窗是**独立顶层窗口**，崩在窗口几何计算上时 |
 | `count() -> int` | 列表里的卡片数（含本次上传的图）。 |
 | `checked_files() -> list[Path]` | 用户勾选的图（**按列表顺序**，不是勾选先后）。 |
@@ -2496,6 +2496,7 @@ worker）→ 连 :attr:`page_ready` 把生成好的那条贴回左列。版面/�
 | `uploaded_files() -> list[Path]` | 本次上传过的图（不管勾没勾；复制落盘只看勾选的那些）。 |
 | `picked_files() -> list[Path]` | — |
 | `auto_mode_file() -> Path \| None` | 「从这张图片开始自动拼版」生效的那张图（不生效返回 None）。 |
+| `auto_ignore_side() -> bool` | 「忽略图片左右相关性」是否生效。 |
 | `auto_sequence() -> list[Path]` | 自动拼版的图片序列：从勾选那张起到**列表末尾**（列表顺序）。 |
 | `position() -> str` | 插入落点（只 insert 模式有单选；其余模式恒 ``"after"``）。 |
 | `toggle_card(card: _SourceCard) -> None` | 切换一张卡片的勾选（自由多选，不设上限）。 |
@@ -2530,6 +2531,14 @@ worker）→ 连 :attr:`page_ready` 把生成好的那条贴回左列。版面/�
 生效条件：勾选框被勾上、且**恰好勾了 1 张**——选项只在恰好
 勾 1 张时出现（不限整幅/半幅，用户 2026-10-01 定），多选不走自动。
 本次上传的图**不参与自动拼版**（它没有页号/半幅标记可依）。
+
+##### `auto_ignore_side() -> bool`
+
+「忽略图片左右相关性」是否生效。
+
+前提与 :meth:`auto_mode_file` 完全一致（自动拼版本身生效 + 恰好
+勾 1 张非上传图），再叠加二级勾选框被勾上；否则恒 False——宿主
+据此决定走顺序配对还是常规自动拼版规则。
 
 ##### `auto_sequence() -> list[Path]`
 
@@ -11797,7 +11806,7 @@ YOLO 预热 → 字体扫描，同一时刻只跑一件。
 | --- | --- |
 | `expand_role_aliases(roles: dict[str, str]) -> dict[str, str]` | 角色表补上**同一页的各种文件名写法**（按页号归并）。 |
 | `source_kind(path, role_for=None) -> str` | 源图形态：优先用提交计划的 ``role``，缺失时回落到文件名后缀。 |
-| `auto_impose_pages(files: list, role_for=None) -> list[dict]` | 自动拼版（用户 2026-09-30 规则，**唯一实现**）： |
+| `auto_impose_pages(files: list, role_for=None, ignore_sides: bool=False) -> list[dict]` | 自动拼版（用户 2026-09-30 规则，**唯一实现**）： |
 
 #### `expand_role_aliases(roles: dict[str, str]) -> dict[str, str]`
 
@@ -11836,7 +11845,7 @@ YOLO 预热 → 字体扫描，同一时刻只跑一件。
 ``role_for`` 是 ``(路径文本) -> role | None``：任务详情页从
 ``boxes.json`` 的提交计划建映射（见 ``expand_role_aliases``）。
 
-#### `auto_impose_pages(files: list, role_for=None) -> list[dict]`
+#### `auto_impose_pages(files: list, role_for=None, ignore_sides: bool=False) -> list[dict]`
 
 自动拼版（用户 2026-09-30 规则，**唯一实现**）：
 
@@ -11859,6 +11868,12 @@ YOLO 预热 → 字体扫描，同一时刻只跑一件。
 ``role_for``：``(路径文本) -> role | None``，任务详情页用它把
 ``boxes.json`` 提交计划里的角色喂进来；``None`` = 只看文件名后缀。
 
+``ignore_sides``（用户 2026-12-21，「忽略图片左右相关性」二级选项）：
+勾上后**完全无视**文件名侧别标记、页号连续性与提交计划角色，从起始
+那张起按**列表顺序**两两硬配——第 1 张进右槽、第 2 张进左槽，依次
+下去（``make_page`` 的口径：序号在前的进右槽），末尾落单的一张单独
+一页。整幅图也参与配对（用户确认：该模式下不再单独成页）。尺寸读
+不到的图跳过，不占配对位次。默认 ``False`` = 走上面的规则，行为不变。
 遍历按源清单顺序（``natural_sort_key``：同页号 r 在前），产出的
 页清单顺序即 PDF 页序。尺寸读不到的图跳过（不产出残页）。
 

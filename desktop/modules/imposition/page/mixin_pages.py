@@ -38,7 +38,10 @@ class PagesMixin:
         auto_start = dialog.auto_mode_file()
         if auto_start is not None:
             pages = auto_impose_pages(
-                [str(p) for p in dialog.auto_sequence()]
+                [str(p) for p in dialog.auto_sequence()],
+                # 「忽略图片左右相关性」（用户 2026-12-21）：从起始那张起
+                # 按列表顺序两两硬配，不看文件名侧别与页号。
+                ignore_sides=dialog.auto_ignore_side(),
             )
             self._doc["pages"] = list(self._doc.get("pages") or []) + pages
         else:
