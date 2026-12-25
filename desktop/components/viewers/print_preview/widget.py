@@ -21,6 +21,7 @@ from qfluentwidgets import FluentIcon as FIF
 from desktop.ui import theme as T
 from desktop.ui import widgets as ui
 from desktop.ui.widgets import SegmentedToggle
+from desktop.ui.wrap_row import WrapRowLayout
 from utils.page_layout import normalize_page_rotation
 from desktop.workers import PreviewWorker, connect_queued
 from desktop.components.viewers.image_view import ImageView
@@ -142,7 +143,11 @@ class PrintPreviewWidget(
         self.list = self.strip
 
         right = QVBoxLayout()
-        toggle_row = QHBoxLayout()
+        # ⚠️ 这一行用 WrapRowLayout（不是 QHBoxLayout）：窗口/预览区被压窄时
+        #    「竖向排不下就折到第二行」，否则按钮会被压到最小宽度以下互相叠字
+        #    （用户 2026-12-25 截图：1440 宽的机器上就中招；更窄的屏更明显）。
+        #    宽屏仍与旧版逐像素一致（开关贴左、三颗按钮贴右同一行）。
+        toggle_row = WrapRowLayout(spacing=T.SPACE_SM)
         # 三个视图：版面编辑（可拖拽/缩放，默认）、打印效果（含标题/页码的
         # 整页效果，只读）、原图。效果预览同样吃 rect，故编辑后切过去即所见。
         self.toggle = SegmentedToggle(

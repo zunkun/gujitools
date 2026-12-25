@@ -4,7 +4,7 @@
 
 桌面端：GUI 主进程、worker 子进程、存储、界面系统
 
-覆盖 383 个模块、330 个公开类、1693 个公开函数/方法（生成于 2026-12-21）。
+覆盖 384 个模块、331 个公开类、1706 个公开函数/方法（生成于 2026-12-25）。
 
 > 生成命令：`python tools/gen_api_docs.py`。签名与说明均直接取自源码，表格中标注 _—_ 表示该符号尚未编写 docstring。
 
@@ -134,7 +134,7 @@
 | [`desktop.components.viewers.print_layout_canvas.mouse`](#desktopcomponentsviewersprint_layout_canvasmouse) | 1 | 6 |
 | [`desktop.components.viewers.print_layout_canvas.paint`](#desktopcomponentsviewersprint_layout_canvaspaint) | 1 | 1 |
 | [`desktop.components.viewers.print_preview.export`](#desktopcomponentsviewersprint_previewexport) | 1 | 1 |
-| [`desktop.components.viewers.print_preview.layout`](#desktopcomponentsviewersprint_previewlayout) | 1 | 1 |
+| [`desktop.components.viewers.print_preview.layout`](#desktopcomponentsviewersprint_previewlayout) | 1 | 2 |
 | [`desktop.components.viewers.print_preview.thumbs`](#desktopcomponentsviewersprint_previewthumbs) | 1 | 1 |
 | [`desktop.components.viewers.print_preview.widget`](#desktopcomponentsviewersprint_previewwidget) | 1 | 11 |
 | [`desktop.components.viewers.rembg_viewer.core`](#desktopcomponentsviewersrembg_viewercore) | 1 | 16 |
@@ -364,6 +364,7 @@
 | [`desktop.ui.widgets.stack`](#desktopuiwidgetsstack) | 1 | 3 |
 | [`desktop.ui.widgets.text`](#desktopuiwidgetstext) | 1 | 6 |
 | [`desktop.ui.window_size`](#desktopuiwindow_size) | 0 | 3 |
+| [`desktop.ui.wrap_row`](#desktopuiwrap_row) | 1 | 12 |
 | [`desktop.utils.files`](#desktoputilsfiles) | 0 | 36 |
 | [`desktop.utils.icon`](#desktoputilsicon) | 0 | 3 |
 | [`desktop.utils.image_rotate`](#desktoputilsimage_rotate) | 0 | 1 |
@@ -7278,7 +7279,17 @@ print 预览 Mixin：**版面规划与画布**。
 
 | 方法 | 说明 |
 | --- | --- |
+| `reset_page_layout() -> None` | 「撤销本页修改」：清掉本页已存的逐图坐标与旋转，恢复默认排版。 |
 | `refresh_layout() -> None` | 参数（纸张/方向）变化后刷新画布：保留已存坐标，仅重算页面尺寸。 |
+
+##### `reset_page_layout() -> None`
+
+「撤销本页修改」：清掉本页已存的逐图坐标与旋转，恢复默认排版。
+
+判据与 ``_show_layout`` 同源：条目没有 ``rect`` 时就用当前 PDF排版参数
+自动排出的 ``plan.image`` 作位置与大小（旋转归零）。清完重画当前页，
+再经 ``layout_changed`` 让宿主把 print.json 落盘并标脏——与拖拽同一条
+落盘链路（下一步「生成PDF」即按默认排版重出）。
 
 ---
 
@@ -20302,6 +20313,67 @@ Qt 的 ``QStackedWidget`` 把**所有**页（包括当前隐藏的）的最小�
 
 调用点全是各窗口 ``__init__`` 里原本写 ``resize()`` / ``setMinimumSize()``
 的位置，一行换一行。
+
+---
+
+## `desktop.ui.wrap_row`
+
+源码：[`desktop/ui/wrap_row.py`](../../desktop/ui/wrap_row.py)
+
+一行放不下就把尾部「动作区」换到下一行的布局。
+
+背景（2026-12-25 用户截图）：PDF 排版预览顶部是「版面编辑 / 打印效果 / 原图」
+分段开关 +「撤销本页修改 / 下载本页图片 / 打印本页」三颗按钮，原来硬塞在一条
+``QHBoxLayout`` 里。宽屏够放时没事，但窗口一窄（1440 宽的机器上右侧控制面板
+一宽，或 1366×768 @125% 这种逻辑宽只有 ~1092 的屏）整行宽度小于控件最小宽
+之和时，``QHBoxLayout`` 会把所有控件压到最小宽度以下：按钮互相叠字、开关的
+各段文字也糊成一团。
+
+规则：
+
+- **宽屏不动**：一行放得下时与原来的 ``QHBoxLayout`` 逐像素一致——主控件
+  （分段开关）贴左，``addStretch()`` 之后的动作按钮贴右、同一基线居中；
+- **窄屏折行**：放不下时主控件独占第一行，动作按钮整体换到下一行并**左对齐**
+  （与上方主控件左缘对齐，用户 2026-12-25 要求；贴右会显得悬空）；
+  一行还放不下就继续按可用宽度贪心折行；
+- **不索取整行宽度**：``minimumSize`` 只取「单个最宽控件」，不把容器撑宽——
+  这是窗口被缩小后不再溢出的根据；高度经 ``heightForWidth`` 交给父布局按
+  实际折行数分配（父布局必须支持 hfw，``QBoxLayout`` 默认支持）。
+
+写法与普通布局一致::
+
+    row = WrapRowLayout(spacing=T.SPACE_SM)
+    row.addWidget(self.toggle)
+    row.addStretch()                 # 此后的控件算「动作区」，靠右并在必要时折行
+    row.addWidget(self.reset_button)
+    parent_layout.addLayout(row)
+
+### `class WrapRowLayout(QLayout)`
+
+主控件 + 动作区的一行工具栏；放不下时动作区整体换到下一行。
+
+#### 方法
+
+| 方法 | 说明 |
+| --- | --- |
+| `__init__(parent=None, spacing: int=6)` | ``spacing`` 为控件之间与折行后的行距（像素）。 |
+| `addItem(item: QLayoutItem) -> None` | — |
+| `addStretch(stretch: int=0) -> None` | 放一个水平伸缩项：它把当前位置分成「左侧主控件」与「右侧动作区」。 |
+| `count() -> int` | — |
+| `itemAt(index: int) -> QLayoutItem \| None` | — |
+| `takeAt(index: int) -> QLayoutItem \| None` | — |
+| `expandingDirections() -> Qt.Orientation` | — |
+| `hasHeightForWidth() -> bool` | — |
+| `heightForWidth(width: int) -> int` | — |
+| `setGeometry(rect: QRect) -> None` | — |
+| `sizeHint() -> QSize` | 首选尺寸 = 单行并排（宽屏形态）：父布局按它决定是否需要折行。 |
+| `minimumSize() -> QSize` | 最小尺寸只取「最宽的单个控件」：折行后不需要整行宽度。 |
+
+##### `addStretch(stretch: int=0) -> None`
+
+放一个水平伸缩项：它把当前位置分成「左侧主控件」与「右侧动作区」。
+
+动作区在宽屏时靠右；折到下一行后改为左对齐（见 ``_arrange``）。
 
 ---
 
