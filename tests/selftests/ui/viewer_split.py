@@ -294,6 +294,7 @@ _SPECS: list[dict] = [
             "_set_mode": "PrintPreviewWidget",
             "_stop_worker": "PrintPreviewWidget",
             "_sync_export_button": "PrintPreviewWidget",
+            "_sync_reset_button": "PrintPreviewWidget",
             "_zoom_index": "PrintPreviewWidget",
             "_zoom_target": "PrintPreviewWidget",
             "count": "PrintPreviewWidget",
@@ -334,6 +335,7 @@ _SPECS: list[dict] = [
             "_resolved_nodes": "PrintLayoutMixin",
             "_show_layout": "PrintLayoutMixin",
             "refresh_layout": "PrintLayoutMixin",
+            "reset_page_layout": "PrintLayoutMixin",
             # export.py -> PrintExportMixin（7 个）
             "_capture_print_image": "PrintExportMixin",
             "_export_edge": "PrintExportMixin",
@@ -348,13 +350,16 @@ _SPECS: list[dict] = [
                 "_emit_order_changed", "_load_page_thumbs", "_on_canvas_rect",
                 "_on_strip_order_changed", "_page_label", "_print_current",
                 "_print_spec", "_show_layout", "_sync_cache_order",
-                "refresh_layout",
+                "refresh_layout", "reset_page_layout",
             ],
             "PrintThumbsMixin": [
                 "THUMB_EDGE", "order_changed", "_current_index",
                 "_load_display",
             ],
-            "PrintLayoutMixin": ["_current_index", "layout_changed"],
+            "PrintLayoutMixin": [
+                "_current_index", "_sync_reset_button", "hint", "layout_changed",
+                "refresh_display",
+            ],
             "PrintExportMixin": [
                 "EXPORT_IMAGE_DPI", "_PAPER_TO_QPAGE", "_current_index",
                 "_print_spec", "export_failed", "export_finished",

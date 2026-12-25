@@ -21,6 +21,7 @@ from qfluentwidgets import FluentIcon as FIF
 from desktop.ui import theme as T
 from desktop.ui import widgets as ui
 from desktop.ui.widgets import SegmentedToggle
+from utils.page_layout import normalize_page_rotation
 from desktop.workers import PreviewWorker, connect_queued
 from desktop.components.viewers.image_view import ImageView
 from desktop.components.viewers.image_zoom_dialog import ZoomPopupMixin, ZoomTarget
@@ -155,6 +156,9 @@ class PrintPreviewWidget(
         toggle_row.addStretch()
         # 单页导出 / 单页打印：与「版面编辑 / 打印效果 / 原图」**同一行、靠右**
         # （用户 2026-11-01：原来的顶部按钮行整行取消，这两颗挪到这一行）
+        # 「撤销本页修改」紧挨在「下载本页图片」左侧（用户 2026-12-25）：把
+        # 本页拖过的位置/大小（含旋转）清回默认排版。
+        toggle_row.addWidget(self.reset_layout_button)
         toggle_row.addWidget(self.export_image_button)
         toggle_row.addWidget(self.print_button)
         right.addLayout(toggle_row)
@@ -201,6 +205,12 @@ class PrintPreviewWidget(
             "打开「管理图片」弹窗：拖动调整顺序、多选，或插入 / 恢复图片"
         )
         self.manage_button.clicked.connect(self.manage_requested.emit)
+        # 撤销本页修改：清除本页已存的逐图坐标/旋转，回到自动排版（默认位置与大小）
+        self.reset_layout_button = PushButton(FIF.SYNC, "撤销本页修改")
+        self.reset_layout_button.setToolTip(
+            "清除本页图片的位置/大小调整（含旋转），恢复到默认排版"
+        )
+        self.reset_layout_button.clicked.connect(self.reset_page_layout)
         # 单页导出：当前页排进 A4 纸后的**最终效果**（与 PDF 同精度），不生成 PDF
         self.export_image_button = PushButton(FIF.IMAGE_EXPORT, "下载本页图片")
         self.export_image_button.setToolTip(
@@ -483,6 +493,7 @@ class PrintPreviewWidget(
 
 
     def _load_display(self) -> None:
+        self._sync_reset_button()
         if not self._entries_cache:
             self.canvas.hide()
             self.view.clear_image(self._empty_hint)
@@ -577,6 +588,20 @@ class PrintPreviewWidget(
         enabled = bool(self._entries_cache)
         self.export_image_button.setEnabled(enabled)
         self.print_button.setEnabled(enabled)
+        self._sync_reset_button()
+
+    def _sync_reset_button(self) -> None:
+        """「撤销本页修改」：有页且**当前页真的调整过**（rect 或 rotate）才可点。"""
+        enabled = False
+        if self._entries_cache:
+            index = self._current_index()
+            if 0 <= index < len(self._entries_cache):
+                entry = self._entries_cache[index]
+                enabled = (
+                    entry.get("rect") is not None
+                    or bool(normalize_page_rotation(entry.get("rotate")))
+                )
+        self.reset_layout_button.setEnabled(enabled)
 
 
     def export_default_name(self) -> str | None:

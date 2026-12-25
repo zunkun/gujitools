@@ -477,3 +477,75 @@ def run(ctx) -> None:
            "file": str(png), "label": "0001", "rotate": 0,
        }), "")
 
+    # ---- 11. 「撤销本页修改」：恢复默认位置与大小（2026-12-25）----
+    from utils.page_layout import plan_print_page
+
+    reset = PrintPreviewWidget(params_provider=lambda: dict(full))
+    reset.resize(1000, 700)
+    reset.canvas.resize(600, 500)
+    reset.show()
+    pump(app, 6)
+    reset_events = []
+    reset_hints = []
+    reset.layout_changed.connect(
+        lambda i, r: reset_events.append((i, list(r)))
+    )
+    reset.hint.connect(reset_hints.append)
+    reset.set_entries([{"file": str(png), "label": "0001"}])
+    pump(app, 6)
+
+    body = reset.layout().itemAt(0).layout()
+    toggle_row = body.itemAt(1).layout().itemAt(0).layout()
+    ok("「撤销本页修改」按钮在「下载本页图片」左侧（同一行）",
+       toggle_row.indexOf(reset.reset_layout_button) >= 0
+       and toggle_row.indexOf(reset.reset_layout_button)
+       == toggle_row.indexOf(reset.export_image_button) - 1,
+       f"reset={toggle_row.indexOf(reset.reset_layout_button)} "
+       f"export={toggle_row.indexOf(reset.export_image_button)}")
+    ok("按钮文案是「撤销本页修改」",
+       reset.reset_layout_button.text() == "撤销本页修改",
+       reset.reset_layout_button.text())
+    ok("未调整过的页：按钮不可点",
+       not reset.reset_layout_button.isEnabled(), "")
+
+    default_plan = plan_print_page(
+        (800, 1200), dict(full), 0, 1, image_name="0001",
+    )
+    reset.canvas.set_rotation(30)
+    pump(app, 4)
+    moved = [float(v) for v in reset.canvas.current_rect()]
+    ok("调整后（旋转/拖拽）按钮变为可点",
+       reset.reset_layout_button.isEnabled()
+       and reset.entries()[0].get("rect") is not None
+       and reset.entries()[0].get("rotate") == 30,
+       str(reset.entries()[0]))
+
+    reset.reset_layout_button.click()
+    pump(app, 6)
+    entry = reset.entries()[0]
+    after = [float(v) for v in reset.canvas.current_rect()]
+    ok("点「撤销本页修改」后位置与大小回到默认排版",
+       all(abs(a - b) < 0.01 for a, b in zip(after, default_plan.image))
+       and all(abs(a - b) >= 0.01 for a, b in zip(moved, default_plan.image)),
+       f"{[round(v, 1) for v in moved]} -> {[round(v, 1) for v in after]} "
+       f"默认 {[round(v, 1) for v in default_plan.image]}")
+    ok("撤销后条目不再带 rect/rotate/rect_size（print.json 走自动排版）",
+       entry.get("rect") is None and "rotate" not in entry
+       and "rect_size" not in entry and reset.canvas.rotation() == 0,
+       str(entry))
+    ok("撤销后通知宿主落盘（layout_changed 带默认坐标）且按钮回到不可点",
+       reset_events[-1][0] == 0
+       and all(abs(a - b) < 0.01
+               for a, b in zip(reset_events[-1][1], default_plan.image))
+       and not reset.reset_layout_button.isEnabled(),
+       str(reset_events[-1]))
+    ok("撤销给出提示", any("恢复默认" in h for h in reset_hints),
+       str(reset_hints))
+    before_events = len(reset_events)
+    reset.reset_page_layout()
+    ok("未调整的页再点撤销：只提示不落盘",
+       any("无需撤销" in h for h in reset_hints)
+       and len(reset_events) == before_events, str(reset_hints))
+    reset.close()
+    time.sleep(0)
+

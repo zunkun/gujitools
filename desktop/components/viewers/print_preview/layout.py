@@ -219,7 +219,42 @@ class PrintLayoutMixin(PrintPreviewHost):
             size = getattr(self, "_canvas_image_size", None)
             if size:
                 entry["rect_size"] = list(size)
+        self._sync_reset_button()
         self.layout_changed.emit(index, list(rect))
+
+
+    def reset_page_layout(self) -> None:
+        """「撤销本页修改」：清掉本页已存的逐图坐标与旋转，恢复默认排版。
+
+        判据与 ``_show_layout`` 同源：条目没有 ``rect`` 时就用当前 PDF排版参数
+        自动排出的 ``plan.image`` 作位置与大小（旋转归零）。清完重画当前页，
+        再经 ``layout_changed`` 让宿主把 print.json 落盘并标脏——与拖拽同一条
+        落盘链路（下一步「生成PDF」即按默认排版重出）。
+        """
+        index = self._current_index()
+        if not (0 <= index < len(self._entries_cache)):
+            return
+        entry = self._entries_cache[index]
+        modified = (
+            entry.get("rect") is not None
+            or bool(normalize_page_rotation(entry.get("rotate")))
+        )
+        if not modified:
+            self.hint.emit("本页图片位置和大小尚未调整，无需撤销。")
+            return
+        path = Path(str(entry["file"]))
+        default_rect: list[float] = []
+        if path.exists():
+            plan, _image = self._plan_for(index, path, None, 0.0)
+            if plan is not None:
+                default_rect = [float(v) for v in plan.image]
+        for key in ("rect", "rect_size", "rotate"):
+            entry.pop(key, None)
+        self._canvas_image_size = None
+        self.refresh_display()
+        self._sync_reset_button()
+        self.layout_changed.emit(index, default_rect)
+        self.hint.emit(f"第 {index + 1} 页已恢复默认位置和大小。")
 
 
     def refresh_layout(self) -> None:

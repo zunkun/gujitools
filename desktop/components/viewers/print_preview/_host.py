@@ -72,6 +72,7 @@ class PrintPreviewHost(QWidget, ThumbsMixin, ZoomPopupMixin):
     print_button: PushButton
     print_failed: Signal
     print_finished: Signal
+    reset_layout_button: PushButton
     strip: ThumbStrip
     toggle: SegmentedToggle
     view: ImageView
@@ -182,6 +183,9 @@ class PrintPreviewHost(QWidget, ThumbsMixin, ZoomPopupMixin):
     def _sync_export_button(self) -> None:
         ...
 
+    def _sync_reset_button(self) -> None:
+        ...
+
     def _thumb_path_for(self, entry: dict) -> Path:
         ...
 
@@ -216,6 +220,9 @@ class PrintPreviewHost(QWidget, ThumbsMixin, ZoomPopupMixin):
         ...
 
     def refresh_paths(self, paths) -> None:
+        ...
+
+    def reset_page_layout(self) -> None:
         ...
 
     def remove_selected(self) -> None:
