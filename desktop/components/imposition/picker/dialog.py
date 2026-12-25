@@ -63,7 +63,7 @@ from desktop.components.print_insert_dialog import IMAGE_FILTER, image_paths
 from desktop.ui import theme as T
 from desktop.ui.widgets import apply_to
 from desktop.ui.window_size import apply_window_size
-from desktop.utils.files import default_open_dir
+from desktop.settings.config import open_dir, remember_open_dir
 from utils.crash_log import breadcrumb
 
 
@@ -389,10 +389,11 @@ class ImpositionPickerDialog(_FillMixin, _StatusMixin, FramelessDialog):
         # 这两条面包屑能把"是不是它"钉死（2026-11-21）。
         breadcrumb("打开系统选图对话框")
         filenames, _ = QFileDialog.getOpenFileNames(
-            self, "选择图片", str(default_open_dir()), IMAGE_FILTER
+            self, "选择图片", str(open_dir()), IMAGE_FILTER
         )
         breadcrumb(f"系统选图对话框返回：{len(filenames or [])} 张")
         if filenames:
+            remember_open_dir(filenames[0])
             self.add_uploads(filenames)
 
     def add_uploads(self, paths) -> None:
@@ -456,4 +457,5 @@ class ImpositionPickerDialog(_FillMixin, _StatusMixin, FramelessDialog):
             event.ignore()
             return
         event.acceptProposedAction()
+        remember_open_dir(paths[0])
         self.add_uploads(paths)

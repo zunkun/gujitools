@@ -22,7 +22,7 @@ def run(st: Any) -> None:
         StepSpec,
         spec_by_key,
     )
-    from desktop.utils.files import default_open_dir
+    from desktop.settings.config import open_dir
     from tests.selftests._context import ok, wait_until
     from PySide6.QtCore import QMimeData, QUrl
 
@@ -97,7 +97,7 @@ def run(st: Any) -> None:
     from PySide6.QtGui import QMouseEvent
     from PySide6.QtWidgets import QFileDialog
 
-    from desktop.utils.files import default_open_dir
+    from desktop.settings.config import open_dir
 
     browse_calls: list = []
     st.original_name = QFileDialog.getOpenFileName
@@ -133,9 +133,9 @@ def run(st: Any) -> None:
             str(browse_calls),
         )
         ok(
-            "对话框起始目录是文档目录，不是空串"
+            "对话框起始目录是记忆目录（没记过时 = 文档目录），不是空串"
             "（空串会回退到进程工作目录，打包后就是程序目录）",
-            bool(browse_calls) and browse_calls[0][1] == str(default_open_dir()),
+            bool(browse_calls) and browse_calls[0][1] == str(open_dir()),
             repr(browse_calls[0][1] if browse_calls else None),
         )
     finally:
@@ -190,8 +190,8 @@ def run(st: Any) -> None:
             str(btn_calls),
         )
         ok(
-            "按钮路径的起始目录也是文档目录（不是空串）",
-            bool(btn_calls) and btn_calls[0][1] == str(default_open_dir()),
+            "按钮路径的起始目录也是记忆目录（不是空串）",
+            bool(btn_calls) and btn_calls[0][1] == str(open_dir()),
             repr(btn_calls[0][1] if btn_calls else None),
         )
 
@@ -262,6 +262,9 @@ def run(st: Any) -> None:
         st.no_dir.set_source(pdf_a)
         st.app.processEvents()
         ok("PDF 步骤已选态有「更换」按钮", st.no_dir._swap_button.isVisibleTo(st.no_dir))
+        # ⚠️ 起始目录要在**点之前**取：选中 b.pdf 后会把记忆目录更新到它所在目录，
+        #    点完再取就对不上了（对话框里的起始值当然是点之前的那个）。
+        expected_swap_start = str(open_dir())
         QTest.mouseClick(st.no_dir._swap_button, Qt.MouseButton.LeftButton)
         ok(
             "点「更换」会请求文件对话框（不是目录对话框）",
@@ -269,8 +272,8 @@ def run(st: Any) -> None:
             str(swap_calls),
         )
         ok(
-            "「更换」的起始目录是文档目录",
-            bool(swap_calls) and swap_calls[0] == str(default_open_dir()),
+            "「更换」的起始目录是记忆目录",
+            bool(swap_calls) and swap_calls[0] == expected_swap_start,
             repr(swap_calls[0] if swap_calls else None),
         )
 

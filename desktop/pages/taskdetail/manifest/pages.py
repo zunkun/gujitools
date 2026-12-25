@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from desktop.utils.files import default_open_dir
+from desktop.settings.config import open_dir, remember_open_dir
 from desktop.workers import connect_queued
 from ._qt import QUrl, QDesktopServices, QFileDialog, QWidget
 from typing import TYPE_CHECKING, Any, Callable, cast
@@ -75,10 +75,11 @@ class ManifestPagesMixin:
         directory = QFileDialog.getExistingDirectory(
             cast("QWidget", self),
             "选择图片文件夹（把里面的图片批量插入）",
-            str(default_open_dir()),
+            str(open_dir()),
         )
         if not directory:
             return
+        remember_open_dir(directory)
         self._insert_paths([directory], title="插入文件夹")
 
     def _insert_paths(self, paths, title: str = "插入图片") -> None:
@@ -210,11 +211,12 @@ class ManifestPagesMixin:
         paths, _ = QFileDialog.getOpenFileNames(
             cast("QWidget", self),
             "插入图片（可多选）",
-            str(default_open_dir()),
+            str(open_dir()),
             "图片 (*.png *.jpg *.jpeg *.bmp *.tif *.tiff)",
         )
         if not paths:
             return
+        remember_open_dir(paths[0])
         self._insert_paths(paths)
 
     def _append_pages_to_manifest(self, files) -> int:

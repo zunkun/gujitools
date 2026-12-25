@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from qfluentwidgets import MessageBox
-from desktop.utils.files import default_open_dir
+from desktop.settings.config import open_dir, remember_open_dir
 from desktop.workers import HashWorker, connect_queued
 from ._qt import QFileDialog, QWidget
 from typing import TYPE_CHECKING, Any, Callable, cast
@@ -158,11 +158,12 @@ class ManifestSourcePickMixin:
         filename, _ = QFileDialog.getOpenFileName(
             cast("QWidget", self),
             "选择 PDF/DjVu 文件",
-            str(default_open_dir()),
+            str(open_dir()),
             "PDF/DjVu 文件 (*.pdf *.djvu *.djv)",
         )
         if not filename:
             return
+        remember_open_dir(filename)
         source = Path(filename)
         if not source.is_file():
             self._toast(

@@ -205,6 +205,70 @@ def run(ctx) -> None:
             copy_file_if_missing(old_root / "config.json", target),
         )
         ok("已存在时不覆盖", not copy_file_if_missing(old_root / "config.json", target))
+
+        # ---- 8. 文件选择框记住上次导入目录（用户 2026-12-25）----
+        # 隔离在 new_root/config.json（上面的指针已指向 new_root）；用完把
+        # 全局配置实例与配置项原值还回去，别污染后续用例。
+        import desktop.settings.config as cfg_mod
+        from qfluentwidgets import qconfig
+
+        saved_cfg = cfg_mod._app_config
+        saved_qcfg = getattr(qconfig, "_cfg", None)
+        saved_last_dir = cfg_mod.AppConfig.lastOpenDir.value
+        try:
+            cfg_mod._app_config = None
+            cfg_mod.AppConfig.lastOpenDir.value = ""
+            books = work / "books"
+            books.mkdir(parents=True, exist_ok=True)
+            pdf = books / "a.pdf"
+            pdf.write_bytes(b"%PDF-1.4\n")
+
+            ok(
+                "没记过目录时从文档目录起步",
+                cfg_mod.open_dir() == files_mod.default_open_dir(),
+                str(cfg_mod.open_dir()),
+            )
+            cfg_mod.remember_open_dir(str(pdf))
+            ok(
+                "选中文件后记住它所在目录",
+                cfg_mod.open_dir() == books,
+                str(cfg_mod.open_dir()),
+            )
+            ok(
+                "记忆值落盘到 config.json 的 Paths.LastOpenDir",
+                json.loads(
+                    (new_root / "config.json").read_text("utf-8")
+                )
+                .get("Paths", {})
+                .get("LastOpenDir")
+                == str(books),
+                (new_root / "config.json").read_text("utf-8"),
+            )
+            # 模拟重启：清掉内存实例与配置项值，重新从磁盘载入。
+            cfg_mod._app_config = None
+            cfg_mod.AppConfig.lastOpenDir.value = ""
+            ok(
+                "重启后仍从上次导入目录起步",
+                cfg_mod.open_dir() == books,
+                str(cfg_mod.open_dir()),
+            )
+            cfg_mod.remember_open_dir(str(books))
+            ok("传入目录时记住目录自身", cfg_mod.open_dir() == books)
+            cfg_mod.remember_open_dir("")
+            ok("空路径不改配置", cfg_mod.open_dir() == books)
+            cfg_mod.remember_open_dir(str(books / "gone" / "x.pdf"))
+            ok("不存在的目录不改配置", cfg_mod.open_dir() == books)
+            cfg_mod.AppConfig.lastOpenDir.value = str(books / "gone")
+            ok(
+                "记忆目录已失效时静默回落文档目录",
+                cfg_mod.open_dir() == files_mod.default_open_dir(),
+                str(cfg_mod.open_dir()),
+            )
+        finally:
+            cfg_mod.AppConfig.lastOpenDir.value = saved_last_dir
+            cfg_mod._app_config = saved_cfg
+            if saved_qcfg is not None:
+                qconfig._cfg = saved_qcfg
     finally:
         files_mod.migrate_legacy_default_data_dir = real_migrate
         if previous is None:

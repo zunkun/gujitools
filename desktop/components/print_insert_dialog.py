@@ -51,7 +51,7 @@ from qfluentwidgets import PushButton, RadioButton
 
 from desktop.ui import theme as T
 from desktop.ui.widgets import SegmentedToggle, apply_to
-from desktop.utils.files import default_open_dir
+from desktop.settings.config import open_dir, remember_open_dir
 
 #: 拖放/文件框接受的扩展名（与 IMAGE_FILTER 同源，见下）
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff"}
@@ -211,6 +211,7 @@ class _DropArea(QWidget):
             event.ignore()
             return
         event.acceptProposedAction()
+        remember_open_dir(paths[0])
         self.files_dropped.emit(paths)
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802
@@ -366,9 +367,10 @@ class PrintInsertPanel(QWidget):
 
     def _choose_files(self) -> None:
         filenames, _ = QFileDialog.getOpenFileNames(
-            self, "选择图片", str(default_open_dir()), IMAGE_FILTER
+            self, "选择图片", str(open_dir()), IMAGE_FILTER
         )
         if filenames:
+            remember_open_dir(filenames[0])
             self._add_files(filenames)
 
     def _add_files(self, paths) -> None:

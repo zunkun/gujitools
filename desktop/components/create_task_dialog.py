@@ -80,7 +80,7 @@ from desktop import ui
 from desktop.components.dialog_shell import shell_dialog
 from desktop.steps.bpmn_diagram import FlowDiagram
 from desktop.ui import theme as T
-from desktop.utils.files import default_open_dir
+from desktop.settings.config import open_dir, remember_open_dir
 
 #: 弹窗标题
 DIALOG_TITLE = "创建任务"
@@ -384,11 +384,12 @@ class CreateTaskPanel(QWidget):
         filename, _ = QFileDialog.getOpenFileName(
             self,
             "选择 PDF/DjVu",
-            str(default_open_dir()),
+            str(open_dir()),
             "PDF/DjVu 文件 (*.pdf *.djvu *.djv)",
         )
         if not filename:
             return
+        remember_open_dir(filename)
         self.set_pdf(Path(filename))
 
     def set_pdf(self, path: Path) -> None:

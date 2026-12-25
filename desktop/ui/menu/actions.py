@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import cast
 
-from desktop.utils.files import default_open_dir
+from desktop.settings.config import open_dir, remember_open_dir
 
 from ._qt import QApplication, QDialog, QFileDialog
 from .constants import QUICK_TASK_PICK_TITLE
@@ -65,11 +65,12 @@ def open_quick_task(window) -> None:
     空壳任务"——那是创建页「PDF 可留空」那条路的语义，与"快速任务"正好相反。
     """
     filename, _ = QFileDialog.getOpenFileName(
-        window, QUICK_TASK_PICK_TITLE, str(default_open_dir()),
+        window, QUICK_TASK_PICK_TITLE, str(open_dir()),
         "PDF/DjVu 文件 (*.pdf *.djvu *.djv)",
     )
     if not filename:
         return
+    remember_open_dir(filename)
     window.shell.quick_task(filename)
 
 

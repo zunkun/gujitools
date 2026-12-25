@@ -316,6 +316,9 @@ class ModulePage(QWidget, WorkerHost):
             self.input_zone.set_hot(True)
         else:
             self.input_zone.set_hot(False)
+            from desktop.settings.config import remember_open_dir
+
+            remember_open_dir(paths[0])
             self.input_zone.offer(paths)
         return True
 

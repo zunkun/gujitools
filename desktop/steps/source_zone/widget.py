@@ -38,9 +38,9 @@ from desktop.steps.source_zone.qt import (
     Qt,
     Signal,
 )
+from desktop.settings.config import open_dir, remember_open_dir
 from desktop.ui import theme as T
 from desktop.ui.icons import PDF_FILE
-from desktop.utils.files import default_open_dir
 
 
 class _SourceZoneBase(QWidget):
@@ -276,9 +276,9 @@ class _SourceZoneBase(QWidget):
     def _pick(self, from_files: bool) -> None:
         """真正弹选择对话框（异常由 :meth:`_open_dialog` 兜）。"""
         # ⚠️ 起始目录**不能传空串**：QFileDialog 空串会回退到进程工作目录
-        #    （打包后就是程序所在目录 / 可能只读），入口很别扭。走项目既有约定
-        #    `desktop.utils.files.default_open_dir()`（文档目录起步）。
-        start = str(default_open_dir())
+        #    （打包后就是程序所在目录 / 可能只读），入口很别扭。走
+        #    `desktop.settings.config.open_dir()`（上次选过的目录，否则文档目录）。
+        start = str(open_dir())
         if from_files:
             if self.spec.allow_multi:
                 paths, _ = QFileDialog.getOpenFileNames(
@@ -294,6 +294,8 @@ class _SourceZoneBase(QWidget):
                 self.window(), "选择文件夹", start
             )
             paths = [directory] if directory else []
+        if paths:
+            remember_open_dir(paths[0])
         self.offer(paths)
 
     # ------------------------------------------------------------------ 绘制

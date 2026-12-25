@@ -23,7 +23,7 @@ from pathlib import Path
 from qfluentwidgets import ConfigItem, QConfig, qconfig
 from qfluentwidgets.common.config import BoolValidator
 
-from desktop.utils.files import guji_data_dir
+from desktop.utils.files import default_open_dir, guji_data_dir
 
 #: 配置文件名（落在数据根目录下，见模块 docstring）。
 CONFIG_FILENAME = "config.json"
@@ -63,6 +63,9 @@ class AppConfig(QConfig):
     advancedRembg = ConfigItem(
         "Feature", "AdvancedRembg", False, BoolValidator()
     )
+    #: 文件选择框上次打开的目录（空 = 尚未记过，回落 ``~/Documents``）。
+    #: 用户 2026-12-21：导入 PDF/DjVu 后记住文件所在目录，下次默认从那里起。
+    lastOpenDir = ConfigItem("Paths", "LastOpenDir", "")
 
 
 #: 已载入的配置实例（见 :func:`app_config`）。
@@ -114,6 +117,41 @@ def advanced_rembg() -> bool:
     return bool(app_config().advancedRembg.value)
 
 
+def open_dir() -> Path:
+    """文件选择框的起始目录：上次选过的目录优先，否则 ``~/Documents``。
+
+    记忆值失效（目录被删/移动硬盘没插）时静默回落到
+    :func:`desktop.utils.files.default_open_dir`，不抛异常。
+    """
+    saved = str(app_config().lastOpenDir.value or "").strip()
+    if saved:
+        folder = Path(saved).expanduser()
+        try:
+            if folder.is_dir():
+                return folder
+        except OSError:
+            pass
+    return default_open_dir()
+
+
+def remember_open_dir(path: str | Path) -> None:
+    """记住用户刚用过的目录（文件取其所在目录，目录取自身）。
+
+    下次文件对话框从 :func:`open_dir` 起步。目录不存在/路径为空时不动配置。
+    """
+    raw = str(path or "").strip()
+    if not raw:
+        return
+    candidate = Path(raw).expanduser()
+    try:
+        folder = candidate if candidate.is_dir() else candidate.parent
+        if not folder.is_dir():
+            return
+    except OSError:
+        return
+    qconfig.set(app_config().lastOpenDir, str(folder))
+
+
 __all__ = [
     "AppConfig",
     "CONFIG_FILENAME",
@@ -122,6 +160,8 @@ __all__ = [
     "auto_update_app",
     "auto_update_data",
     "config_path",
+    "open_dir",
+    "remember_open_dir",
     "show_history",
     "yolo_annotation",
 ]

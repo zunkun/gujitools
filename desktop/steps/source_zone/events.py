@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from desktop.settings.config import remember_open_dir
 from desktop.steps.source_zone.qt import Qt
 from desktop.steps.source_zone.widget import _SourceZoneBase
 
@@ -75,6 +76,8 @@ class SourceZone(_SourceZoneBase):
             event.ignore()
             return
         event.acceptProposedAction()
+        # 拖进来的文件也算一次导入：记住它所在目录，下次选择框从这里起步。
+        remember_open_dir(paths[0])
         self.offer(paths)
 
     def enterEvent(self, event) -> None:  # noqa: N802 - Qt 命名

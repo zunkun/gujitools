@@ -4,7 +4,7 @@
 
 桌面端：GUI 主进程、worker 子进程、存储、界面系统
 
-覆盖 383 个模块、330 个公开类、1691 个公开函数/方法（生成于 2026-12-21）。
+覆盖 383 个模块、330 个公开类、1693 个公开函数/方法（生成于 2026-12-21）。
 
 > 生成命令：`python tools/gen_api_docs.py`。签名与说明均直接取自源码，表格中标注 _—_ 表示该符号尚未编写 docstring。
 
@@ -266,7 +266,7 @@
 | [`desktop.services.stale_chain`](#desktopservicesstale_chain) | 0 | 5 |
 | [`desktop.services.submit_state`](#desktopservicessubmit_state) | 0 | 1 |
 | [`desktop.services.yolo_prewarm`](#desktopservicesyolo_prewarm) | 0 | 4 |
-| [`desktop.settings.config`](#desktopsettingsconfig) | 1 | 7 |
+| [`desktop.settings.config`](#desktopsettingsconfig) | 1 | 9 |
 | [`desktop.settings.location`](#desktopsettingslocation) | 2 | 8 |
 | [`desktop.settings.page`](#desktopsettingspage) | 1 | 2 |
 | [`desktop.shell.constants`](#desktopshellconstants) | 0 | 0 |
@@ -13169,6 +13169,8 @@ done/total 为 0、completed 为 False）。执行过哪怕失败/中断都算�
 | `yolo_annotation() -> bool` | 是否启用 YOLO 标注（「导出YOLO标注」按钮的显示条件之一）。 |
 | `show_history() -> bool` | 各步骤右栏是否显示「执行记录」（默认**不显示**，用户 2026-11-16）。 |
 | `advanced_rembg() -> bool` | 是否启用「高级去底色」（默认关：不显示预处理/后处理）。 |
+| `open_dir() -> Path` | 文件选择框的起始目录：上次选过的目录优先，否则 ``~/Documents``。 |
+| `remember_open_dir(path: str \| Path) -> None` | 记住用户刚用过的目录（文件取其所在目录，目录取自身）。 |
 
 #### `app_config() -> AppConfig`
 
@@ -13176,6 +13178,19 @@ done/total 为 0、completed 为 False）。执行过哪怕失败/中断都算�
 
 ⚠️ 不能写成"模块导入时载入"：本模块会被**未建窗口**的路径碰到（自测、
 将来可能的批处理入口），导入期读写文件是不该有的副作用。
+
+#### `open_dir() -> Path`
+
+文件选择框的起始目录：上次选过的目录优先，否则 ``~/Documents``。
+
+记忆值失效（目录被删/移动硬盘没插）时静默回落到
+:func:`desktop.utils.files.default_open_dir`，不抛异常。
+
+#### `remember_open_dir(path: str | Path) -> None`
+
+记住用户刚用过的目录（文件取其所在目录，目录取自身）。
+
+下次文件对话框从 :func:`open_dir` 起步。目录不存在/路径为空时不动配置。
 
 ---
 
