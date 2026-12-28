@@ -18,7 +18,6 @@ from __future__ import annotations
 
 from PySide6.QtCore import QSize, Signal
 from PySide6.QtWidgets import QWidget
-from desktop.components.page_nav import PageNav
 from desktop.components.viewers.image_view import ImageView
 from desktop.components.viewers.image_zoom_dialog import ZoomPopupMixin, ZoomTarget
 from desktop.components.viewers.thumb_strip import ThumbStrip
@@ -62,7 +61,6 @@ class ImageViewerHost(QWidget, ThumbsMixin, ZoomPopupMixin):
     info_label: CaptionLabel
     insert_folder_requested: Signal
     insert_requested: Signal
-    page_nav: PageNav
     selection_changed: Signal
     show_boxes: Any
     strip: ThumbStrip

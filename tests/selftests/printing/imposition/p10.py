@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""7. 面板动作：复位 / 删除 / 「上一页/下一页」：翻页在中间编辑区底部右侧（用户 2026-09-30） / 7b. 拖动排序与「✕」释放图片 / 7b-2. 「删除选中图片」+ 单图页「新增图片」"""
+"""7. 面板动作：复位 / 删除 / 翻页（翻页按钮已去除，键盘方向键与 navigate 保留） / 7b. 拖动排序与「✕」释放图片 / 7b-2. 「删除选中图片」+ 单图页「新增图片」"""
 
 from typing import Any
 
@@ -38,26 +38,22 @@ def run(st: Any) -> None:
     nav_seen: list[int] = []
     st.page.imposition_view.page_selected.connect(nav_seen.append)
     ok(
-        "第一页：「上一页」禁用、「下一页」可用",
-        not st.page.imposition_view.prev_button.isEnabled()
-        and st.page.imposition_view.next_button.isEnabled(),
+        "拼版页：不再显示「上一页 / 下一页」按钮",
+        not hasattr(st.page.imposition_view, "prev_button")
+        and not hasattr(st.page.imposition_view, "next_button")
+        and not hasattr(st.page.imposition_view, "page_nav"),
     )
-    st.page.imposition_view.next_button.click()
+    st.page.imposition_view.navigate(True)
     st.page._imposition_timer.stop()
     ok(
-        "「下一页」切到第二页（与左列点选同一条路径）",
+        "navigate(True) 切到第二页（与左列点选同一条路径）",
         st.page.imposition_view.current_index() == 1 and nav_seen == [1],
         f"current={st.page.imposition_view.current_index()} nav={nav_seen}",
     )
-    ok(
-        "末页：「下一页」禁用、「上一页」可用",
-        not st.page.imposition_view.next_button.isEnabled()
-        and st.page.imposition_view.prev_button.isEnabled(),
-    )
-    st.page.imposition_view.prev_button.click()
+    st.page.imposition_view.navigate(False)
     st.page._imposition_timer.stop()
     ok(
-        "「上一页」切回第一页",
+        "navigate(False) 切回第一页",
         st.page.imposition_view.current_index() == 0 and nav_seen == [1, 0],
         f"current={st.page.imposition_view.current_index()} nav={nav_seen}",
     )

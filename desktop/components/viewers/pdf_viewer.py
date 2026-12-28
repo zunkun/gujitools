@@ -9,10 +9,8 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QImage
-from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QWidget
 
-from desktop.components.page_nav import PageNav, bind_strip_navigation
-from desktop.ui import theme as T
 from desktop.workers import PreviewWorker, WorkerHost, connect_queued
 from desktop.components.viewers.image_view import ImageView
 from desktop.components.viewers.image_zoom_dialog import (
@@ -99,22 +97,8 @@ class PdfViewerWidget(QWidget, WorkerHost, ZoomPopupMixin):
         # 滚动 → 停手后补**当前可见窗口**的缩略图（不再整本预渲染）
         self.strip.verticalScrollBar().valueChanged.connect(self._on_thumb_scroll)
         layout.addWidget(self.strip)
-        right = QVBoxLayout()
-        right.setContentsMargins(0, 0, 0, 0)
-        right.setSpacing(T.SPACE_SM)
         self.view = ImageView(placeholder, zoomable=True)
-        right.addWidget(self.view, 1)
-        # 右下角「上一页 / 下一页」：与图片拼版同一个 PageNav 组件
-        nav_row = QHBoxLayout()
-        nav_row.setContentsMargins(0, 0, 0, 0)
-        nav_row.addStretch(1)
-        self.page_nav = PageNav()
-        nav_row.addWidget(self.page_nav)
-        right.addLayout(nav_row)
-        layout.addLayout(right, 1)
-        bind_strip_navigation(
-            self.page_nav, self.strip, lambda: self._thumb_total
-        )
+        layout.addWidget(self.view, 1)
         # 双击大图 → 图片预览弹窗（只读查看）
         self._init_zoom_popup(self.view)
 
@@ -293,13 +277,7 @@ class PdfViewerWidget(QWidget, WorkerHost, ZoomPopupMixin):
             self.strip.add_page_item(page_label(page), str(page))
         self.page_count_changed.emit(page_count)
         if page_count > 0:
-            # 真正选中第 1 页（currentRow 0），翻页按钮的启用态与方向键/
-            # 缩略图条当前行才一致；直接 setCurrentRow 会经 current_path_changed
-            # 走一次 _select_page，不重复触发（ExtractPreviewWidget 同一条链）
-            if self.strip.currentRow() == 0:
-                self._select_page(0, "0")
-            else:
-                self.strip.setCurrentRow(0)
+            self._select_page(0, "0")
 
     def _thumb_ready(self, index: int, image) -> None:
         if self._thumb_worker_is_stale():

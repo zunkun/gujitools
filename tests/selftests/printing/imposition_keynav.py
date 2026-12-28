@@ -11,7 +11,7 @@
    （`event.isAccepted()` 为假 → 交上层，详情页的 ←/→ 切步骤还能用）；
 3. **快捷键**：注册 4 个 ``QShortcut``，作用域必须是**子树级**
    （``WidgetWithChildrenShortcut``）——窗口级会把别处输入框的方向键一起吞掉；
-4. **同一路径**：键盘 / 翻页按钮 / ``navigate()`` 都走 ``_step_page``
+4. **同一路径**：键盘 / ``navigate()`` 都走 ``_step_page``
    （切页 + 发 ``page_selected``），翻页前先 ``flush_pending``；
 5. **能收到按键**：视图与画布都是 ``ClickFocus``（点了画布按键才进得来）。
 
@@ -222,7 +222,7 @@ def _check_shortcuts(ctx, ok) -> None:
             assert shortcut is not None, f"缺少 {key} 的快捷键"
             shortcut.activated.emit()
             ok(
-                f"拼版页键盘：快捷键 {shortcut.key().toString()} 与点翻页按钮同路径",
+                f"拼版页键盘：快捷键 {shortcut.key().toString()} 与方向键同路径",
                 view.current_index() == want and seen[-1] == want,
                 f"current={view.current_index()} seen={seen}",
             )
@@ -254,11 +254,12 @@ def _check_shortcuts(ctx, ok) -> None:
             and "上一页" not in view.hint.text(),
             view.hint.text()[:60],
         )
+        # 翻页按钮已去除（用户 2026-12-28「去除所有步骤，右下角上一页下一页组件」）
         ok(
-            "拼版页键盘：翻页按钮的悬停提示带上键位",
-            "← / ↑" in view.prev_button.toolTip()
-            and "→ / ↓" in view.next_button.toolTip(),
-            f"{view.prev_button.toolTip()} / {view.next_button.toolTip()}",
+            "拼版页：不再显示「上一页 / 下一页」按钮",
+            not hasattr(view, "prev_button")
+            and not hasattr(view, "next_button")
+            and not hasattr(view, "page_nav"),
         )
     finally:
         view.deleteLater()

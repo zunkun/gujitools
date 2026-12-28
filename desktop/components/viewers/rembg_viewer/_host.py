@@ -19,7 +19,6 @@ from __future__ import annotations
 from PySide6.QtCore import Signal
 from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QWidget
-from desktop.components.page_nav import PageNav
 from desktop.components.viewers.image_view import ImageView
 from desktop.components.viewers.image_zoom_dialog import ZoomPopupMixin, ZoomTarget
 from desktop.components.viewers.thumb_strip import ThumbStrip
@@ -58,7 +57,6 @@ class RembgViewerHost(QWidget, ThumbsMixin, ZoomPopupMixin):
     _thumb_provider: Any
     current_changed: Signal
     image_saved: Signal
-    page_nav: PageNav
     strip: ThumbStrip
     toggle: SegmentedToggle
     toggle_caption: CaptionLabel

@@ -24,7 +24,6 @@ from desktop.ui.widgets import SegmentedToggle
 from desktop.ui.wrap_row import WrapRowLayout
 from utils.page_layout import normalize_page_rotation
 from desktop.workers import PreviewWorker, connect_queued
-from desktop.components.page_nav import PageNav, bind_strip_navigation
 from desktop.components.viewers.image_view import ImageView
 from desktop.components.viewers.image_zoom_dialog import ZoomPopupMixin, ZoomTarget
 from desktop.components.viewers.print_layout_canvas import PrintLayoutCanvas
@@ -186,18 +185,8 @@ class PrintPreviewWidget(
         right.addWidget(self.view, 1)
         # 双击大图 → 图片预览弹窗（打印效果按目标边长**重新排版**，见 _zoom_target）
         self._init_zoom_popup(self.view)
-        # 右下角「上一页 / 下一页」：与图片拼版同一个 PageNav 组件
-        nav_row = QHBoxLayout()
-        nav_row.setContentsMargins(0, 0, 0, 0)
-        nav_row.addStretch(1)
-        self.page_nav = PageNav()
-        nav_row.addWidget(self.page_nav)
-        right.addLayout(nav_row)
         body.addLayout(right, 1)
         layout.addLayout(body, 1)
-        bind_strip_navigation(
-            self.page_nav, self.strip, lambda: len(self._entries_cache)
-        )
 
         self.empty_label = QLabel(empty_hint)
         self.empty_label.setWordWrap(True)

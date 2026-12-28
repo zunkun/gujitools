@@ -17,7 +17,6 @@ from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
 from qfluentwidgets import CaptionLabel, FluentIcon as FIF, ToolButton
 from desktop.ui.widgets import mark_input_entry
 from desktop.workers import PreviewWorker
-from desktop.components.page_nav import PageNav, bind_strip_navigation
 from desktop.components.viewers.image_view import ImageView
 from desktop.components.viewers.hint_banner import HintBanner
 from desktop.components.viewers.image_zoom_dialog import ZoomPopupMixin, ZoomTarget
@@ -169,24 +168,7 @@ class ImageViewerWidget(
         right.addWidget(self.view, 1)
         self.info_label = CaptionLabel("")
         right.addWidget(self.info_label)
-        # 右下角「上一页 / 下一页」：与图片拼版同一个 PageNav 组件
-        nav_row = QHBoxLayout()
-        nav_row.setContentsMargins(0, 0, 0, 0)
-        nav_row.addStretch(1)
-        self.page_nav = PageNav()
-        nav_row.addWidget(self.page_nav)
-        right.addLayout(nav_row)
         layout.addLayout(right, 1)
-
-        def page_nav_total() -> int:
-            if self._page_source is not None:
-                # PDF 页模式：占位条目（当前行 -1）不算真实页
-                return (
-                    self.strip.count() if self.strip.currentRow() >= 0 else 0
-                )
-            return len(self._paths)
-
-        bind_strip_navigation(self.page_nav, self.strip, page_nav_total)
         self.show_boxes = show_boxes
         self.view.set_boxes_editable(show_boxes)
         self.view.boxes_edited.connect(self._boxes_edited)

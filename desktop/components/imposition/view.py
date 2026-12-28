@@ -35,7 +35,6 @@ from desktop.components.imposition.canvas import (
     ImpositionCanvas,
 )
 from desktop.components.imposition.page_list import ImpositionPageList
-from desktop.components.page_nav import PageNav
 from desktop.services.imposition import page_label, page_source_stems
 from desktop.ui import theme as T
 from desktop.ui.widgets import apply_to
@@ -234,7 +233,7 @@ class ImpositionViewWidget(QWidget):
         self.page_list.viewport_changed.connect(self.viewport_changed)
         row.addWidget(self.page_list)
 
-        # ---- 模块二：操作画布（底部一行：左侧提示语 + 右侧翻页按钮）----
+        # ---- 模块二：操作画布（底部一行：提示语）----
         right = QVBoxLayout()
         right.setContentsMargins(0, 0, 0, 0)
         right.setSpacing(T.SPACE_SM)
@@ -271,15 +270,6 @@ class ImpositionViewWidget(QWidget):
         hints.addWidget(self.hint_main)
         hints.addWidget(self.hint)
         bottom.addLayout(hints, 1)
-        # 翻页（用户 2026-09-30：页码切换不放右侧面板，放中间编辑区底部右侧；
-        # 页序调整在左列拖动，这里只负责「看哪一页」）
-        # 2026-12-28：与各步骤预览共用同一颗 ``PageNav`` 组件（「上一页 / 下一页」）
-        self.page_nav = PageNav(noun="拼版")
-        # 兼容旧名字/旧自测：按钮仍在视图上可直达
-        self.prev_button = self.page_nav.prev_button
-        self.next_button = self.page_nav.next_button
-        self.page_nav.step_requested.connect(self._step_page)
-        bottom.addWidget(self.page_nav)
         right.addLayout(bottom)
         row.addLayout(right, 1)
 
@@ -506,8 +496,8 @@ class ImpositionViewWidget(QWidget):
         self.items_changed.emit(self._current, list(items))
 
     def _update_hint(self) -> None:
-        # 翻页按钮跟着当前页走：首页没有「上一页」，末页没有「下一页」
-        self.page_nav.set_state(self._current, len(self._pages))
+        # 翻页按钮已去除（所有步骤右下角不再显示「上一页 / 下一页」）
+        # 键盘方向键翻页（←/↑/→/↓）与 navigate() 保留
         # 空态引导层：**只看"有没有页"**（独立页首轮自动拼版传 current=-1，
         # 页已存在却还没选中——那一刻引导层也必须收起，否则红框悬在满列
         # 页条目上撒谎）。显隐驱动只有这一处。
