@@ -16,14 +16,20 @@ from utils.box_geometry import half_sides
 from .edit import EditMixin
 from .render import RenderMixin
 from .styles import is_half_page
+from .zoom import ZoomMixin
 
 
 class ImageView(
     RenderMixin,
     EditMixin,
+    ZoomMixin,
     QLabel,
 ):
-    """大图查看：随控件尺寸实时缩放，支持在图片坐标系叠加切割框。"""
+    """大图查看：随控件尺寸实时缩放，支持在图片坐标系叠加切割框。
+
+    ``zoomable=True`` 时提供预览缩放/平移（滚轮缩放、右上角操作条、放大后
+    左键拖动平移）；检测版框（框可编辑）画布不启用。
+    """
 
     boxes_edited = Signal(list)  # 移动/缩放/删除/新增后：全部框（图片像素坐标）
     #: 双击大图（宿主据此打开图片预览弹窗；只读查看，不改任何数据）
@@ -46,8 +52,13 @@ class ImageView(
     #: 3000px 竖页约 37 MB（RGB32），是渲染耗时与内存的折中。
     MAX_PREVIEW_EDGE = 3000
 
-    def __init__(self, placeholder: str = "无预览", parent=None):
-        """初始化画布与框编辑状态；placeholder 为空图时的占位文案。"""
+    def __init__(self, placeholder: str = "无预览", parent=None, *,
+                 zoomable: bool = False):
+        """初始化画布与框编辑状态；placeholder 为空图时的占位文案。
+
+        ``zoomable``：是否启用预览缩放/平移（默认关；检测版框等可编辑画布
+        保持原样不启用）。
+        """
         super().__init__(parent)
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.setMinimumSize(320, 300)
@@ -102,6 +113,7 @@ class ImageView(
         #: 是否在图片边缘画一圈虚线。去底色成品是透明底，在白底画布上边界
         #: 完全看不出来（用户 2026-10-23）——去底色页把它打开。
         self._edge_dashed = False
+        self._init_zoom(zoomable)
 
 
     @property
@@ -245,7 +257,9 @@ class ImageView(
         self._mode = None
         self._drag_index = None
         self._ghost_box = None
+        self._reset_zoom_view()
         self._rerender()
+        self._sync_zoom_ui()
 
 
     def set_boxes(self, boxes: list, image_size: QSize, full: bool = False,
@@ -288,7 +302,9 @@ class ImageView(
         self._select(None)
         self._mode = None
         self._drag_index = None
+        self._reset_zoom_view()
         self.setText(text)
+        self._sync_zoom_ui()
 
 
     # ------------------------------------------------------------------ API

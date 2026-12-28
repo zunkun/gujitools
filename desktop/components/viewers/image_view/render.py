@@ -6,11 +6,12 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QLineF, QRectF, QSize, Qt
-from PySide6.QtGui import QColor, QPainter, QPen
+from PySide6.QtGui import QColor, QPainter, QPen, QPixmap
 from .styles import (
     BOX_COLORS, BOX_NAMES, EDGE_DASH_COLOR, REFERENCE_COLOR, SHARED_EDGE_COLOR,
     box_styles,
 )
+from .zoom import MIN_ZOOM
 from typing import TYPE_CHECKING
 
 
@@ -54,8 +55,8 @@ class RenderMixin(ImageViewHost):
             max(1, round(self.height() * 0.96 * dpr)),
         )
         # ---- 底图缓存（审计 D3）：SmoothTransformation 对 3000px 源图是
-        # ~37MB/帧的重采样，而拖框时 mouseMoveEvent 逐帧调这里。键 = (源图版本,
-        # 目标尺寸, dpr)，三者拖框期间都不变 → 直接复用，只做一次廉价 copy
+        # ~37MB/帧的重采样，而拖框 / 平移时 mouseMoveEvent 逐帧调这里。键 =
+        # (源图版本, 目标尺寸, dpr)，三者拖框期间都不变 → 只做一次廉价 copy
         # 再画叠加层。窗口缩放/换图/换屏时键变 → 才真正重采样一次。
         key = (self._pixmap_version, target, dpr)
         if key != self._scaled_key or self._scaled_base is None:
@@ -64,52 +65,121 @@ class RenderMixin(ImageViewHost):
             )
             self._scaled_base.setDevicePixelRatio(dpr)
             self._scaled_key = key
-        # copy() 是纯内存拷贝（毫秒级）；直接在缓存底图上画会把叠加层烙进缓存
+        # 适应窗口的显示尺寸与换算基准（底图逻辑尺寸 / 图片原始像素尺寸）：
+        # 缩放锚点换算与平移钳制都按这一组基准算，不随当前是否放大而漂移。
+        pix = self._pixmap
+        ref_w = self._image_size.width() if self._image_size else pix.width()
+        ref_h = self._image_size.height() if self._image_size else pix.height()
+        base_w = self._scaled_base.width() / dpr
+        base_h = self._scaled_base.height() / dpr
+        self._fit_disp_w = base_w
+        self._fit_disp_h = base_h
+        self._fit_scale_x = base_w / ref_w if ref_w else 1.0
+        self._fit_scale_y = base_h / ref_h if ref_h else 1.0
+        zoomed = bool(
+            self._zoomable
+            and (
+                self._zoom > MIN_ZOOM + 1e-6
+                or abs(self._pan_x) > 1e-6
+                or abs(self._pan_y) > 1e-6
+            )
+        )
+        if zoomed:
+            self._rerender_zoomed(dpr)
+            return
+        # ---- 适应窗口（常规查看）：保持原来的整图缩放路径，像素级不变 ----
         scaled = self._scaled_base.copy()
         # 先刷新映射，再绘制：框/参考框/橡皮筋都使用本次渲染的缩放比
         self._update_mapping(scaled)
+        self._draw_origin_x = 0.0
+        self._draw_origin_y = 0.0
+        self._overlay_w = scaled.width() / dpr
+        self._overlay_h = scaled.height() / dpr
         painter = QPainter(scaled)
+        self._draw_overlays(painter)
+        painter.end()
+        self.setPixmap(scaled)
+
+    def _rerender_zoomed(self, dpr: float) -> None:
+        """放大/平移状态：只把可见部分合成到**视口大小**的位图。
+
+        ⚠️ 不能按放大后的整图造一张 QPixmap（4 倍即 88MB+）；这里按视口物理
+        像素开画布，用 ``drawPixmap(目标矩形, 源图, 源矩形)`` 只画当前看得到
+        的那一块，映射一律走控件逻辑坐标。适应状态不走这条路径，见
+        :meth:`_rerender` 的说明。
+        """
+        pix = self._pixmap
+        assert pix is not None  # _rerender 已挡住 _pixmap 为空的情况
+        self._clamp_pan()
+        disp_w = self._fit_disp_w * self._zoom
+        disp_h = self._fit_disp_h * self._zoom
+        off_x = (self.width() - disp_w) / 2.0 + self._pan_x
+        off_y = (self.height() - disp_h) / 2.0 + self._pan_y
+        self._scale_x = self._fit_scale_x * self._zoom
+        self._scale_y = self._fit_scale_y * self._zoom
+        self._offset_x = off_x
+        self._offset_y = off_y
+        self._draw_origin_x = off_x
+        self._draw_origin_y = off_y
+        self._overlay_w = disp_w
+        self._overlay_h = disp_h
+        canvas = QPixmap(
+            max(1, round(self.width() * dpr)),
+            max(1, round(self.height() * dpr)),
+        )
+        canvas.setDevicePixelRatio(dpr)
+        canvas.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(canvas)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+        painter.drawPixmap(
+            QRectF(off_x, off_y, disp_w, disp_h), pix, QRectF(pix.rect())
+        )
+        self._draw_overlays(painter)
+        painter.end()
+        self.setPixmap(canvas)
+
+    def _draw_overlays(self, painter: QPainter) -> None:
+        """画全部叠加层（参考框 / 框 / 橡皮筋 / 图片边缘虚线）；两套路径共用。"""
         if self._reference_boxes:
             self._draw_reference_boxes(painter)
         if self._boxes and self._image_size:
             self._draw_boxes(painter)
         ghost = getattr(self, "_ghost_box", None)
         if ghost:
+            ox, oy = self._draw_origin_x, self._draw_origin_y
             painter.setPen(QPen(QColor("#8b949e"), 1, Qt.PenStyle.DashLine))
             painter.drawRect(
-                round(ghost[0] * self._scale_x), round(ghost[1] * self._scale_y),
+                round(ghost[0] * self._scale_x + ox), round(ghost[1] * self._scale_y + oy),
                 round((ghost[2] - ghost[0]) * self._scale_x),
                 round((ghost[3] - ghost[1]) * self._scale_y),
             )
         if self._edge_dashed:
-            self._draw_edge(painter, scaled)
-        painter.end()
-        self.setPixmap(scaled)
+            self._draw_edge(painter)
 
-
-    def _draw_edge(self, painter: QPainter, scaled) -> None:
+    def _draw_edge(self, painter: QPainter) -> None:
         """图片边缘勾一圈**虚线**（去底色页：透明底成品要能看出边界）。
 
         用户 2026-10-23：「去底色页面，图片边缘要画虚线」——白底转透明后，
         页面与画布底色几乎一样，不勾边就像图片缺了一块。
 
-        ⚠️ 画在缩放 pixmap 的**内缘**：painter 坐标是逻辑像素（pixmap 带
-        dpr，见 :meth:`_rerender`），所以显示尺寸要 ``width / dpr``；线宽走
-        :meth:`_pen_width` 取整到设备像素，并留出半条线宽，否则上下/左右
-        各有一半被裁到 pixmap 外（高 DPI 下看起来像「只画了两条边」）。
+        ⚠️ 画在图片显示区域的**内缘**（原点取当前叠加层原点、尺寸取当前显示
+        尺寸）：painter 坐标是逻辑像素（pixmap 带 dpr，见 :meth:`_rerender`），
+        线宽走 :meth:`_pen_width` 取整到设备像素，并留出半条线宽，否则上下/
+        左右各有一半被裁到图外（高 DPI 下看起来像「只画了两条边」）。
         """
+        disp_w, disp_h = self._overlay_w, self._overlay_h
+        if disp_w <= 0.0 or disp_h <= 0.0:
+            return
+        ox, oy = self._draw_origin_x, self._draw_origin_y
         pen = QPen(
             EDGE_DASH_COLOR, self._pen_width(1), Qt.PenStyle.DashLine
         )
         painter.setPen(pen)
         painter.setBrush(Qt.BrushStyle.NoBrush)
-        dpr = scaled.devicePixelRatio() or 1.0
         stroke = max(1.0, self._pen_width(1))
-        disp_w = scaled.width() / dpr
-        disp_h = scaled.height() / dpr
         inset = stroke / 2.0
         painter.drawRect(QRectF(
-            inset, inset,
+            ox + inset, oy + inset,
             max(1.0, disp_w - stroke), max(1.0, disp_h - stroke),
         ))
 
@@ -134,17 +204,18 @@ class RenderMixin(ImageViewHost):
         """
         pen = QPen(REFERENCE_COLOR, self._pen_width(2), Qt.PenStyle.DashLine)
         painter.setPen(pen)
+        ox, oy = self._draw_origin_x, self._draw_origin_y
         for box in self._reference_boxes:
             x1, y1, x2, y2 = box
             painter.drawRect(
-                round(x1 * self._scale_x), round(y1 * self._scale_y),
+                round(x1 * self._scale_x + ox), round(y1 * self._scale_y + oy),
                 round((x2 - x1) * self._scale_x), round((y2 - y1) * self._scale_y),
             )
         if self._reference_boxes:
             painter.setPen(QPen(REFERENCE_COLOR))
             painter.drawText(
-                round(self._reference_boxes[0][0] * self._scale_x) + 4,
-                max(14, round(self._reference_boxes[0][3] * self._scale_y) - 4),
+                round(self._reference_boxes[0][0] * self._scale_x + ox) + 4,
+                max(oy + 14, round(self._reference_boxes[0][3] * self._scale_y + oy) - 4),
                 "最终裁剪框",
             )
 
@@ -176,9 +247,10 @@ class RenderMixin(ImageViewHost):
         sx, sy = self._scale_x, self._scale_y
         disp_w = (size[0] * sx) if size else 0.0
         disp_h = (size[1] * sy) if size else 0.0
+        ox, oy = self._draw_origin_x, self._draw_origin_y
 
         def _edges(box) -> tuple[float, float, float, float]:
-            """图片坐标 → 屏幕坐标（往里收半个线宽，见上面的第 2 条）。"""
+            """图片坐标 → 叠加层局部坐标（往里收半个线宽，见上面的第 2 条）。"""
             x1, y1, x2, y2 = box
             half = self._pen_width(2) / 2.0
             left = max(half, x1 * sx)
@@ -206,18 +278,18 @@ class RenderMixin(ImageViewHost):
             # 否则高分屏下四边会粗细不均（见 _pen_width）
             stroke = self._pen_width(3 if selected else 2)
             painter.setPen(QPen(color, stroke))
-            painter.drawLine(QLineF(left, top, right, top))       # 上
-            painter.drawLine(QLineF(left, bottom, right, bottom))  # 下
+            painter.drawLine(QLineF(left + ox, top + oy, right + ox, top + oy))       # 上
+            painter.drawLine(QLineF(left + ox, bottom + oy, right + ox, bottom + oy))  # 下
             for x in (left, right):
                 if round(x) in shared_xs:
                     # 共用竖线：交给下面的灰线统一画一次；同一条重复画会互相盖
                     shared_drawn.add(round(x))
                     continue
-                painter.drawLine(QLineF(x, top, x, bottom))
+                painter.drawLine(QLineF(x + ox, top + oy, x + ox, bottom + oy))
             name = names[index] if index < len(names) else BOX_NAMES[0]
             painter.drawText(
-                round(box[0] * self._scale_x) + 4,
-                max(14, round(box[1] * self._scale_y) - 4),
+                round(box[0] * self._scale_x + ox) + 4,
+                max(oy + 14, round(box[1] * self._scale_y + oy) - 4),
                 f"{name} ({box[0]},{box[1]},{box[2]},{box[3]})"
                 + (" ｜ 已选中，Delete 删除" if selected else ""),
             )
@@ -227,19 +299,22 @@ class RenderMixin(ImageViewHost):
             for x in sorted(shared_drawn):
                 top = min(r[1] for r in rects)
                 bottom = max(r[3] for r in rects)
-                painter.drawLine(QLineF(x, top, x, bottom))
+                painter.drawLine(QLineF(x + ox, top + oy, x + ox, bottom + oy))
         # 选中框的四角缩放手柄
         if self._selected is not None and self._selected < len(self._boxes):
             painter.setPen(QPen(QColor("#ffffff")))
             painter.setBrush(QColor(0, 0, 0, 160))
             for _corner, cx, cy, r in self._handle_rects(self._boxes[self._selected]):
-                painter.drawRect(round(cx - r), round(cy - r), round(2 * r), round(2 * r))
+                painter.drawRect(
+                    round(cx - r + ox), round(cy - r + oy), round(2 * r), round(2 * r)
+                )
             painter.setBrush(Qt.BrushStyle.NoBrush)
 
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
         self._rerender()
+        self._position_zoom_bar()
 
 
     def event(self, event) -> bool:  # noqa: N802
@@ -251,4 +326,5 @@ class RenderMixin(ImageViewHost):
         """
         if event.type() == QEvent.Type.DevicePixelRatioChange and self._pixmap:
             self._rerender()
+            self._position_zoom_bar()
         return super().event(event)

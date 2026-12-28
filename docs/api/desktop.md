@@ -4,7 +4,7 @@
 
 桌面端：GUI 主进程、worker 子进程、存储、界面系统
 
-覆盖 384 个模块、331 个公开类、1706 个公开函数/方法（生成于 2026-12-25）。
+覆盖 385 个模块、333 个公开类、1714 个公开函数/方法（生成于 2026-12-28）。
 
 > 生成命令：`python tools/gen_api_docs.py`。签名与说明均直接取自源码，表格中标注 _—_ 表示该符号尚未编写 docstring。
 
@@ -115,6 +115,7 @@
 | [`desktop.components.viewers.image_view.edit`](#desktopcomponentsviewersimage_viewedit) | 1 | 6 |
 | [`desktop.components.viewers.image_view.render`](#desktopcomponentsviewersimage_viewrender) | 1 | 2 |
 | [`desktop.components.viewers.image_view.styles`](#desktopcomponentsviewersimage_viewstyles) | 0 | 3 |
+| [`desktop.components.viewers.image_view.zoom`](#desktopcomponentsviewersimage_viewzoom) | 2 | 8 |
 | [`desktop.components.viewers.image_viewer.boxes`](#desktopcomponentsviewersimage_viewerboxes) | 1 | 10 |
 | [`desktop.components.viewers.image_viewer.core`](#desktopcomponentsviewersimage_viewercore) | 1 | 7 |
 | [`desktop.components.viewers.image_viewer.display`](#desktopcomponentsviewersimage_viewerdisplay) | 1 | 5 |
@@ -6083,15 +6084,18 @@ family，保证"所见即所得"。
 ``__init__``、装图/取图、选中与框数据访问；绘制在 ``render``，编辑交互在
 ``edit``（Mixin）。方法体逐字未改。
 
-### `class ImageView(RenderMixin, EditMixin, QLabel)`
+### `class ImageView(RenderMixin, EditMixin, ZoomMixin, QLabel)`
 
 大图查看：随控件尺寸实时缩放，支持在图片坐标系叠加切割框。
+
+``zoomable=True`` 时提供预览缩放/平移（滚轮缩放、右上角操作条、放大后
+左键拖动平移）；检测版框（框可编辑）画布不启用。
 
 #### 方法
 
 | 方法 | 说明 |
 | --- | --- |
-| `__init__(placeholder: str='无预览', parent=None)` | 初始化画布与框编辑状态；placeholder 为空图时的占位文案。 |
+| `__init__(placeholder: str='无预览', parent=None, *, zoomable: bool=False)` | 初始化画布与框编辑状态；placeholder 为空图时的占位文案。 |
 | `has_image() -> bool` | 当前是否已装入图片。 |
 | `full_mode() -> bool` | 本页是否为整幅(fullcontent)——整幅页只有「整幅」一种框类型。 |
 | `max_boxes() -> int` | 本页允许的框数上限：整幅 1 个；半幅左右各一，共 2 个。 |
@@ -6109,6 +6113,13 @@ family，保证"所见即所得"。
 | `set_boxes(boxes: list, image_size: QSize, full: bool=False, selected: int \| None=None) -> None` | 仅更新切割框、形态与图片原始尺寸并重绘（不换图）。 |
 | `clear_image(text: str='无预览') -> None` | 清空图片与全部框（含参考框），显示占位文案。 |
 | `preview_edge() -> int` | 当前控件需要多高的预览分辨率（**最长边**像素数）。 |
+
+##### `__init__(placeholder: str='无预览', parent=None, *, zoomable: bool=False)`
+
+初始化画布与框编辑状态；placeholder 为空图时的占位文案。
+
+``zoomable``：是否启用预览缩放/平移（默认关；检测版框等可编辑画布
+保持原样不启用）。
 
 ##### `box_kinds() -> list`
 
@@ -6324,6 +6335,72 @@ Qt 在窗口 dpr 变化时发 ``DevicePixelRatioChange``，**不保证**同时�
 ⚠️ 这里以前按"框的序号/个数"命名（1 个框→「整幅」、2 个→「左/右」），于是
 删掉一个框会让剩下的框"变身"（用户 2026-09-29 报）。现在类型只由上述
 四条决定，**与有几个框无关**。
+
+---
+
+## `desktop.components.viewers.image_view.zoom`
+
+源码：[`desktop/components/viewers/image_view/zoom.py`](../../desktop/components/viewers/image_view/zoom.py)
+
+``ImageView`` Mixin：**预览缩放/平移**与右上角缩放操作条。
+
+设计口径
+========
+- **百分比以「适应窗口」为 100%**：各步骤中间预览的来源不同（PDF 矢量页、
+  去底色透明 PNG、打印合成图……），不存在统一的「原始像素」基准，倍率只
+  表达"相对适应窗口的显示大小"。双击大图打开的预览弹窗仍按原图像素给 100%。
+- **只给只读预览启用**（``ImageView(..., zoomable=True)``）。检测版框画布左键
+  已被画框/移框/缩放手柄占满，本轮不启用（``zoomable=False``）。
+- **缩放/平移只改视图，不改图也不改框坐标**：坐标映射仍统一走
+  ``_scale_x/_scale_y/_offset_x/_offset_y``，``_to_image_coords``、命中判断、
+  画框全部自动跟着走；叠加层的绘制原点由 ``_draw_origin_x/_draw_origin_y``
+  给出（适应路径＝位图内局部坐标 0；放大路径＝控件里图片左上角）。
+- 适应状态（``_zoom == 1`` 且无平移）仍走 ``RenderMixin._rerender`` 原来的
+  整图缩放路径——常规查看像素级不变；放大后才走「把可见部分合成到视口大小
+  位图」的路径，内存不随倍率膨胀。
+
+### 模块常量
+
+| 名称 | 值 |
+| --- | --- |
+| MIN_ZOOM | `1.0` |
+| MAX_ZOOM | `4.0` |
+| WHEEL_ZOOM_STEP | `1.15` |
+| ZOOM_BAR_MARGIN | `10` |
+
+### `class ZoomBar(QWidget)`
+
+浮在预览区右上角的缩放操作条：缩小 / 百分比 / 放大 / 适应窗口。
+
+只在有图且启用缩放时显示；自绘半透明白底圆角药丸（不引样式表），按钮
+用 qfluentwidgets 的透明按钮（与提示条 ``HintBanner`` 的关闭钮同一路）。
+
+#### 方法
+
+| 方法 | 说明 |
+| --- | --- |
+| `__init__(parent: QWidget \| None=None) -> None` | — |
+| `paintEvent(event) -> None` | 自绘半透明白底圆角药丸 + 细描边（压在图上也要读得清）。 |
+
+### `class ZoomMixin(ImageViewHost)`
+
+缩放状态、右上角操作条、滚轮缩放与拖动画布平移。
+
+平移是**拖动视图**（不改图片/框坐标）：放大后（>100%）在预览区任意位置
+按下左键或中键都能起拖——图片内、图片外空白处同等对待，内容跟手移动。
+适应窗口（100%）不启用平移：此时整图已完整可见，拖动的信息价值很低，
+空白区的点击/双击/右键还要留给预览弹窗与右键菜单。
+
+#### 方法
+
+| 方法 | 说明 |
+| --- | --- |
+| `zoom() -> float` | 当前缩放倍率（1.0 = 适应窗口 = 100%）。 |
+| `set_zoom_enabled(enabled: bool) -> None` | 运行期开关缩放能力；关闭时回到适应窗口并隐藏操作条。 |
+| `zoom_in() -> None` | 放大到下一档（无法再大时停在最大值）。 |
+| `zoom_out() -> None` | 缩小到上一档（最小停在适应窗口）。 |
+| `reset_zoom() -> None` | 回到适应窗口（100%，取消平移）。 |
+| `wheelEvent(event) -> None` | 滚轮缩放：以**光标下的那一点**为锚点；未启用缩放时交回默认。 |
 
 ---
 

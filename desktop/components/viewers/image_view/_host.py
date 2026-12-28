@@ -36,7 +36,13 @@ class ImageViewHost(QLabel):
     _dirty: bool
     _dpr: Any
     _drag_index: Any
+    _draw_origin_x: float
+    _draw_origin_y: float
     _edge_dashed: bool
+    _fit_disp_h: float
+    _fit_disp_w: float
+    _fit_scale_x: float
+    _fit_scale_y: float
     _full_mode: bool
     _ghost_box: Any
     _grab_dx: Any
@@ -46,6 +52,13 @@ class ImageViewHost(QLabel):
     _new_start: tuple[Any, ...] | tuple[float, float] | None
     _offset_x: float | int
     _offset_y: float | int
+    _overlay_h: float
+    _overlay_w: float
+    _pan_mouse: tuple[float, float]
+    _pan_origin: tuple[float, float]
+    _pan_x: float
+    _pan_y: float
+    _panning: bool
     _pixmap: Any
     _pixmap_version: int
     _reference_boxes: Any
@@ -57,6 +70,9 @@ class ImageViewHost(QLabel):
     _selected: Any
     _side_override: str | None
     _single_column: bool
+    _zoom: float
+    _zoom_bar: Any
+    _zoomable: bool
     boxes_edited: Signal
     box_too_small: Signal
     context_menu_requested: Signal
@@ -65,16 +81,34 @@ class ImageViewHost(QLabel):
     selection_changed: Signal
 
     # ---- 方法（主类 + 各 Mixin）----
+    def _begin_pan(self, pos: QPointF) -> bool:
+        ...
+
+    def _build_zoom_bar(self) -> Any:
+        ...
+
+    def _can_pan(self) -> bool:
+        ...
+
+    def _clamp_pan(self) -> None:
+        ...
+
     def _commit_edit(self) -> None:
         ...
 
     def _draw_boxes(self, painter: QPainter) -> None:
         ...
 
-    def _draw_edge(self, painter: QPainter, scaled) -> None:
+    def _draw_edge(self, painter: QPainter) -> None:
+        ...
+
+    def _draw_overlays(self, painter: QPainter) -> None:
         ...
 
     def _draw_reference_boxes(self, painter: QPainter) -> None:
+        ...
+
+    def _end_pan(self) -> None:
         ...
 
     def _handle_rects(self, box) -> list[tuple[int, int, float, float]]:
@@ -86,6 +120,9 @@ class ImageViewHost(QLabel):
     def _hit_handle(self, pos: QPointF) -> int | None:
         ...
 
+    def _init_zoom(self, zoomable: bool) -> None:
+        ...
+
     def _limit_message(self) -> str:
         ...
 
@@ -93,13 +130,34 @@ class ImageViewHost(QLabel):
     def _normalize(box) -> list[int]:
         ...
 
+    def _pan_to(self, pos: QPointF) -> None:
+        ...
+
     def _pen_width(self, logical: int | float) -> float:
+        ...
+
+    def _position_zoom_bar(self) -> None:
         ...
 
     def _rerender(self) -> None:
         ...
 
+    def _rerender_zoomed(self, dpr: float) -> None:
+        ...
+
+    def _reset_zoom_view(self) -> None:
+        ...
+
     def _select(self, index: int | None) -> None:
+        ...
+
+    def _set_zoom_at(self, zoom: float, anchor: QPointF | None = None) -> None:
+        ...
+
+    def _sync_zoom_cursor(self) -> None:
+        ...
+
+    def _sync_zoom_ui(self) -> None:
         ...
 
     def _to_image_coords(self, pos: QPointF) -> tuple[float, float]:
@@ -109,6 +167,25 @@ class ImageViewHost(QLabel):
         ...
 
     def _update_mapping(self, scaled: QPixmap) -> None:
+        ...
+
+    def reset_zoom(self) -> None:
+        ...
+
+    def set_zoom_enabled(self, enabled: bool) -> None:
+        ...
+
+    def wheelEvent(self, event) -> None:  # noqa: N802
+        ...
+
+    def zoom_in(self) -> None:
+        ...
+
+    def zoom_out(self) -> None:
+        ...
+
+    @property
+    def zoom(self) -> float:
         ...
 
     def box_kinds(self) -> list:

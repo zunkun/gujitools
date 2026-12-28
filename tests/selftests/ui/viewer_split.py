@@ -48,6 +48,7 @@ _SPECS: list[dict] = [
             ("core.py", "ImageView"),
             ("render.py", "RenderMixin"),
             ("edit.py", "EditMixin"),
+            ("zoom.py", "ZoomMixin"),
         ],
         "public_api": [
             "BOX_COLORS", "BOX_NAMES", "FULL_BOX_COLOR", "FULL_BOX_NAME",
@@ -81,12 +82,14 @@ _SPECS: list[dict] = [
             "set_edge_dashed": "ImageView",
             "set_image": "ImageView",
             "set_reference_boxes": "ImageView",
-            # render.py -> RenderMixin（7 个）
+            # render.py -> RenderMixin（9 个）
             "_draw_boxes": "RenderMixin",
             "_draw_edge": "RenderMixin",
+            "_draw_overlays": "RenderMixin",
             "_draw_reference_boxes": "RenderMixin",
             "_pen_width": "RenderMixin",
             "_rerender": "RenderMixin",
+            "_rerender_zoomed": "RenderMixin",
             "event": "RenderMixin",
             "resizeEvent": "RenderMixin",
             # edit.py -> EditMixin（13 个）
@@ -104,15 +107,41 @@ _SPECS: list[dict] = [
             "mouseMoveEvent": "EditMixin",
             "mousePressEvent": "EditMixin",
             "mouseReleaseEvent": "EditMixin",
+            # zoom.py -> ZoomMixin（18 个）
+            "_begin_pan": "ZoomMixin",
+            "_build_zoom_bar": "ZoomMixin",
+            "_can_pan": "ZoomMixin",
+            "_clamp_pan": "ZoomMixin",
+            "_end_pan": "ZoomMixin",
+            "_init_zoom": "ZoomMixin",
+            "_pan_to": "ZoomMixin",
+            "_position_zoom_bar": "ZoomMixin",
+            "_reset_zoom_view": "ZoomMixin",
+            "_set_zoom_at": "ZoomMixin",
+            "_sync_zoom_cursor": "ZoomMixin",
+            "_sync_zoom_ui": "ZoomMixin",
+            "reset_zoom": "ZoomMixin",
+            "set_zoom_enabled": "ZoomMixin",
+            "wheelEvent": "ZoomMixin",
+            "zoom": "ZoomMixin",
+            "zoom_in": "ZoomMixin",
+            "zoom_out": "ZoomMixin",
         },
         "cross": {
-            "ImageView": ["_rerender"],
-            "RenderMixin": ["_handle_rects", "_update_mapping"],
+            "ImageView": [
+                "_rerender", "_init_zoom", "_reset_zoom_view", "_sync_zoom_ui",
+            ],
+            "RenderMixin": [
+                "_clamp_pan", "_handle_rects", "_position_zoom_bar",
+                "_update_mapping",
+            ],
             "EditMixin": [
-                "_rerender", "_select", "boxes_edited", "box_too_small",
+                "_begin_pan", "_end_pan", "_pan_to", "_rerender", "_select",
+                "_sync_zoom_cursor", "boxes_edited", "box_too_small",
                 "context_menu_requested", "double_clicked", "edit_rejected",
                 "max_boxes",
             ],
+            "ZoomMixin": ["_rerender"],
         },
     },
     {

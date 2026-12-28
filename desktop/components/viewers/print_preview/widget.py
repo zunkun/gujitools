@@ -180,7 +180,7 @@ class PrintPreviewWidget(
         self.canvas.context_menu_requested.connect(self._open_zoom_menu)
         right.addWidget(self.canvas, 1)
         # 原图查看（非编辑）：复用 ImageViewerWidget 的大图查看
-        self.view = ImageView(empty_hint)
+        self.view = ImageView(empty_hint, zoomable=True)
         self.view.hide()
         right.addWidget(self.view, 1)
         # 双击大图 → 图片预览弹窗（打印效果按目标边长**重新排版**，见 _zoom_target）

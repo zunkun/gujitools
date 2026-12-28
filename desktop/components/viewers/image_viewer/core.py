@@ -164,7 +164,9 @@ class ImageViewerWidget(
         # 布局里不占位，所以其它步骤的预览区高度一点不变。
         self.hint_banner = HintBanner()
         right.addWidget(self.hint_banner)
-        self.view = ImageView(empty_hint)
+        # ⚠️ 检测版框（show_boxes=True）不启用缩放：左键已用于画框/移框/缩放手柄，
+        #    本轮先把缩放只给只读预览（提取/去底色/打印/独立功能页）。
+        self.view = ImageView(empty_hint, zoomable=not show_boxes)
         right.addWidget(self.view, 1)
         self.info_label = CaptionLabel("")
         right.addWidget(self.info_label)

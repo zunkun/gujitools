@@ -97,7 +97,7 @@ class PdfViewerWidget(QWidget, WorkerHost, ZoomPopupMixin):
         # 滚动 → 停手后补**当前可见窗口**的缩略图（不再整本预渲染）
         self.strip.verticalScrollBar().valueChanged.connect(self._on_thumb_scroll)
         layout.addWidget(self.strip)
-        self.view = ImageView(placeholder)
+        self.view = ImageView(placeholder, zoomable=True)
         layout.addWidget(self.view, 1)
         # 双击大图 → 图片预览弹窗（只读查看）
         self._init_zoom_popup(self.view)

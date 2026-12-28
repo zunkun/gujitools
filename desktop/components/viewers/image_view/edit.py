@@ -87,6 +87,20 @@ class EditMixin(ImageViewHost):
 
     # ------------------------------------------------------------------ 鼠标
     def mousePressEvent(self, event) -> None:  # noqa: N802
+        # 只读预览的缩放平移：放大后有可平移余量时，按左键/中键拖动平移。
+        # ⚠️ 必须排在框编辑之前，且只在非框编辑（zoomable 的预览不启用框编辑）时
+        #    生效；框可编辑时左键语义一字不动（手柄/框内/空白画框）。
+        if (
+            self._zoomable
+            and not self._boxes_editable
+            and self._pixmap is not None
+            and event.button() in (
+                Qt.MouseButton.LeftButton, Qt.MouseButton.MiddleButton,
+            )
+            and self._begin_pan(event.position())
+        ):
+            event.accept()
+            return
         if self._boxes_editable and event.button() == Qt.MouseButton.LeftButton and self._pixmap is not None:
             ix, iy = self._to_image_coords(event.position())
             # 1) 选中框的缩放手柄
@@ -138,6 +152,9 @@ class EditMixin(ImageViewHost):
 
 
     def mouseMoveEvent(self, event) -> None:  # noqa: N802
+        if self._panning:
+            self._pan_to(event.position())
+            return
         ix, iy = self._to_image_coords(event.position())
         if self._mode == "move" and self._drag_index is not None and self._image_size is not None:
             x1, y1, x2, y2 = self._boxes[self._drag_index]
@@ -184,10 +201,17 @@ class EditMixin(ImageViewHost):
                 return
             self.setCursor(Qt.CursorShape.ArrowCursor)
             return
+        if self._zoomable:
+            self._sync_zoom_cursor()
+            return
         super().mouseMoveEvent(event)
 
 
     def mouseReleaseEvent(self, event) -> None:  # noqa: N802
+        if self._panning:
+            self._end_pan()
+            event.accept()
+            return
         if self._mode == "move" and self._drag_index is not None:
             self._drag_index = None
             self._mode = None
