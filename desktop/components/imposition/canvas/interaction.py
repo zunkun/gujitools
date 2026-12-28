@@ -397,18 +397,24 @@ class _InteractionMixin(_Host):
         if not self._items or delta == 0:
             return super().wheelEvent(event)
         event.accept()
-        self._zoom_at(event.position(), WHEEL_ZOOM_STEP ** (delta / 120.0))
+        self._zoom_at(event.position(), WHEEL_ZOOM_STEP ** (delta / 120.0),
+                      repaint=False)
         self._wheel_burst = True
         if self._wheel_timer.isActive():
             self._wheel_paint_pending = True
         else:
             self._wheel_timer.start()
 
-    def _zoom_at(self, pos: QPointF, factor: float) -> None:
-        """以控件点 ``pos`` 为锚缩放 ``factor`` 倍（只改几何，不重绘）。
+    def _zoom_at(
+        self, pos: QPointF, factor: float, *, repaint: bool = True,
+    ) -> None:
+        """以控件点 ``pos`` 为锚缩放 ``factor`` 倍。
 
         锚点不动 = 光标指着的图上的点缩放前后还在光标底下。倍率钳在
         ``ZOOM_MIN``/``ZOOM_MAX``（相对适配基准），缩到头就不再动。
+        ⚠️ ``repaint=False`` 只给滚轮用（``wheelEvent`` 自己按帧合并重绘）；
+        操作条按钮（``zoom_in``/``zoom_out``）走默认 ``True``——漏了它
+        百分比会变、画布不重绘，用户看到的就是「点缩放按钮不生效」。
         """
         if not self._items or factor <= 0.0 or math.isclose(factor, 1.0):
             return
@@ -427,6 +433,8 @@ class _InteractionMixin(_Host):
         self._pan_x = self._off_x - center_x
         self._pan_y = self._off_y - center_y
         self._sync_zoom_bar()
+        if repaint:
+            self.update()
 
     def _on_wheel_frame(self) -> None:
         """帧窗口到期（定时器线程安全，主线程回调）：画一帧 + 收尾判定。"""

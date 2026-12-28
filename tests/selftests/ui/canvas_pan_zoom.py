@@ -259,6 +259,40 @@ def run(ctx) -> None:
        abs(imp._zoom - 1.0) < 1e-6
        and imp._zoom_bar.pct_label.text() == "100%",
        f"zoom={imp._zoom}")
+    # 回归（2026-12-28 用户报「图片拼版右上角缩放组件点击不生效」）：
+    # 按钮点完必须真的重绘画布——旧实现 _zoom_at 只改几何不 update，
+    # 百分比变了但画面不动，看着就是点了没反应。⚠️ 只数 Paint 事件不够：
+    # 百分比文字变化会让操作条下方那 173×26 小片区域也收到一次局部重绘，
+    # 必须要求画过的区域覆盖大半张画布才算真重绘。
+    from PySide6.QtCore import QEvent as _QEvent, QObject as _QObject
+
+    class _PaintArea(_QObject):
+        def __init__(self):
+            super().__init__()
+            self.max_area = 0
+
+        def eventFilter(self, obj, event):
+            if event.type() == _QEvent.Type.Paint:
+                rect = event.rect()
+                self.max_area = max(
+                    self.max_area, rect.width() * rect.height()
+                )
+            return False
+
+    canvas_area = imp.width() * imp.height()
+    counter = _PaintArea()
+    imp.installEventFilter(counter)
+    counter.max_area = 0
+    click(imp._zoom_bar.in_btn)
+    ok("拼版操作条点击放大：画布整幅重绘（不只改倍率/百分比）",
+       counter.max_area >= canvas_area * 0.5 and abs(imp._zoom - 1.25) < 1e-6,
+       f"paint_area={counter.max_area}/{canvas_area} zoom={imp._zoom}")
+    counter.max_area = 0
+    click(imp._zoom_bar.out_btn)
+    ok("拼版操作条点击缩小：画布整幅重绘并回到 100%",
+       counter.max_area >= canvas_area * 0.5 and abs(imp._zoom - 1.0) < 1e-6,
+       f"paint_area={counter.max_area}/{canvas_area} zoom={imp._zoom}")
+    imp.removeEventFilter(counter)
     imp.select(0)
     ok("准备：选中图片", imp.selected() == 0, "")
 
