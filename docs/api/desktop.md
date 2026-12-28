@@ -4,7 +4,7 @@
 
 桌面端：GUI 主进程、worker 子进程、存储、界面系统
 
-覆盖 385 个模块、333 个公开类、1714 个公开函数/方法（生成于 2026-12-28）。
+覆盖 385 个模块、333 个公开类、1723 个公开函数/方法（生成于 2026-12-28）。
 
 > 生成命令：`python tools/gen_api_docs.py`。签名与说明均直接取自源码，表格中标注 _—_ 表示该符号尚未编写 docstring。
 
@@ -28,7 +28,7 @@
 | [`desktop.components.dialog_shell`](#desktopcomponentsdialog_shell) | 0 | 1 |
 | [`desktop.components.flow_dialog`](#desktopcomponentsflow_dialog) | 2 | 10 |
 | [`desktop.components.imposition.canvas.constants`](#desktopcomponentsimpositioncanvasconstants) | 0 | 0 |
-| [`desktop.components.imposition.canvas.widget`](#desktopcomponentsimpositioncanvaswidget) | 1 | 15 |
+| [`desktop.components.imposition.canvas.widget`](#desktopcomponentsimpositioncanvaswidget) | 1 | 17 |
 | [`desktop.components.imposition.confirm_delete`](#desktopcomponentsimpositionconfirm_delete) | 1 | 1 |
 | [`desktop.components.imposition.page_list.list_widget`](#desktopcomponentsimpositionpage_listlist_widget) | 1 | 12 |
 | [`desktop.components.imposition.page_thumb`](#desktopcomponentsimpositionpage_thumb) | 1 | 19 |
@@ -112,7 +112,7 @@
 | [`desktop.components.viewers.image_editor.geometry`](#desktopcomponentsviewersimage_editorgeometry) | 0 | 15 |
 | [`desktop.components.viewers.image_editor.text_item`](#desktopcomponentsviewersimage_editortext_item) | 1 | 8 |
 | [`desktop.components.viewers.image_view.core`](#desktopcomponentsviewersimage_viewcore) | 1 | 18 |
-| [`desktop.components.viewers.image_view.edit`](#desktopcomponentsviewersimage_viewedit) | 1 | 6 |
+| [`desktop.components.viewers.image_view.edit`](#desktopcomponentsviewersimage_viewedit) | 1 | 8 |
 | [`desktop.components.viewers.image_view.render`](#desktopcomponentsviewersimage_viewrender) | 1 | 2 |
 | [`desktop.components.viewers.image_view.styles`](#desktopcomponentsviewersimage_viewstyles) | 0 | 3 |
 | [`desktop.components.viewers.image_view.zoom`](#desktopcomponentsviewersimage_viewzoom) | 2 | 8 |
@@ -129,7 +129,7 @@
 | [`desktop.components.viewers.image_zoom_dialog.io`](#desktopcomponentsviewersimage_zoom_dialogio) | 0 | 5 |
 | [`desktop.components.viewers.image_zoom_dialog.popup`](#desktopcomponentsviewersimage_zoom_dialogpopup) | 1 | 3 |
 | [`desktop.components.viewers.pdf_viewer`](#desktopcomponentsviewerspdf_viewer) | 1 | 2 |
-| [`desktop.components.viewers.print_layout_canvas.canvas`](#desktopcomponentsviewersprint_layout_canvascanvas) | 1 | 7 |
+| [`desktop.components.viewers.print_layout_canvas.canvas`](#desktopcomponentsviewersprint_layout_canvascanvas) | 1 | 12 |
 | [`desktop.components.viewers.print_layout_canvas.constants`](#desktopcomponentsviewersprint_layout_canvasconstants) | 0 | 0 |
 | [`desktop.components.viewers.print_layout_canvas.geometry`](#desktopcomponentsviewersprint_layout_canvasgeometry) | 1 | 0 |
 | [`desktop.components.viewers.print_layout_canvas.mouse`](#desktopcomponentsviewersprint_layout_canvasmouse) | 1 | 6 |
@@ -1824,6 +1824,7 @@ BPM 各弹窗共用的**外壳**：标题 + 内容 + 底部按钮。
 | MIN_RECT | `4.0` |
 | EDGE_HIT_PX | `6` |
 | SNAP_DEGREES | `15.0` |
+| SPINE_OVERHANG_PX | `12.0` |
 | WHEEL_ZOOM_STEP | `1.15` |
 | ZOOM_MIN | `0.2` |
 | ZOOM_MAX | `8.0` |
@@ -1912,6 +1913,8 @@ BPM 各弹窗共用的**外壳**：标题 + 内容 + 底部按钮。
 | `set_item_rotation(angle_deg: float) -> None` | 把选中的图的旋转设为绝对角度（绕自身 rect 中心，只重绘不上报）。 |
 | `spread_rotation() -> float \| None` | 整版当前的"平均旋转角"（收敛到 [-180, 180)；无图返回 None）。 |
 | `selected_rotation() -> float \| None` | 选中图当前的旋转角（无选中返回 None）。 |
+| `zoom_in() -> None` | 放大一档（×1.25，夹在适配倍率上下限内）。 |
+| `zoom_out() -> None` | 缩小一档（÷1.25，最小到 ``ZOOM_MIN``）。 |
 | `refit() -> None` | 按当前 items 重新适配可视区并重绘（整版旋转后外接框变了）。 |
 | `flush_pending() -> bool` | 把"还没松手"的编辑结果补发出去（切页/切步骤/离开时调）。 |
 
@@ -1954,7 +1957,8 @@ BPM 各弹窗共用的**外壳**：标题 + 内容 + 底部按钮。
 
 按当前 items 重新适配可视区并重绘（整版旋转后外接框变了）。
 
-⚠️ 滚轮缩放倍率一并归一：这里语义就是"回到打开时的样子"。
+⚠️ 滚轮缩放倍率与空白拖动画布的平移一并归一：这里语义就是
+"回到打开时的样子"。
 
 ##### `flush_pending() -> bool`
 
@@ -6214,6 +6218,10 @@ SmoothTransformation 底图（3000px 源图缩到画布约 37MB）。只清
 | 名称 | 值 |
 | --- | --- |
 | _NEW_BOX_MIN_DRAG_PX | `3` |
+| AUTOPAN_EDGE_PX | `32` |
+| AUTOPAN_INTERVAL_MS | `16` |
+| AUTOPAN_MIN_STEP | `3.0` |
+| AUTOPAN_MAX_STEP | `18.0` |
 
 ### `class EditMixin(ImageViewHost)`
 
@@ -6229,6 +6237,8 @@ SmoothTransformation 底图（3000px 源图缩到画布约 37MB）。只清
 | `mouseDoubleClickEvent(event) -> None` | 双击 → ``double_clicked``（宿主打开图片预览弹窗）。 |
 | `contextMenuEvent(event) -> None` | 右键大图 → ``context_menu_requested``（宿主弹「查看 / 编辑」菜单）。 |
 | `keyPressEvent(event) -> None` | Qt 事件覆写：键盘操作（如 Delete 删除选中项）。 |
+| `keyReleaseEvent(event) -> None` | 松开空格：退出临时手形；正在拖的平移继续到鼠标松开为止。 |
+| `focusOutEvent(event) -> None` | 失焦时清掉空格手形/进行中的平移/自动平移，避免状态粘住。 |
 
 ##### `mouseDoubleClickEvent(event) -> None`
 
@@ -6355,6 +6365,8 @@ Qt 在窗口 dpr 变化时发 ``DevicePixelRatioChange``，**不保证**同时�
   ``_scale_x/_scale_y/_offset_x/_offset_y``，``_to_image_coords``、命中判断、
   画框全部自动跟着走；叠加层的绘制原点由 ``_draw_origin_x/_draw_origin_y``
   给出（适应路径＝位图内局部坐标 0；放大路径＝控件里图片左上角）。
+- **检测版框也可缩放**（2026-12-28）：左键三段语义（手柄/框内/空白画框）一字
+  不动，平移改用**中键拖动**或**空格 + 左键拖动**；可编辑态的空白左键仍是画新框。
 - 适应状态（``_zoom == 1`` 且无平移）仍走 ``RenderMixin._rerender`` 原来的
   整图缩放路径——常规查看像素级不变；放大后才走「把可见部分合成到视口大小
   位图」的路径，内存不随倍率膨胀。
@@ -6367,6 +6379,7 @@ Qt 在窗口 dpr 变化时发 ``DevicePixelRatioChange``，**不保证**同时�
 | MAX_ZOOM | `4.0` |
 | WHEEL_ZOOM_STEP | `1.15` |
 | ZOOM_BAR_MARGIN | `10` |
+| PAN_KEEP_VISIBLE_PX | `48` |
 
 ### `class ZoomBar(QWidget)`
 
@@ -6386,10 +6399,12 @@ Qt 在窗口 dpr 变化时发 ``DevicePixelRatioChange``，**不保证**同时�
 
 缩放状态、右上角操作条、滚轮缩放与拖动画布平移。
 
-平移是**拖动视图**（不改图片/框坐标）：放大后（>100%）在预览区任意位置
-按下左键或中键都能起拖——图片内、图片外空白处同等对待，内容跟手移动。
-适应窗口（100%）不启用平移：此时整图已完整可见，拖动的信息价值很低，
-空白区的点击/双击/右键还要留给预览弹窗与右键菜单。
+平移是**拖动视图**（不改图片/框坐标）：**任何倍率（含 100%）**在预览区任意
+位置都能起拖——图片内、图片外空白处同等对待，内容跟手移动；图片边缘可被
+拖出窗口外（只保留至少 ``PAN_KEEP_VISIBLE_PX`` 可见以防拖丢）。
+- 只读预览：左键或中键拖动即可平移；
+- 检测版框（可编辑框）：左键语义保留给手柄/框/画新框，平移用**中键拖动**、
+  **空格 + 左键拖动**（空格手形）或**图片外空白处左键拖动**。
 
 #### 方法
 
@@ -7189,6 +7204,11 @@ A4 纸上的图片拖拽/缩放/旋转画布；rect_changed 发出页面 mm 坐�
 | --- | --- |
 | `__init__(parent=None)` | — |
 | `set_page(page_w_mm: float, page_h_mm: float, image: QImage \| None, rect_mm: Sequence[float], plan=None, keep_ratio: bool=True, rotate: float=0.0) -> None` | 设置页面尺寸、待绘制图片与初始图片框（页面 mm）。 |
+| `zoom() -> float` | 当前缩放倍率（1.0 = 适应窗口 = 100%）。 |
+| `zoom_in() -> None` | 放大到下一档。 |
+| `zoom_out() -> None` | 缩小到上一档（最小停在适应窗口 100%）。 |
+| `reset_zoom() -> None` | 回到适应窗口（100% 居中）。 |
+| `wheelEvent(event) -> None` | 滚轮以光标为锚缩放页面画布（1.15^刻度，100%–400%）。 |
 | `current_rect() -> list[float]` | 当前图片框（页面 mm），供宿主落盘前读取。 |
 | `rotation() -> float` | 当前图片朝向（度，顺时针为正），供宿主落盘前读取。 |
 | `set_rotation(degrees) -> None` | 程序化设置朝向：绕框心重算外接框，并立即上报（与拖钮同口径）。 |
@@ -7238,6 +7258,7 @@ A4 纸上的图片拖拽/缩放/旋转画布；rect_changed 发出页面 mm 坐�
 | ROTATE_ARC_GAP | `5.0` |
 | ROTATE_ARC_START | `210` |
 | ROTATE_ARC_BARB | `4.0` |
+| PAN_KEEP_VISIBLE_PX | `48` |
 | SNAP_DEGREES | `15.0` |
 
 ---

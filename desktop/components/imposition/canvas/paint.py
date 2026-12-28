@@ -35,6 +35,7 @@ from desktop.components.imposition.canvas.constants import (
     ROTATE_KNOB_GAP,
     ROTATE_KNOB_RADIUS,
     SPINE_COLOR,
+    SPINE_OVERHANG_PX,
 )
 from desktop.components.imposition.canvas.images import _trim_transparent_border
 from desktop.utils.image_scaling import smooth_downscale
@@ -156,11 +157,17 @@ class _PaintMixin(_Host):
             if self._spine_visible():
                 center_x, _ = self._spread_center_units()
                 x = self._off_x + center_x * self._px_per_unit
+                # 红线只覆盖两图外接框的高度、上下各多出一小截（用户
+                # 2026-12-28）：以前从控件顶画到底，图片缩小时红线过长、
+                # 越放大控件看起来越"高"，与图片本身高度脱节。
+                boxes = [self._item_box_units(item) for item in self._items]
+                top = min(b[1] for b in boxes)
+                bottom = max(b[3] for b in boxes)
+                y1 = self._off_y + top * self._px_per_unit - SPINE_OVERHANG_PX
+                y2 = self._off_y + bottom * self._px_per_unit + SPINE_OVERHANG_PX
                 # 宽度 1.0（用户 2026-09-30：1.5 的红线渲染出来约 2px，嫌太宽）
                 painter.setPen(QPen(SPINE_COLOR, 1.0, Qt.PenStyle.DashLine, Qt.PenCapStyle.RoundCap))
-                painter.drawLine(
-                    QPointF(x, 0.0), QPointF(x, float(self.height()))
-                )
+                painter.drawLine(QPointF(x, y1), QPointF(x, y2))
             # 成品截图范围框（用户 2026-09-30）：两图外接框并集的灰虚线，
             # **恒显**——产出图就是这块范围的紧裁，旋转/挪动时它跟着变。
             self._draw_crop_frame(painter)

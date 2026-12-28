@@ -6,10 +6,18 @@ from __future__ import annotations
 
 from typing import Sequence
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import QPointF, Signal
 from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QWidget
 
+from desktop.components.viewers.image_view.zoom import (
+    MAX_ZOOM as ZOOM_MAX_PCT,
+    MIN_ZOOM as ZOOM_MIN_PCT,
+    WHEEL_ZOOM_STEP,
+    ZOOM_BAR_MARGIN,
+    ZOOM_STOPS,
+    ZoomBar,
+)
 from desktop.ui import theme as T
 from utils.page_layout import (
     fit_rotated_rect, normalize_page_rotation,
@@ -48,9 +56,23 @@ class PrintLayoutCanvas(GeometryMixin, MouseMixin, PaintMixin, QWidget):
         self._rect_mm = [0.0, 0.0, 0.0, 0.0]
         self._pad = 18
         self._px_per_mm = 1.0
+        #: 适配基准（页面完整放进可视区时的 px/mm、居中偏移）与缩放/平移状态。
+        #: 实际显示用 ``_px_per_mm = _fit_px_per_mm * _zoom`` 加 ``_pan``；
+        #: ``_zoom == 1`` 且 ``_pan == (0,0)`` 时与旧版适配结果逐像素一致。
+        self._fit_px_per_mm = 1.0
+        self._zoom = 1.0
+        self._pan_x = 0.0
+        self._pan_y = 0.0
+        self._pan_grab = QPointF()
+        self._pan_origin: tuple[float, float] = (0.0, 0.0)
         self._off_x = float(self._pad)
         self._off_y = float(self._pad)
-        self._mode: str | None = None  # move / resize / rotate
+        self._mode: str | None = None  # move / resize / rotate / pan
+        self._zoom_bar = ZoomBar(self)
+        self._zoom_bar.out_btn.clicked.connect(lambda *_args: self.zoom_out())
+        self._zoom_bar.in_btn.clicked.connect(lambda *_args: self.zoom_in())
+        self._zoom_bar.fit_btn.clicked.connect(lambda *_args: self.reset_zoom())
+        self._sync_zoom_bar()
         self._corner = 0
         self._grab_x = 0.0
         self._grab_y = 0.0
@@ -105,12 +127,109 @@ class PrintLayoutCanvas(GeometryMixin, MouseMixin, PaintMixin, QWidget):
         self._keep_ratio = bool(keep_ratio)
         self._rect_mm = [float(v) for v in rect_mm]
         self._rotation = normalize_page_rotation(rotate)
+        # 换页回到适应窗口（与其余预览画布的换图复位口径一致）
+        self._zoom = 1.0
+        self._pan_x = 0.0
+        self._pan_y = 0.0
         if self._rotation and image is not None and not image.isNull():
             self._rect_mm = fit_rotated_rect(
                 self._rect_mm, (image.width(), image.height()), self._rotation
             )
         self._recompute()
+        self._sync_zoom_bar()
         self.update()
+
+    # ------------------------------------------------------------------ 缩放/平移
+    @property
+    def zoom(self) -> float:
+        """当前缩放倍率（1.0 = 适应窗口 = 100%）。"""
+        return self._zoom
+
+    def _set_zoom_at(self, zoom: float, anchor: QPointF | None = None) -> None:
+        """缩放到 ``zoom`` 并让 ``anchor``（控件坐标；默认中心）下的页面点不动。"""
+        target = min(ZOOM_MAX_PCT, max(ZOOM_MIN_PCT, float(zoom)))
+        if abs(target - self._zoom) < 1e-6:
+            return
+        if anchor is None:
+            anchor = QPointF(self.width() / 2.0, self.height() / 2.0)
+        mx, my = self._to_mm(anchor)
+        self._zoom = target
+        self._px_per_mm = self._fit_px_per_mm * target
+        self._off_x = anchor.x() - mx * self._px_per_mm
+        self._off_y = anchor.y() - my * self._px_per_mm
+        self._pan_x = (
+            self._off_x - (self.width() - self._page_w_mm * self._px_per_mm) / 2.0
+        )
+        self._pan_y = (
+            self._off_y - (self.height() - self._page_h_mm * self._px_per_mm) / 2.0
+        )
+        self._clamp_pan()
+        self._apply_view_offset()
+        self._sync_zoom_bar()
+        self.update()
+
+    def zoom_in(self) -> None:
+        """放大到下一档。"""
+        for stop in ZOOM_STOPS:
+            if stop > self._zoom + 1e-6:
+                self._set_zoom_at(stop)
+                return
+        self._set_zoom_at(ZOOM_MAX_PCT)
+
+    def zoom_out(self) -> None:
+        """缩小到上一档（最小停在适应窗口 100%）。"""
+        for stop in reversed(ZOOM_STOPS):
+            if stop < self._zoom - 1e-6:
+                self._set_zoom_at(stop)
+                return
+        self._set_zoom_at(ZOOM_MIN_PCT)
+
+    def reset_zoom(self) -> None:
+        """回到适应窗口（100% 居中）。"""
+        if abs(self._zoom - 1.0) < 1e-6 and self._pan_x == 0.0 and self._pan_y == 0.0:
+            return
+        self._zoom = 1.0
+        self._pan_x = 0.0
+        self._pan_y = 0.0
+        self._recompute()
+        self._sync_zoom_bar()
+        self.update()
+
+    def _sync_zoom_bar(self) -> None:
+        """按当前倍率刷新右上角操作条（显示/百分比/按钮/位置）。"""
+        bar = getattr(self, "_zoom_bar", None)
+        if bar is None:
+            return
+        visible = self._page_w_mm > 0 and self._page_h_mm > 0
+        bar.setVisible(visible)
+        if not visible:
+            return
+        bar.pct_label.setText(f"{round(self._zoom * 100)}%")
+        bar.out_btn.setEnabled(self._zoom > ZOOM_MIN_PCT + 1e-6)
+        bar.in_btn.setEnabled(self._zoom < ZOOM_MAX_PCT - 1e-6)
+        bar.fit_btn.setEnabled(
+            self._zoom > ZOOM_MIN_PCT + 1e-6
+            or abs(self._pan_x) > 1e-6 or abs(self._pan_y) > 1e-6
+        )
+        self._position_zoom_bar()
+
+    def _position_zoom_bar(self) -> None:
+        bar = getattr(self, "_zoom_bar", None)
+        if bar is None or bar.isHidden():
+            return
+        bar.adjustSize()
+        x = max(ZOOM_BAR_MARGIN, self.width() - bar.width() - ZOOM_BAR_MARGIN)
+        bar.move(x, ZOOM_BAR_MARGIN)
+        bar.raise_()
+
+    def wheelEvent(self, event) -> None:  # noqa: N802
+        """滚轮以光标为锚缩放页面画布（1.15^刻度，100%–400%）。"""
+        delta = event.angleDelta().y()
+        if not delta:
+            return super().wheelEvent(event)
+        factor = WHEEL_ZOOM_STEP ** (delta / 120.0)
+        self._set_zoom_at(self._zoom * factor, event.position())
+        event.accept()
 
     def current_rect(self) -> list[float]:
         """当前图片框（页面 mm），供宿主落盘前读取。"""
@@ -137,6 +256,7 @@ class PrintLayoutCanvas(GeometryMixin, MouseMixin, PaintMixin, QWidget):
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
         self._recompute()
+        self._position_zoom_bar()
         self.update()
 
     def showEvent(self, event) -> None:  # noqa: N802
@@ -145,4 +265,5 @@ class PrintLayoutCanvas(GeometryMixin, MouseMixin, PaintMixin, QWidget):
         仅靠 resizeEvent 兜不住「已分配尺寸但从未显示」的情况。"""
         super().showEvent(event)
         self._recompute()
+        self._sync_zoom_bar()
         self.update()

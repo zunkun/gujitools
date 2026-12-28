@@ -200,12 +200,16 @@ class _InteractionMixin(_Host):
                 self.update()
             self._begin_edit(-1, event)
             return
-        # 点在纸上空白处：取消选中
+        # 空白处：取消选中并开始拖动画布平移（用户 2026-12-28：空白区域可拖动画布）
         if self._selected != -1:
             self._selected = -1
             self.selection_changed.emit(-1)
+        self._mode = "pan"
+        self._pan_origin = (self._pan_x, self._pan_y)
+        self._pan_grab = event.position()
+        self.setCursor(Qt.CursorShape.ClosedHandCursor)
         self.update()
-        return super().mousePressEvent(event)
+        return
 
     def _begin_edit(self, handle: int, event) -> None:
         """开始一次编辑手势（handle=-1 表示移动）。"""
@@ -233,6 +237,17 @@ class _InteractionMixin(_Host):
         self.update()
 
     def mouseMoveEvent(self, event) -> None:  # noqa: N802
+        if self._mode == "pan":
+            self._pan_x = (
+                self._pan_origin[0] + event.position().x() - self._pan_grab.x()
+            )
+            self._pan_y = (
+                self._pan_origin[1] + event.position().y() - self._pan_grab.y()
+            )
+            self._apply_pan_offset()
+            self._sync_zoom_bar()
+            self.update()
+            return
         if self._mode == "move":
             item = self._items[self._selected]
             mx, my = self._to_units(event.position())
@@ -279,7 +294,8 @@ class _InteractionMixin(_Host):
                 if self._item_contains_px(index, event.position()):
                     self.setCursor(Qt.CursorShape.OpenHandCursor)
                     return
-            self.setCursor(Qt.CursorShape.ArrowCursor)
+            # 空白处可拖动平移画布
+            self.setCursor(Qt.CursorShape.OpenHandCursor)
             return
         return super().mouseMoveEvent(event)
 
@@ -404,6 +420,13 @@ class _InteractionMixin(_Host):
         self._px_per_unit = self._fit_ppu * self._zoom
         self._off_x = pos.x() - (pos.x() - self._off_x) * ratio
         self._off_y = pos.y() - (pos.y() - self._off_y) * ratio
+        # 把新偏移同步成相对「倍率居中」的 _pan，后续空白拖动/窗口 resize 都按它算
+        cx, cy = self.width() / 2.0, self.height() / 2.0
+        center_x = cx - (cx - self._fit_off_x) * self._zoom
+        center_y = cy - (cy - self._fit_off_y) * self._zoom
+        self._pan_x = self._off_x - center_x
+        self._pan_y = self._off_y - center_y
+        self._sync_zoom_bar()
 
     def _on_wheel_frame(self) -> None:
         """帧窗口到期（定时器线程安全，主线程回调）：画一帧 + 收尾判定。"""

@@ -64,9 +64,26 @@ class MouseMixin(PrintLayoutCanvasHost):
             self.setCursor(Qt.CursorShape.ClosedHandCursor)
             self.update()
             return
-        return super().mousePressEvent(event)
+        # 空白处（纸内留白 / 纸张外部）：左键拖动＝平移画布（任意倍率都可拖，
+        # 用户 2026-12-28）。
+        self._mode = "pan"
+        self._pan_origin = (self._pan_x, self._pan_y)
+        self._pan_grab = event.position()
+        self.setCursor(Qt.CursorShape.ClosedHandCursor)
+        self.update()
+        return
 
     def mouseMoveEvent(self, event) -> None:  # noqa: N802
+        if self._mode == "pan":
+            dx = event.position().x() - self._pan_grab.x()
+            dy = event.position().y() - self._pan_grab.y()
+            self._pan_x = self._pan_origin[0] + dx
+            self._pan_y = self._pan_origin[1] + dy
+            self._clamp_pan()
+            self._apply_view_offset()
+            self._sync_zoom_bar()
+            self.update()
+            return
         if self._mode == "rotate":
             center = self._rect_px().center()
             mx, my = event.position().x(), event.position().y()
@@ -110,7 +127,8 @@ class MouseMixin(PrintLayoutCanvasHost):
             if self._hit_rect(event.position()):
                 self.setCursor(Qt.CursorShape.OpenHandCursor)
                 return
-            self.setCursor(Qt.CursorShape.ArrowCursor)
+            # 空白处可拖动画布平移（纸内空白/纸张外）
+            self.setCursor(Qt.CursorShape.OpenHandCursor)
             return
         return super().mouseMoveEvent(event)
 
@@ -206,7 +224,7 @@ class MouseMixin(PrintLayoutCanvasHost):
         return True
 
     def mouseReleaseEvent(self, event) -> None:  # noqa: N802
-        if self._mode in ("move", "resize", "rotate"):
+        if self._mode in ("move", "resize", "rotate", "pan"):
             self._mode = None
             self.setCursor(Qt.CursorShape.ArrowCursor)
             if self._dirty:

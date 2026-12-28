@@ -62,5 +62,9 @@ ROTATE_ARC_GAP = 5.0
 ROTATE_ARC_START = 210
 ROTATE_ARC_SPAN = -240
 ROTATE_ARC_BARB = 4.0
+#: 自由平移时每个方向至少要留在视口里可见的页面像素（逻辑像素），
+#: 与其它预览画布同一口径（见 image_view.zoom.PAN_KEEP_VISIBLE_PX）。
+PAN_KEEP_VISIBLE_PX = 48
+
 #: 旋转吸附步长（按住 Shift）
 SNAP_DEGREES = 15.0

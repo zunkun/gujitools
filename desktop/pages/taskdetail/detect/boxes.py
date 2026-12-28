@@ -134,10 +134,6 @@ class DetectBoxesMixin(DetectHost):
         kind = kinds[index] if 0 <= index < len(kinds) else ""
         setter(index, kind)
 
-    def _on_box_edit_rejected(self, message: str) -> None:
-        """框数已达上限（整幅 1 / 半幅 2）→ 弹出可操作的提示。"""
-        self._toast("warning", "框数已达上限", message)
-
     def _on_box_too_small(self, message: str) -> None:
         """手绘的框太小（宽/高低于 ``box_geometry.min_box_sides`` 合格线）
         → 不入库并即时提示。

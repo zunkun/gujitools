@@ -79,9 +79,6 @@ class CoreMixin:
         )
         self.viewer.current_changed.connect(self._on_page_changed)
         self.viewer.boxes_edited.connect(self._on_boxes_edited)
-        self.viewer.box_edit_rejected.connect(
-            lambda message: self.toast("warning", "这个框改不了", message)
-        )
         # 手绘的框太小 → 不生效 + 即时提示（用户 2026-11-16；与任务流程第二步同一条链）
         self.viewer.box_too_small.connect(
             lambda message: self.toast("warning", "画框太小", message)

@@ -106,19 +106,25 @@ class _GeometryMixin(_Host):
                 - scene.y() * self._fit_ppu
             )
         self._px_per_unit = self._fit_ppu * self._zoom
-        # 以控件中心为锚套倍率：场景中心（适配时在控件中心）不动
+        # 以控件中心为锚套倍率，再叠加空白拖动的平移量
+        self._apply_pan_offset()
+
+    def _apply_pan_offset(self) -> None:
+        """按适配基准 + 滚轮倍率 + 空白拖动画布的 ``_pan`` 算实际偏移。"""
         cx, cy = self.width() / 2.0, self.height() / 2.0
-        self._off_x = cx - (cx - self._fit_off_x) * self._zoom
-        self._off_y = cy - (cy - self._fit_off_y) * self._zoom
+        self._off_x = cx - (cx - self._fit_off_x) * self._zoom + self._pan_x
+        self._off_y = cy - (cy - self._fit_off_y) * self._zoom + self._pan_y
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
         self._recompute()
+        self._sync_zoom_bar()
         self.update()
 
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
         self._recompute()
+        self._sync_zoom_bar()
         self.update()
 
     def _to_units(self, pos: QPointF) -> tuple[float, float]:

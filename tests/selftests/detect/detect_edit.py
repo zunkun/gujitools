@@ -368,27 +368,54 @@ def run(ctx) -> None:  # noqa: ARG001 - 本模块自带夹具，不用共享 ctx
     ok("拖过中线后立刻变成「右框」（不必等宿主回写）",
        view.box_kinds() == ["right"], str(view.box_kinds()))
 
-    # ---- 规则 4：整幅页只允许一个框，手绘第二个会被拒绝并提示 ----
+    # ---- 规则 4：整幅页只允许一个框；框满后点空白/框外静默（2026-12-28） ----
     full_view = ImageView()
     full_view.set_boxes([FULL], QSize(W, H), full=True)
-    rejected: list = []
-    full_view.edit_rejected.connect(rejected.append)
+    edits_full: list = []
+    full_view.boxes_edited.connect(edits_full.append)
     ok("整幅页的框数上限为 1", full_view.max_boxes == 1, str(full_view.max_boxes))
+    full_view.select_box(0)
     _press(full_view)
-    ok("整幅页里手绘第二个框被拒绝，且提示怎么改",
-       bool(rejected and "整幅" in rejected[0] and "左框" in rejected[0]), str(rejected))
+    ok("整幅页框满后点空白：不新增、不提交，静默取消选中（不再弹上限提示）",
+       full_view._boxes == [FULL] and not edits_full
+       and full_view.selected_index() == -1,
+       f"boxes={full_view._boxes} edits={edits_full}")
+    full_view.select_box(0)
+    _press(full_view, point=(-20, -20))
+    ok("整幅页框满后点图片外空白：同样静默（不新增、不报错）",
+       full_view._boxes == [FULL] and not edits_full
+       and full_view.selected_index() == -1,
+       f"boxes={full_view._boxes} sel={full_view.selected_index()}")
     half_view = ImageView()
     half_view.set_boxes([LEFT, RIGHT], QSize(W, H), full=False)
-    rejected2: list = []
-    half_view.edit_rejected.connect(rejected2.append)
+    edits_half: list = []
+    half_view.boxes_edited.connect(edits_half.append)
     ok("半幅页的框数上限为 2", half_view.max_boxes == 2)
+    half_view.select_box(0)
     _press(half_view)
-    ok("半幅页画第三个框被拒绝并提示",
-       bool(rejected2 and "最多" in rejected2[0]), str(rejected2))
-    _press_image(half_view, 100, 200)  # 落在左框内 → 只是选中，不算新增
-    ok("点在已有框上不算新增（不会误报上限）", len(rejected2) == 1, str(rejected2))
-    ok("点在已有框上会选中它", half_view.selected_index() == 0,
+    ok("半幅页框满后点空白：不新增、不提交，静默取消选中（不再弹上限提示）",
+       half_view._boxes == [LEFT, RIGHT] and not edits_half
+       and half_view.selected_index() == -1,
+       f"boxes={half_view._boxes} edits={edits_half}")
+    _press_image(half_view, 100, 200)
+    ok("点在已有框上仍会选中它", half_view.selected_index() == 0,
        str(half_view.selected_index()))
+
+    # ---- 图片外空白拖动不算画框：不新增、不提示「太小」 ----
+    outside = ImageView()
+    outside.set_boxes([], QSize(W, H), full=False)
+    outside_edits: list = []
+    outside_tiny: list = []
+    outside.boxes_edited.connect(outside_edits.append)
+    outside.box_too_small.connect(outside_tiny.append)
+    _drag_new(outside, -120, 80, -20, 300)
+    ok("图片外空白拖动：不画框、不提交、不弹「太小」提示",
+       outside._boxes == [] and not outside_edits and not outside_tiny,
+       f"boxes={outside._boxes} edits={outside_edits} tiny={outside_tiny}")
+    _drag_new(outside, -120, 80, 600, 600)   # 起点在图片外、拖动跨进图片也不算
+    ok("从图片外起拖跨进图片：仍不算画框",
+       outside._boxes == [] and not outside_edits and not outside_tiny,
+       f"boxes={outside._boxes}")
 
     # ---- 手绘的框**太小就不生效**，并即时提示 ----
     # 判据是用户 2026-11-16 第二次定稿：宽 < 页宽×20% 或 < 100px、高 < 页高×20%
@@ -457,7 +484,7 @@ def run(ctx) -> None:  # noqa: ARG001 - 本模块自带夹具，不用共享 ctx
     host = _Host("/t/0001.png", SIZE)
     KEY = cast(Any, host.detect_viewer).path
 
-    # 宿主收到「太小」→ 标题必须说清是「画框太小」（不能借用"框数已达上限"）
+    # 宿主收到「太小」→ 标题必须说清是「画框太小」（不串成其它提示）
     host.toasts.clear()
     host._on_box_too_small("太小没有生效（本页至少 200×160 像素）")
     ok("宿主收到「太小」→ 弹「画框太小」提示（标题不串到框数上限）",

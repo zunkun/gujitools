@@ -115,7 +115,6 @@ class DetailViewHost:
     _set_selected_box_kind: Any
     _delete_selected_box: Any
     _on_box_selection_changed: Any
-    _on_box_edit_rejected: Any
     _on_box_too_small: Any
     _on_detect_mode_changed: Any
     _on_reuse_prev_changed: Any

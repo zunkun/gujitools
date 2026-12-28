@@ -155,8 +155,6 @@ class DetailPanelsMixin(DetailViewHost):
         detect_panel.delete_box_requested.connect(self._delete_selected_box)
         # 预览里点/删/画框会改变选中态 → 回填面板的「选中框类型」高亮
         self.detect_viewer.selection_changed.connect(self._on_box_selection_changed)
-        # 超框数上限（整幅 1 个 / 半幅 2 个）时给出可操作的提示
-        self.detect_viewer.box_edit_rejected.connect(self._on_box_edit_rejected)
         # 手绘的框太小 → 不入库，并即时说明（用户 2026-11-16）
         self.detect_viewer.box_too_small.connect(self._on_box_too_small)
 

@@ -12,6 +12,8 @@
   ``_scale_x/_scale_y/_offset_x/_offset_y``，``_to_image_coords``、命中判断、
   画框全部自动跟着走；叠加层的绘制原点由 ``_draw_origin_x/_draw_origin_y``
   给出（适应路径＝位图内局部坐标 0；放大路径＝控件里图片左上角）。
+- **检测版框也可缩放**（2026-12-28）：左键三段语义（手柄/框内/空白画框）一字
+  不动，平移改用**中键拖动**或**空格 + 左键拖动**；可编辑态的空白左键仍是画新框。
 - 适应状态（``_zoom == 1`` 且无平移）仍走 ``RenderMixin._rerender`` 原来的
   整图缩放路径——常规查看像素级不变；放大后才走「把可见部分合成到视口大小
   位图」的路径，内存不随倍率膨胀。
@@ -44,6 +46,9 @@ WHEEL_ZOOM_STEP = 1.15
 ZOOM_STOPS = (1.0, 1.25, 1.5, 2.0, 2.5, 3.0, 4.0)
 #: 操作条距预览区边缘的留白（逻辑像素）
 ZOOM_BAR_MARGIN = 10
+#: 自由平移时每个方向至少要留在视口里可见的图片像素（逻辑像素）：
+#: 允许把图片边缘拖到窗口之外（用户 2026-12-28），但不允许拖到完全看不见。
+PAN_KEEP_VISIBLE_PX = 48
 
 
 class ZoomBar(QWidget):
@@ -100,10 +105,12 @@ class ZoomBar(QWidget):
 class ZoomMixin(ImageViewHost):
     """缩放状态、右上角操作条、滚轮缩放与拖动画布平移。
 
-    平移是**拖动视图**（不改图片/框坐标）：放大后（>100%）在预览区任意位置
-    按下左键或中键都能起拖——图片内、图片外空白处同等对待，内容跟手移动。
-    适应窗口（100%）不启用平移：此时整图已完整可见，拖动的信息价值很低，
-    空白区的点击/双击/右键还要留给预览弹窗与右键菜单。
+    平移是**拖动视图**（不改图片/框坐标）：**任何倍率（含 100%）**在预览区任意
+    位置都能起拖——图片内、图片外空白处同等对待，内容跟手移动；图片边缘可被
+    拖出窗口外（只保留至少 ``PAN_KEEP_VISIBLE_PX`` 可见以防拖丢）。
+    - 只读预览：左键或中键拖动即可平移；
+    - 检测版框（可编辑框）：左键语义保留给手柄/框/画新框，平移用**中键拖动**、
+      **空格 + 左键拖动**（空格手形）或**图片外空白处左键拖动**。
     """
 
     # ------------------------------------------------------------------ 初始化
@@ -113,6 +120,11 @@ class ZoomMixin(ImageViewHost):
         self._pan_x = 0.0
         self._pan_y = 0.0
         self._panning = False
+        #: 检测版框模式下的临时手形（按住空格）：此时左键拖动改为平移
+        self._space_pan = False
+        #: 拖框时的鼠标屏幕位置与边缘自动平移定时器（见 EditMixin）
+        self._drag_mouse_pos = None
+        self._auto_pan_timer = None
         self._pan_mouse: tuple[float, float] = (0.0, 0.0)
         self._pan_origin: tuple[float, float] = (0.0, 0.0)
         self._fit_disp_w = 0.0
@@ -180,7 +192,8 @@ class ZoomMixin(ImageViewHost):
         self._reset_zoom_view()
         self._rerender()
         self._sync_zoom_ui()
-        self._sync_zoom_cursor()
+        if not self._boxes_editable or self._space_pan or self._panning:
+            self._sync_zoom_cursor()
 
     # ------------------------------------------------------------------ 内部
     def _reset_zoom_view(self) -> None:
@@ -188,6 +201,7 @@ class ZoomMixin(ImageViewHost):
         self._pan_x = 0.0
         self._pan_y = 0.0
         self._panning = False
+        self._space_pan = False
 
     def _set_zoom_at(self, zoom: float, anchor: QPointF | None = None) -> None:
         """缩放到 ``zoom`` 并让 ``anchor``（控件坐标；默认中心）下的图片点不动。"""
@@ -216,43 +230,53 @@ class ZoomMixin(ImageViewHost):
         self._clamp_pan()
         self._rerender()
         self._sync_zoom_ui()
-        self._sync_zoom_cursor()
+        # 可编辑态平时光标由框悬停逻辑管，滚轮时别把它改成张开手
+        if not self._boxes_editable or self._space_pan or self._panning:
+            self._sync_zoom_cursor()
 
     def _clamp_pan(self) -> None:
-        """平移钳制：放大后图片整体留在视口内（大图不许拖出空白，小图不拖出画面）。
+        """自由平移的**防丢失**下限：图片边缘可拖到窗口外，但至少留一点可见。
 
-        允许的偏移区间是统一的一条：``[min(0, 视口-图), max(0, 视口-图)]``；
-        以居中位置为原点的 ``_pan`` 上限就是 ``|图 - 视口| / 2``。这样刚放大、
-        图在某方向还比视口小时，光标锚点缩放仍能保持光标下的点不动（不被强行
-        按回居中），拖拽也只把图滑到贴边、不会滑出画面。
+        用户 2026-12-28：①无论是否放大（含 100% 适应窗口）都要能拖动；②放大
+        后允许图片边缘被拖到窗口之外（旧规则要求大图不露白、小图居中，导致
+        x 轴出不了窗口、y 轴也只能挪到贴边）。现在只保证每个方向还有
+        ``PAN_KEEP_VISIBLE_PX`` 可见——拖出很远也不会把图彻底拖丢，要回正就点
+        「适应窗口」。算出的是相对居中位置的 ``_pan`` 上下限。
         """
         if self._fit_disp_w <= 0.0 or self._fit_disp_h <= 0.0:
             self._pan_x = 0.0
             self._pan_y = 0.0
             return
-        if self._zoom <= MIN_ZOOM + 1e-6:
-            # 缩回适应窗口＝回到正中的完整视图（不保留放大期间的偏移）
-            self._pan_x = 0.0
-            self._pan_y = 0.0
-            return
-        max_x = abs(self._fit_disp_w * self._zoom - self.width()) / 2.0
-        max_y = abs(self._fit_disp_h * self._zoom - self.height()) / 2.0
+        disp_w = self._fit_disp_w * self._zoom
+        disp_h = self._fit_disp_h * self._zoom
+        keep_w = min(PAN_KEEP_VISIBLE_PX, disp_w)
+        keep_h = min(PAN_KEEP_VISIBLE_PX, disp_h)
+        max_x = max(0.0, (self.width() + disp_w) / 2.0 - keep_w)
+        max_y = max(0.0, (self.height() + disp_h) / 2.0 - keep_h)
         self._pan_x = min(max(self._pan_x, -max_x), max_x)
         self._pan_y = min(max(self._pan_y, -max_y), max_y)
 
     def _can_pan(self) -> bool:
-        """当前是否可拖动平移（放大后才有意义；适应窗口下左键/中键不起作用）。"""
-        if not self._zoomable or self._pixmap is None or self._boxes_editable:
+        """当前是否可拖动画布：有图且启用缩放即可（100% 也允许，不限倍率）。"""
+        if not self._zoomable or self._pixmap is None:
             return False
-        return self._zoom > MIN_ZOOM + 1e-6
+        return True
+
+    def _can_autopan(self) -> bool:
+        """拖框到边缘时是否启动自动平移：只在放大（>100%）后启用。
+
+        100% 适应窗口时整图都在视口里，拖框靠近边缘就自动卷动画面会让人
+        画不准（且很容易误触发）；手动拖动仍可在 100% 使用（见 ``_can_pan``）。
+        """
+        return self._can_pan() and self._zoom > MIN_ZOOM + 1e-6
 
     def _begin_pan(self, pos: QPointF) -> bool:
-        """按下左键/中键：放大后有可平移余量则进入拖动画布；否则返回 False。
+        """按下中键 / 允许的左键：开始拖动画布（任意倍率，含 100%）。
 
-        ⚠️ 刻意**不判断按压点是否落在图片内**：放大后图片四周/单侧的空白区
-        也可以起拖（用户 2026-12-28：「图片外部区域可以使用鼠标拖动图片
-        移动」）——抓的是画布视图，不是图片对象，所以拖到哪都按鼠标位移
-        平移，内容跟着手走。
+        ⚠️ 刻意**不判断按压点是否落在图片内**：图片四周/单侧的空白区也可以
+        起拖（用户 2026-12-28）——抓的是画布视图，不是图片对象，拖到哪都按
+        鼠标位移平移，内容跟着手走。检测版框（可编辑）模式下左键正常按下
+        不会走到这里（走框编辑），只有中键、空格+左键、图片外空白左键才会。
         """
         if not self._can_pan():
             return False
@@ -269,6 +293,8 @@ class ZoomMixin(ImageViewHost):
         self._pan_y = self._pan_origin[1] + float(pos.y()) - self._pan_mouse[1]
         self._clamp_pan()
         self._rerender()
+        # 100% 拖出画面后「适应窗口」按钮要变成可用（pan 非 0）
+        self._sync_zoom_ui()
 
     def _end_pan(self) -> None:
         if not self._panning:
@@ -277,12 +303,28 @@ class ZoomMixin(ImageViewHost):
         self._sync_zoom_cursor()
 
     def _sync_zoom_cursor(self) -> None:
-        """悬停手形反馈：可拖动才给张开手，拖拽中给闭合手。"""
+        """缩放/平移态的光标反馈。
+
+        - 拖拽中：闭合手；
+        - 空格手形（检测版框）：可平移时张开手，否则箭头；
+        - 只读预览：有图即可平移（100% 也可），统一张开手；
+        - 可编辑框但没按空格/没在拖：**不碰光标**——手柄缩放/框内移动/空白箭头
+          由 ``EditMixin._hover_cursor_at`` 负责，不能被张开手覆盖。
+        """
         if not self._zoomable or self._pixmap is None:
             return
         if self._panning:
             self.setCursor(Qt.CursorShape.ClosedHandCursor)
-        elif self._can_pan():
+            return
+        if self._space_pan:
+            self.setCursor(
+                Qt.CursorShape.OpenHandCursor
+                if self._can_pan() else Qt.CursorShape.ArrowCursor
+            )
+            return
+        if self._boxes_editable:
+            return
+        if self._can_pan():
             self.setCursor(Qt.CursorShape.OpenHandCursor)
         else:
             self.setCursor(Qt.CursorShape.ArrowCursor)

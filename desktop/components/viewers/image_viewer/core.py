@@ -52,10 +52,8 @@ class ImageViewerWidget(
     boxes_edited = Signal(str, list)  # (图片路径, 全部框坐标) 拖动结束后发出
     #: 选中框变化（-1 = 无选中）：宿主据此同步「选中框类型」控件
     selection_changed = Signal(int)
-    #: 编辑被拒绝（超框数上限等）：宿主弹提示
-    box_edit_rejected = Signal(str)
-    #: 手绘的框太小、没有生效：宿主弹「画框太小」提示（与上面那条分开，
-    #: 标题不同；见 ``image_view.core.ImageView.box_too_small``）
+    #: 手绘的框太小、没有生效：宿主弹「画框太小」提示
+    #: （见 ``image_view.core.ImageView.box_too_small``）
     box_too_small = Signal(str)
     #: 编辑器在放大弹窗里覆盖了某张页面图 ``image_saved(path, edited)``：
     #: 宿主据此同步 sizes.json、重生成缩略图并刷新各处显示
@@ -164,9 +162,9 @@ class ImageViewerWidget(
         # 布局里不占位，所以其它步骤的预览区高度一点不变。
         self.hint_banner = HintBanner()
         right.addWidget(self.hint_banner)
-        # ⚠️ 检测版框（show_boxes=True）不启用缩放：左键已用于画框/移框/缩放手柄，
-        #    本轮先把缩放只给只读预览（提取/去底色/打印/独立功能页）。
-        self.view = ImageView(empty_hint, zoomable=not show_boxes)
+        # 检测版框也启用缩放（2026-12-28）：左键保留给画框/移框/手柄，
+        # 平移走中键或空格+左键（见 image_view.zoom.ZoomMixin）。
+        self.view = ImageView(empty_hint, zoomable=True)
         right.addWidget(self.view, 1)
         self.info_label = CaptionLabel("")
         right.addWidget(self.info_label)
@@ -174,9 +172,9 @@ class ImageViewerWidget(
         self.show_boxes = show_boxes
         self.view.set_boxes_editable(show_boxes)
         self.view.boxes_edited.connect(self._boxes_edited)
-        # 选中态与"编辑被拒"直接转发给宿主（第二步面板据此高亮框类型/提示）
+        # 选中态与「画框太小」直接转发给宿主（第二步面板据此高亮框类型/提示）；
+        # 框数达上限点空白不再提示（用户 2026-12-28），所以没有拒绝信号
         self.view.selection_changed.connect(self.selection_changed.emit)
-        self.view.edit_rejected.connect(self.box_edit_rejected.emit)
         self.view.box_too_small.connect(self.box_too_small.emit)
         # 双击大图 → 图片预览弹窗（只读查看；编辑仍在原画布上做）
         self._init_zoom_popup(self.view, editable=image_editable)

@@ -73,10 +73,13 @@ from desktop.components.imposition.canvas.constants import (
     ROTATE_KNOB_GAP,
     ROTATE_KNOB_RADIUS,
     WHEEL_REPAINT_MS,
+    ZOOM_MAX,
+    ZOOM_MIN,
 )
 from desktop.components.imposition.canvas.geometry import _GeometryMixin
 from desktop.components.imposition.canvas.interaction import _InteractionMixin
 from desktop.components.imposition.canvas.paint import _PaintMixin
+from desktop.components.viewers.image_view.zoom import ZoomBar, ZOOM_BAR_MARGIN
 from desktop.ui import theme as T
 
 
@@ -140,6 +143,16 @@ class ImpositionCanvas(_PaintMixin, _InteractionMixin, _GeometryMixin, QWidget):
         self._fit_ppu = 1.0
         self._fit_off_x = float(self._pad)
         self._fit_off_y = float(self._pad)
+        #: 空白处拖动画布的平移量（相对「贝倍率居中」位置的偏移，任意倍率可拖）
+        self._pan_x = 0.0
+        self._pan_y = 0.0
+        self._pan_grab = QPointF()
+        self._pan_origin: tuple[float, float] = (0.0, 0.0)
+        self._zoom_bar = ZoomBar(self)
+        self._zoom_bar.out_btn.clicked.connect(lambda *_args: self.zoom_out())
+        self._zoom_bar.in_btn.clicked.connect(lambda *_args: self.zoom_in())
+        self._zoom_bar.fit_btn.clicked.connect(lambda *_args: self.refit())
+        self._sync_zoom_bar()
         # ---- 滚轮缩放的渲染合并（减渲染的重头，见 wheelEvent）----
         self._wheel_burst = False       # 滚动连发期间：重绘走快速档
         self._wheel_paint_pending = False  # 窗口内又来了滚动：并到下一帧
@@ -176,12 +189,15 @@ class ImpositionCanvas(_PaintMixin, _InteractionMixin, _GeometryMixin, QWidget):
         self._dirty = False
         self._pressed = False
         self._zoom = 1.0  # 载页回"打开就能看全"
+        self._pan_x = 0.0
+        self._pan_y = 0.0
         # ⚠️ 换页必须丢掉上一页的 QImage 缓存：一页两张原图（几千像素见方，
         # 各几十 MB），一路翻几十页就能把内存吃到 GB 级。当前页只有两张，
         # 缓存只需覆盖这一页。
         self._images = {}
         self._display_cache = {}
         self._recompute()
+        self._sync_zoom_bar()
         self.selection_changed.emit(self._selected)
         self.update()
 
@@ -192,8 +208,11 @@ class ImpositionCanvas(_PaintMixin, _InteractionMixin, _GeometryMixin, QWidget):
         self._dirty = False
         self._pressed = False
         self._zoom = 1.0
+        self._pan_x = 0.0
+        self._pan_y = 0.0
         self._images = {}
         self._display_cache = {}
+        self._sync_zoom_bar()
         self.selection_changed.emit(-1)
         self.update()
 
@@ -299,13 +318,52 @@ class ImpositionCanvas(_PaintMixin, _InteractionMixin, _GeometryMixin, QWidget):
             return None
         return float(self._items[self._selected].get("rotation") or 0.0)
 
+    def zoom_in(self) -> None:
+        """放大一档（×1.25，夹在适配倍率上下限内）。"""
+        self._zoom_at(QPointF(self.width() / 2.0, self.height() / 2.0), 1.25)
+
+    def zoom_out(self) -> None:
+        """缩小一档（÷1.25，最小到 ``ZOOM_MIN``）。"""
+        self._zoom_at(QPointF(self.width() / 2.0, self.height() / 2.0), 1.0 / 1.25)
+
+    def _sync_zoom_bar(self) -> None:
+        """按当前倍率/平移刷新右上角缩放操作条。"""
+        bar = getattr(self, "_zoom_bar", None)
+        if bar is None:
+            return
+        visible = bool(self._items)
+        bar.setVisible(visible)
+        if not visible:
+            return
+        bar.pct_label.setText(f"{round(self._zoom * 100)}%")
+        bar.out_btn.setEnabled(self._zoom > ZOOM_MIN + 1e-6)
+        bar.in_btn.setEnabled(self._zoom < ZOOM_MAX - 1e-6)
+        bar.fit_btn.setEnabled(
+            abs(self._zoom - 1.0) > 1e-6
+            or abs(self._pan_x) > 1e-6 or abs(self._pan_y) > 1e-6
+        )
+        self._position_zoom_bar()
+
+    def _position_zoom_bar(self) -> None:
+        bar = getattr(self, "_zoom_bar", None)
+        if bar is None or bar.isHidden():
+            return
+        bar.adjustSize()
+        x = max(ZOOM_BAR_MARGIN, self.width() - bar.width() - ZOOM_BAR_MARGIN)
+        bar.move(x, ZOOM_BAR_MARGIN)
+        bar.raise_()
+
     def refit(self) -> None:
         """按当前 items 重新适配可视区并重绘（整版旋转后外接框变了）。
 
-        ⚠️ 滚轮缩放倍率一并归一：这里语义就是"回到打开时的样子"。
+        ⚠️ 滚轮缩放倍率与空白拖动画布的平移一并归一：这里语义就是
+        "回到打开时的样子"。
         """
         self._zoom = 1.0
+        self._pan_x = 0.0
+        self._pan_y = 0.0
         self._recompute()
+        self._sync_zoom_bar()
         self.update()
 
     def flush_pending(self) -> bool:

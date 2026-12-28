@@ -170,12 +170,25 @@ def run(ctx) -> None:
     # 曾误把「版面编辑」做成只画图片，用户以为标题页码被去掉了。它们是版面
     # 的一部分：不画就无从判断图片挪动后会不会压到字。
     def _ink_count() -> int:
-        """画布上的深色像素数（标题/页码是黑字，画出来计数必增）。
+        """画布自身绘制的深色像素数（标题/页码是黑字，画出来计数必增）。
 
         逐像素扫、不跳采样：版面编辑画布的密度只有 ~2 px/mm，12pt 的字
         换算下来不足 10px，跳采样会把字整个漏掉。
+        ⚠️ 只渲染画布自己（不画子控件 ZoomBar 浮层）：浮层压在页面右上角会
+        遮住若干像素，导致「标题新增深色像素」的计数失真。
         """
-        img = canvas.grab().toImage()
+        from PySide6.QtCore import QPoint
+        from PySide6.QtGui import QImage, QPainter, QRegion
+        from PySide6.QtWidgets import QWidget
+
+        img = QImage(canvas.size(), QImage.Format.Format_RGB32)
+        img.fill(canvas.palette().window().color())
+        painter = QPainter(img)
+        canvas.render(
+            painter, QPoint(0, 0), QRegion(),
+            QWidget.RenderFlag.DrawWindowBackground,
+        )
+        painter.end()
         if img.isNull():
             return -1
         return sum(

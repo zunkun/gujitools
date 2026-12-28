@@ -17,6 +17,7 @@ from .constants import (
     DISPLAY_IMAGE_EDGE,
     EDGE_HIT_PX,
     HANDLE_RADIUS,
+    PAN_KEEP_VISIBLE_PX,
     ROTATE_KNOB_GAP,
     ROTATE_KNOB_HIT,
 )
@@ -90,22 +91,54 @@ class GeometryMixin(PrintLayoutCanvasHost):
 
     # ------------------------------------------------------------------ 坐标
     def _recompute(self) -> None:
+        """重算适配基准，再按当前缩放/平移落到实际偏移。
+
+        ``_fit_px_per_mm`` 只在窗口/页面尺寸变化时重算；``_zoom`` 与
+        ``_pan_x/_pan_y`` 保留（窗口变化不打回 100% 居中）。换页时由
+        ``set_page`` 把缩放/平移归零。
+        """
         avail_w = self.width() - 2 * self._pad
         avail_h = self.height() - 2 * self._pad
         if (avail_w <= 0 or avail_h <= 0
                 or self._page_w_mm <= 0 or self._page_h_mm <= 0):
+            self._fit_px_per_mm = 1.0
             self._px_per_mm = 1.0
             self._off_x = float(self._pad)
             self._off_y = float(self._pad)
             return
         # 等比缩放：整页（含留白）刚好放进可视区
-        self._px_per_mm = min(
+        self._fit_px_per_mm = min(
             avail_w / self._page_w_mm, avail_h / self._page_h_mm
         )
-        page_px_w = self._page_w_mm * self._px_per_mm
-        page_px_h = self._page_h_mm * self._px_per_mm
-        self._off_x = (self.width() - page_px_w) / 2
-        self._off_y = (self.height() - page_px_h) / 2
+        self._px_per_mm = self._fit_px_per_mm * self._zoom
+        self._clamp_pan()
+        self._apply_view_offset()
+
+    def _apply_view_offset(self) -> None:
+        """按当前 ``_px_per_mm`` 与 ``_pan`` 算页面左上角的控件偏移。"""
+        self._off_x = (
+            (self.width() - self._page_w_mm * self._px_per_mm) / 2.0
+            + self._pan_x
+        )
+        self._off_y = (
+            (self.height() - self._page_h_mm * self._px_per_mm) / 2.0
+            + self._pan_y
+        )
+
+    def _clamp_pan(self) -> None:
+        """自由平移：允许纸张边缘拖出窗口外，仅保留至少 48px 可见防拖丢。"""
+        page_w = self._page_w_mm * self._px_per_mm
+        page_h = self._page_h_mm * self._px_per_mm
+        if page_w <= 0 or page_h <= 0:
+            self._pan_x = 0.0
+            self._pan_y = 0.0
+            return
+        keep_w = min(PAN_KEEP_VISIBLE_PX, page_w)
+        keep_h = min(PAN_KEEP_VISIBLE_PX, page_h)
+        max_x = max(0.0, (self.width() + page_w) / 2.0 - keep_w)
+        max_y = max(0.0, (self.height() + page_h) / 2.0 - keep_h)
+        self._pan_x = min(max(self._pan_x, -max_x), max_x)
+        self._pan_y = min(max(self._pan_y, -max_y), max_y)
 
     def _to_mm(self, pos: QPointF) -> tuple[float, float]:
         """控件坐标 → 页面 mm 坐标。"""

@@ -45,6 +45,13 @@ class PrintLayoutCanvasHost(QWidget):
     _rect_mm: list[float]
     _pad: int
     _px_per_mm: float
+    _fit_px_per_mm: float
+    _zoom: float
+    _pan_x: float
+    _pan_y: float
+    _pan_grab: QPointF
+    _pan_origin: tuple[float, float]
+    _zoom_bar: Any
     _off_x: float
     _off_y: float
     _mode: str | None
@@ -89,6 +96,31 @@ class PrintLayoutCanvasHost(QWidget):
     def showEvent(self, event) -> None:
         ...
 
+    @property
+    def zoom(self) -> float:
+        ...
+
+    def _set_zoom_at(self, zoom: float, anchor: QPointF | None = None) -> None:
+        ...
+
+    def zoom_in(self) -> None:
+        ...
+
+    def zoom_out(self) -> None:
+        ...
+
+    def reset_zoom(self) -> None:
+        ...
+
+    def _sync_zoom_bar(self) -> None:
+        ...
+
+    def _position_zoom_bar(self) -> None:
+        ...
+
+    def wheelEvent(self, event) -> None:
+        ...
+
     # ---- geometry.py -> GeometryMixin ----
     def _content_size_mm(self, rect, angle) -> tuple[float, float]:
         ...
@@ -103,6 +135,12 @@ class PrintLayoutCanvasHost(QWidget):
         ...
 
     def _recompute(self) -> None:
+        ...
+
+    def _apply_view_offset(self) -> None:
+        ...
+
+    def _clamp_pan(self) -> None:
         ...
 
     def _to_mm(self, pos: QPointF) -> tuple[float, float]:

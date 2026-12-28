@@ -36,6 +36,8 @@ class ImageViewHost(QLabel):
     _dirty: bool
     _dpr: Any
     _drag_index: Any
+    _drag_mouse_pos: Any
+    _auto_pan_timer: Any
     _draw_origin_x: float
     _draw_origin_y: float
     _edge_dashed: bool
@@ -70,6 +72,7 @@ class ImageViewHost(QLabel):
     _selected: Any
     _side_override: str | None
     _single_column: bool
+    _space_pan: bool
     _zoom: float
     _zoom_bar: Any
     _zoomable: bool
@@ -77,14 +80,19 @@ class ImageViewHost(QLabel):
     box_too_small: Signal
     context_menu_requested: Signal
     double_clicked: Signal
-    edit_rejected: Signal
     selection_changed: Signal
 
     # ---- 方法（主类 + 各 Mixin）----
+    def _autopan_axis(self, value: float, size: float) -> float:
+        ...
+
     def _begin_pan(self, pos: QPointF) -> bool:
         ...
 
     def _build_zoom_bar(self) -> Any:
+        ...
+
+    def _can_autopan(self) -> bool:
         ...
 
     def _can_pan(self) -> bool:
@@ -96,7 +104,19 @@ class ImageViewHost(QLabel):
     def _commit_edit(self) -> None:
         ...
 
+    def _drag_update(self, pos: QPointF) -> None:
+        ...
+
     def _draw_boxes(self, painter: QPainter) -> None:
+        ...
+
+    def _on_autopan_tick(self) -> None:
+        ...
+
+    def _stop_autopan(self) -> None:
+        ...
+
+    def _update_autopan(self, pos: QPointF) -> None:
         ...
 
     def _draw_edge(self, painter: QPainter) -> None:
@@ -120,10 +140,10 @@ class ImageViewHost(QLabel):
     def _hit_handle(self, pos: QPointF) -> int | None:
         ...
 
-    def _init_zoom(self, zoomable: bool) -> None:
+    def _hover_cursor_at(self, pos: QPointF) -> Any:
         ...
 
-    def _limit_message(self) -> str:
+    def _init_zoom(self, zoomable: bool) -> None:
         ...
 
     @staticmethod
@@ -146,6 +166,9 @@ class ImageViewHost(QLabel):
         ...
 
     def _reset_zoom_view(self) -> None:
+        ...
+
+    def _restore_hover_cursor(self) -> None:
         ...
 
     def _select(self, index: int | None) -> None:
@@ -208,7 +231,13 @@ class ImageViewHost(QLabel):
     def has_image(self) -> bool:
         ...
 
+    def focusOutEvent(self, event) -> None:  # noqa: N802
+        ...
+
     def keyPressEvent(self, event) -> None:  # noqa: N802
+        ...
+
+    def keyReleaseEvent(self, event) -> None:  # noqa: N802
         ...
 
     @property

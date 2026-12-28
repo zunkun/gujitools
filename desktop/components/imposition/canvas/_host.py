@@ -16,7 +16,7 @@
 
 from __future__ import annotations
 
-from typing import Callable
+from typing import Any, Callable
 
 from desktop.components.imposition.canvas._qt import (
     QImage,
@@ -65,6 +65,11 @@ class CanvasHost(QWidget):
     _fit_ppu: float
     _fit_off_x: float
     _fit_off_y: float
+    _pan_x: float
+    _pan_y: float
+    _pan_grab: QPointF
+    _pan_origin: tuple[float, float]
+    _zoom_bar: Any
     _wheel_burst: bool
     _wheel_paint_pending: bool
     _wheel_timer: QTimer
@@ -118,6 +123,24 @@ class CanvasHost(QWidget):
 
     def _item_at(self, pos: QPointF) -> int:
         return -1
+
+    def _apply_pan_offset(self) -> None:
+        return
+
+    def zoom_in(self) -> None:
+        return
+
+    def zoom_out(self) -> None:
+        return
+
+    def refit(self) -> None:
+        return
+
+    def _sync_zoom_bar(self) -> None:
+        return
+
+    def _position_zoom_bar(self) -> None:
+        return
 
     # ---- 绘制 Mixin ----
     def _spine_visible(self) -> bool:
