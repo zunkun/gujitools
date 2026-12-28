@@ -4,7 +4,7 @@
 
 桌面端：GUI 主进程、worker 子进程、存储、界面系统
 
-覆盖 385 个模块、333 个公开类、1723 个公开函数/方法（生成于 2026-12-28）。
+覆盖 386 个模块、334 个公开类、1728 个公开函数/方法（生成于 2026-12-28）。
 
 > 生成命令：`python tools/gen_api_docs.py`。签名与说明均直接取自源码，表格中标注 _—_ 表示该符号尚未编写 docstring。
 
@@ -38,6 +38,7 @@
 | [`desktop.components.imposition.view`](#desktopcomponentsimpositionview) | 1 | 19 |
 | [`desktop.components.log_panel`](#desktopcomponentslog_panel) | 1 | 10 |
 | [`desktop.components.missing_source_prompt`](#desktopcomponentsmissing_source_prompt) | 1 | 7 |
+| [`desktop.components.page_nav`](#desktopcomponentspage_nav) | 1 | 5 |
 | [`desktop.components.pagination`](#desktopcomponentspagination) | 2 | 11 |
 | [`desktop.components.panels.base`](#desktopcomponentspanelsbase) | 1 | 7 |
 | [`desktop.components.panels.detect_panel`](#desktopcomponentspanelsdetect_panel) | 1 | 4 |
@@ -2887,6 +2888,47 @@ press 就不可能发 clicked）。现在只在 ``self.card`` 上按**空白处*
 吞掉空白处的按下还有一个作用：不让它冒到遮罩去（遮罩的
 ``mousePressEvent`` 只 ``accept``，不会关提示，但也不该让卡片区
 的按下看起来像"按在遮罩上"）。
+
+---
+
+## `desktop.components.page_nav`
+
+源码：[`desktop/components/page_nav.py`](../../desktop/components/page_nav.py)
+
+页码切换控件：上一页 / 下一页（图片拼版与各步骤预览共用）。
+
+用户 2026-12-28：「所有步骤右下角要有 页码切换上一页下一页，跟 图片拼版
+一样的组件」。两按钮的图标、文案、提示与启用规则（首页禁用上一页、末页
+禁用下一页）只在 :class:`PageNav` 实现一次；步骤预览用
+:func:`bind_strip_navigation` 把它接到左侧缩略图条上，图片拼版自己管状态。
+
+### `class PageNav(QWidget)`
+
+「上一页 / 下一页」两按钮；只发 ``step_requested(delta)``，不碰业务。
+
+#### 方法
+
+| 方法 | 说明 |
+| --- | --- |
+| `__init__(parent=None, *, noun: str='')` | ``noun``：提示语里的对象（拼版传「拼版」，步骤预览不传）。 |
+| `set_state(current: int, total: int) -> None` | 更新当前页（0-based，-1 = 无页）与总页数，并刷新按钮启用态。 |
+| `current() -> int` | 当前页下标（0-based，-1 = 无页）。 |
+| `total() -> int` | 总页数。 |
+
+### 模块函数
+
+| 函数 | 说明 |
+| --- | --- |
+| `bind_strip_navigation(nav: PageNav, strip, total_provider) -> None` | 把 ``PageNav`` 绑到左侧缩略图条（``ThumbStrip``）上。 |
+
+#### `bind_strip_navigation(nav: PageNav, strip, total_provider) -> None`
+
+把 ``PageNav`` 绑到左侧缩略图条（``ThumbStrip``）上。
+
+按钮点一下走 ``strip.navigate(forward)`` —— 与键盘方向键同一条路；
+启用态跟着「当前行 + 真实页数」走。除了 ``currentRowChanged``，还要
+监听 model 的增删/重置（列表换了一批、清空、删除条目都会改总页数），
+以及 ``order_changed``（打印列表删除/拖动后缓存才同步完）。
 
 ---
 

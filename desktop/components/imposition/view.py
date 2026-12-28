@@ -28,8 +28,6 @@ from PySide6.QtGui import (
     QShortcut,
 )
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
-from qfluentwidgets import FluentIcon as FIF
-from qfluentwidgets import PushButton
 
 from desktop.components.imposition.canvas import (
     CROP_COLOR,
@@ -37,6 +35,7 @@ from desktop.components.imposition.canvas import (
     ImpositionCanvas,
 )
 from desktop.components.imposition.page_list import ImpositionPageList
+from desktop.components.page_nav import PageNav
 from desktop.services.imposition import page_label, page_source_stems
 from desktop.ui import theme as T
 from desktop.ui.widgets import apply_to
@@ -274,14 +273,13 @@ class ImpositionViewWidget(QWidget):
         bottom.addLayout(hints, 1)
         # 翻页（用户 2026-09-30：页码切换不放右侧面板，放中间编辑区底部右侧；
         # 页序调整在左列拖动，这里只负责「看哪一页」）
-        self.prev_button = PushButton(FIF.PAGE_LEFT, "上一页")
-        self.prev_button.setToolTip("切到上一页拼版（← / ↑）")
-        self.prev_button.clicked.connect(lambda: self._step_page(-1))
-        bottom.addWidget(self.prev_button)
-        self.next_button = PushButton(FIF.PAGE_RIGHT, "下一页")
-        self.next_button.setToolTip("切到下一页拼版（→ / ↓）")
-        self.next_button.clicked.connect(lambda: self._step_page(1))
-        bottom.addWidget(self.next_button)
+        # 2026-12-28：与各步骤预览共用同一颗 ``PageNav`` 组件（「上一页 / 下一页」）
+        self.page_nav = PageNav(noun="拼版")
+        # 兼容旧名字/旧自测：按钮仍在视图上可直达
+        self.prev_button = self.page_nav.prev_button
+        self.next_button = self.page_nav.next_button
+        self.page_nav.step_requested.connect(self._step_page)
+        bottom.addWidget(self.page_nav)
         right.addLayout(bottom)
         row.addLayout(right, 1)
 
@@ -509,8 +507,7 @@ class ImpositionViewWidget(QWidget):
 
     def _update_hint(self) -> None:
         # 翻页按钮跟着当前页走：首页没有「上一页」，末页没有「下一页」
-        self.prev_button.setEnabled(self._current > 0)
-        self.next_button.setEnabled(0 <= self._current < len(self._pages) - 1)
+        self.page_nav.set_state(self._current, len(self._pages))
         # 空态引导层：**只看"有没有页"**（独立页首轮自动拼版传 current=-1，
         # 页已存在却还没选中——那一刻引导层也必须收起，否则红框悬在满列
         # 页条目上撒谎）。显隐驱动只有这一处。

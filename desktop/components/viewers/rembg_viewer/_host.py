@@ -19,6 +19,7 @@ from __future__ import annotations
 from PySide6.QtCore import Signal
 from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QWidget
+from desktop.components.page_nav import PageNav
 from desktop.components.viewers.image_view import ImageView
 from desktop.components.viewers.image_zoom_dialog import ZoomPopupMixin, ZoomTarget
 from desktop.components.viewers.thumb_strip import ThumbStrip
@@ -39,11 +40,15 @@ class RembgViewerHost(QWidget, ThumbsMixin, ZoomPopupMixin):
     _border_mm: Any
     _boxes_provider: Any
     _cached_thumbs: Any
+    _display_identity: Any
     _entries: Any
+    _load_inflight: Any
     _load_token: Any
     _mode: Any
     _page_width_provider: Any
     _paths: Any
+    _pending_caption: Any
+    _pending_identity: Any
     _border_provider: Any
     _buffers_released: Any
     _rembg_dir: Any
@@ -53,6 +58,7 @@ class RembgViewerHost(QWidget, ThumbsMixin, ZoomPopupMixin):
     _thumb_provider: Any
     current_changed: Signal
     image_saved: Signal
+    page_nav: PageNav
     strip: ThumbStrip
     toggle: SegmentedToggle
     toggle_caption: CaptionLabel
@@ -71,7 +77,20 @@ class RembgViewerHost(QWidget, ThumbsMixin, ZoomPopupMixin):
     def _current_entry(self) -> dict | None:
         ...
 
+    def _clear_display(self, text: str) -> None:
+        ...
+
     def _display(self, token, image) -> None:
+        ...
+
+    def _identity_of(self, source, effect) -> tuple:
+        ...
+
+    @staticmethod
+    def _native_size(path) -> Any:
+        ...
+
+    def show_live_failed(self, message: str) -> None:
         ...
 
     @staticmethod

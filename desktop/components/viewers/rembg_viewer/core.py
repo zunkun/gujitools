@@ -13,6 +13,7 @@ from PySide6.QtGui import QImageReader
 from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
 from qfluentwidgets import CaptionLabel
 from desktop.workers import PreviewWorker, connect_queued
+from desktop.components.page_nav import PageNav, bind_strip_navigation
 from desktop.components.viewers.image_view import ImageView
 from desktop.components.viewers.image_zoom_dialog import ZoomPopupMixin, ZoomTarget
 from desktop.components.viewers.thumb_strip import ThumbStrip
@@ -105,7 +106,17 @@ class RembgPreviewWidget(
         # 用户才看得出页面边界（用户 2026-10-23）。
         self.view.set_edge_dashed(True)
         right.addWidget(self.view, 1)
+        # 右下角「上一页 / 下一页」：与图片拼版同一个 PageNav 组件
+        nav_row = QHBoxLayout()
+        nav_row.setContentsMargins(0, 0, 0, 0)
+        nav_row.addStretch(1)
+        self.page_nav = PageNav()
+        nav_row.addWidget(self.page_nav)
+        right.addLayout(nav_row)
         layout.addLayout(right, 1)
+        bind_strip_navigation(
+            self.page_nav, self.strip, lambda: len(self._entries)
+        )
         # 双击大图 → 图片预览弹窗（与主预览同一份区域规则，见 _resolve_source）
         self._init_zoom_popup(self.view, editable=image_editable)
         self._sync_toggle(False)

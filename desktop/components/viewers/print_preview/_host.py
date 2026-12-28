@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QWidget
+from desktop.components.page_nav import PageNav
 from desktop.components.viewers.image_view import ImageView
 from desktop.components.viewers.image_zoom_dialog import ZoomPopupMixin, ZoomTarget
 from desktop.components.viewers.print_layout_canvas import PrintLayoutCanvas
@@ -68,6 +69,7 @@ class PrintPreviewHost(QWidget, ThumbsMixin, ZoomPopupMixin):
     layout_changed: Signal
     list: Any
     order_changed: Signal
+    page_nav: PageNav
     pdf_state_changed: Signal
     print_button: PushButton
     print_failed: Signal
